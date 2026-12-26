@@ -9,7 +9,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from .models import AudienceRecall, CharacterProfile, ProfileSettings
-from .profiles import default_profile
+from .profiles import default_profile, LEGACY_VOICE_IDS, VOICE_IDS
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -66,6 +66,14 @@ class Store:
                 p = default_profile(character)
                 conn.execute("INSERT OR IGNORE INTO profiles VALUES (?,?,?)",
                              (character, p.version, p.settings.model_dump_json()))
+                # Migrate only the previous stock voice. Preserve any custom ID
+                # and all personality/acting adjustments. Cached audio is untouched.
+                row=conn.execute("SELECT settings FROM profiles WHERE character=?", (character,)).fetchone()
+                settings=json.loads(row["settings"])
+                if settings.get("voice_id")==LEGACY_VOICE_IDS[character]:
+                    settings["voice_id"]=VOICE_IDS[character]
+                    conn.execute("UPDATE profiles SET settings=?,version=version+1 WHERE character=?",
+                                 (dumps(settings),character))
 
     @contextmanager
     def connect(self):

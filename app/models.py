@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from typing_extensions import Annotated
 
 Character = Literal["gizmito", "perlita"]
@@ -10,7 +10,9 @@ LookAt = Literal["other_host", "camera", "chat", "down"]
 Tone = Literal["warm", "playful", "sarcastic", "serious", "excited", "soft", "curious", "reassuring", "whisper", "tense"]
 Action = Literal["intro", "narrate", "banter", "answer_comment", "comment_followup", "resume_guide", "outro"]
 Mode = Literal["demo", "live"]
-SourceMode = Literal["guide", "story_read", "story_adapt"]
+SourceMode = Literal["guide", "story_read", "story_adapt", "podcast"]
+SourceKind = Literal["story","topic","factual"]
+VoiceDirection = Literal["classic","expressive"]
 Genre = Literal["casual", "horror", "comedy", "debate", "storytelling", "audience"]
 InteractionKind = Literal["none", "interrupt", "reaction", "overlap", "nonverbal", "suspense_pause"]
 
@@ -22,7 +24,7 @@ class StrictModel(BaseModel):
 
 class EpisodeRequest(StrictModel):
     title: clean(1, 140)
-    guide: clean(10, 12000)
+    guide: clean(0, 12000) = ""
     mode: Mode = "demo"
     turns_per_beat: int = Field(default=3, ge=2, le=6)
     audio_enabled: bool = False
@@ -31,6 +33,16 @@ class EpisodeRequest(StrictModel):
     dynamic_enabled: bool = False
     source_mode: SourceMode = "guide"
     narrator: Character = "gizmito"
+    source_kind: SourceKind = "topic"
+    voice_direction: VoiceDirection = "classic"
+
+    @model_validator(mode="after")
+    def validate_source(self):
+        if self.source_mode!="podcast" and len(self.guide)<10:
+            raise ValueError("Para pauta libre o relato, escribe al menos diez caracteres.")
+        if self.source_mode=="podcast" and self.source_kind=="story" and len(self.guide)<10:
+            raise ValueError("Para un podcast basado en un relato, pega el texto de la historia.")
+        return self
 
 class CommentRequest(StrictModel):
     name: clean(1, 50)
@@ -43,6 +55,7 @@ class VoiceSettings(StrictModel):
     speed: float = Field(default=1, ge=0.7, le=1.2)
     use_speaker_boost: bool = True
     adapt_emotion: bool = True
+    dramatic_intensity: float = Field(default=.8, ge=0, le=1)
 
 class InteractionSettings(StrictModel):
     impulsiveness: float = Field(default=.5, ge=0, le=1)
@@ -78,9 +91,15 @@ class VoicePlan(StrictModel):
     style: float = Field(ge=0, le=1)
     speed: float = Field(ge=0.7, le=1.2)
     use_speaker_boost: bool
+    delivery_tag: Literal["whispers","nervously","serious","curious","laughs","excited","softly"] | None = None
+    output_gain: float = Field(default=1, ge=.3, le=1)
 
     def provider_settings(self):
-        return self.model_dump(exclude={"voice_id", "model_id"})
+        result=self.model_dump(exclude={"voice_id", "model_id", "delivery_tag", "output_gain"})
+        if self.model_id in {"eleven_v4","eleven_v4_turbo","eleven_v3"}:
+            result.pop("style",None)
+            result.pop("use_speaker_boost",None)
+        return result
 
 class AudioMetadata(StrictModel):
     audio_url: str
@@ -186,8 +205,52 @@ class StoryReference(StrictModel):
     review_input_tokens: int = Field(default=0, ge=0)
     review_output_tokens: int = Field(default=0, ge=0)
 
+class ScriptLine(StrictModel):
+    speaker: Character
+    text: clean(1, 600)
+    tone: Tone = "warm"
+    emotion: Emotion = "neutral"
+    pace: float = Field(default=1, ge=.75, le=1.25)
+    gesture: Gesture = "idle"
+    pause_after_ms: int = Field(default=450, ge=100, le=2000)
+    reaction_text: clean(0, 80) = ""
+    reaction_anchor: clean(0, 200) = ""
+
+class ScriptSegment(StrictModel):
+    phase: Literal["opening","body","closing"]
+    title: clean(1, 120)
+    objective: clean(1, 400)
+    source_index: int | None = Field(default=None, ge=1)
+    lines: list[ScriptLine] = Field(min_length=2,max_length=2)
+
+class PlanDraft(StrictModel):
+    summary: clean(1, 1600)
+    caveats: list[clean(1,400)] = Field(default_factory=list,max_length=8)
+    segments: list[ScriptSegment] = Field(min_length=3,max_length=8)
+
+class EditorialPlan(StrictModel):
+    draft: PlanDraft
+    source_blocks: list[str] = Field(default_factory=list)
+    review: Literal["grounded","needs_revision","unavailable","demo"]
+    review_note: str = ""
+    provider: Literal["novita","demo"]
+    model: str | None = None
+    revision: int = Field(default=1,ge=1)
+    approved: bool = False
+    approved_with_warning: bool = False
+    planning_input_tokens: int = 0
+    planning_output_tokens: int = 0
+    review_input_tokens: int = 0
+    review_output_tokens: int = 0
+
+class ScriptReference(StrictModel):
+    revision: int = Field(ge=1)
+    segment_index: int = Field(ge=1)
+    line_index: int = Field(ge=1,le=2)
+    source_index: int | None = None
+
 class Turn(StrictModel):
-    schema_version: Literal["1.0", "1.1", "1.2", "1.3"] = "1.1"
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"] = "1.1"
     index: int
     speaker: Character
     listener_character: Character
@@ -196,7 +259,7 @@ class Turn(StrictModel):
     comment_id: str | None = None
     dialogue: Dialogue
     decision: Decision
-    dialogue_provider: Literal["novita", "demo"]
+    dialogue_provider: Literal["novita", "demo", "script"]
     dialogue_model: str | None = None
     dialogue_latency_ms: int = 0
     dialogue_input_tokens: int = 0
@@ -207,6 +270,7 @@ class Turn(StrictModel):
     audio: AudioMetadata | None = None
     genre: Genre = "casual"
     story: StoryReference | None = None
+    script: ScriptReference | None = None
     interaction: Interaction | None = None
     timeline: list[TimelineEvent] = Field(default_factory=list)
     timeline_duration_ms: int | None = Field(default=None, ge=0)

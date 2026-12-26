@@ -9,12 +9,12 @@ from fastapi.staticfiles import StaticFiles
 from .director import Episode
 from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
-                     CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel)
-from . import providers, speech, dynamics
-from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL
+                     CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting)
+from . import providers, speech, dynamics, planner
+from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.4.1")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.5.0")
 episodes: dict[str, Episode] = {}
 
 class AudioMode(StrictModel):
@@ -22,6 +22,14 @@ class AudioMode(StrictModel):
 
 class PrepareRequest(StrictModel):
     expected_index: int = Field(ge=1)
+
+class PlanUpdate(StrictModel):
+    expected_revision: int = Field(ge=1)
+    draft: PlanDraft
+
+class PlanApproval(StrictModel):
+    expected_revision: int = Field(ge=1)
+    acknowledge_warning: bool = False
 
 @app.exception_handler(sqlite3.Error)
 async def storage_error(request: Request, exc: sqlite3.Error):
@@ -51,7 +59,7 @@ async def config():
     return {"novita_configured": novita, "jev_configured": jev, "novita_model": providers.NOVITA_MODEL,
             "jev_model": providers.JEV_MODEL, "live_available": novita and jev,
             "elevenlabs_configured":speech.configured(),"elevenlabs_model":ELEVENLABS_MODEL,
-            "storage":"sqlite"}
+            "expressive_model":ELEVENLABS_EXPRESSIVE_MODEL,"storage":"sqlite"}
 
 @app.get("/api/schema")
 async def schema():
@@ -73,7 +81,7 @@ async def update_character(character: Character, req: ProfileUpdate):
         raise HTTPException(409,str(e)) from None
 
 @app.post("/api/characters/{character}/preview")
-async def preview(character: Character, settings: ProfileSettings | None = None):
+async def preview(character: Character, settings: ProfileSettings | None = None, genre: Genre="casual", tone: Tone="warm", expressive: bool=False):
     profile=get_store().profiles()[character]
     settings=settings or profile.settings
     base=settings.voice
@@ -82,6 +90,14 @@ async def preview(character: Character, settings: ProfileSettings | None = None)
                    use_speaker_boost=base.use_speaker_boost)
     text=("¡Hola, soy Gizmito! Me encanta conversar con mi hermanita y con todos ustedes. ¿Nos acompañan?"
           if character=="gizmito" else "¡Hola, soy Perlita! Tengo una historia divertida que contarles. ¿Listos para empezar?")
+    if expressive or genre!="casual" or tone!="warm":
+        emotion="afraid" if genre=="horror" else "happy" if tone=="excited" else "curious"
+        voice=Voice(tone=tone,pace=.9 if genre=="horror" else 1,pitch="normal",energy=.4 if genre=="horror" else .65,pause_after_ms=650)
+        acting=Acting(emotion=emotion,intensity=.85,gesture="look_around" if genre=="horror" else "nod",look_at="other_host",ears="back" if genre=="horror" else "up",tail="still" if genre=="horror" else "slow")
+        plan=voice_plan(CharacterProfile(character=character,version=profile.version,settings=settings),voice,acting,genre,expressive)
+        if genre=="horror":
+            text=("Escucha, hermanita... ¿oíste ese ruido? Creo que hay algo al otro lado de la puerta." if character=="gizmito" else
+                  "Gizmito... te juro que escuché algo. No te alejes de mí, por favor.")
     try:
         result=await speech.synthesize(text,plan)
     except speech.SpeechError as e:
@@ -112,6 +128,13 @@ async def create(req: EpisodeRequest):
         raise HTTPException(503,"Configura ELEVENLABS_API_KEY en el servidor o desactiva las voces.")
     store=get_store()
     episode = Episode(req,store=store)
+    if episode.is_podcast:
+        try:
+            episode.set_plan(await planner.create_plan(req,store.profiles()))
+        except providers.ProviderError as e:
+            raise HTTPException(502,str(e)) from None
+        except ValueError as e:
+            raise HTTPException(422,str(e)) from None
     store.save_episode(episode)
     episodes[episode.id] = episode
     return episode.snapshot()
@@ -119,6 +142,57 @@ async def create(req: EpisodeRequest):
 @app.get("/api/episodes/{episode_id}")
 async def read(episode_id: str):
     return get_episode(episode_id).snapshot()
+
+def editable_plan(episode,expected_revision):
+    if not episode.is_podcast or not episode.plan:
+        raise HTTPException(404,"No hay un guion editorial para este episodio.")
+    if episode.turns or episode.prepared or episode.plan.approved:
+        raise HTTPException(409,"El guion ya está aprobado o en emisión; crea otro episodio para cambiarlo.")
+    if episode.plan.revision!=expected_revision:
+        raise HTTPException(409,"El guion cambió. Recarga antes de editar.")
+
+def persist_plan(episode,updated):
+    previous=episode.plan
+    episode.set_plan(updated)
+    try:episode.store.save_episode(episode)
+    except Exception:
+        episode.set_plan(previous)
+        raise
+    return episode.snapshot()
+
+@app.put("/api/episodes/{episode_id}/plan")
+async def edit_plan(episode_id:str,req:PlanUpdate):
+    episode=get_episode(episode_id)
+    async with episode.lock:
+        editable_plan(episode,req.expected_revision)
+        try:updated=await planner.update_plan(episode.request,episode.plan,req.draft)
+        except ValueError as e:raise HTTPException(422,str(e)) from None
+        persist_plan(episode,updated)
+    return episode.snapshot()
+
+@app.post("/api/episodes/{episode_id}/plan/approve")
+async def approve_plan(episode_id:str,req:PlanApproval):
+    episode=get_episode(episode_id)
+    async with episode.lock:
+        editable_plan(episode,req.expected_revision)
+        warning=episode.plan.review in {"needs_revision","unavailable"}
+        if warning and not req.acknowledge_warning:
+            raise HTTPException(409,"Revisa las advertencias del guion antes de aprobarlo manualmente.")
+        updated=episode.plan.model_copy(update={"approved":True,"approved_with_warning":warning})
+        result=persist_plan(episode,updated)
+    # The operation is complete when the lock is released.
+    return episode.snapshot()
+
+@app.post("/api/episodes/{episode_id}/plan/regenerate")
+async def regenerate_plan(episode_id:str,req:PlanApproval):
+    episode=get_episode(episode_id)
+    async with episode.lock:
+        editable_plan(episode,req.expected_revision)
+        try:updated=await planner.create_plan(episode.request,episode.store.profiles(),episode.plan.revision+1)
+        except providers.ProviderError as e:raise HTTPException(502,str(e)) from None
+        except ValueError as e:raise HTTPException(422,str(e)) from None
+        persist_plan(episode,updated)
+    return episode.snapshot()
 
 @app.patch("/api/episodes/{episode_id}/audio-mode")
 async def audio_mode(episode_id: str, req: AudioMode):
@@ -192,7 +266,7 @@ async def generate_audio(episode_id: str,index: int):
         if turn.audio:
             return turn.audio
         old=turn.model_copy(deep=True)
-        turn.voice_plan=turn.voice_plan or voice_plan(episode.store.profiles()[turn.speaker],turn.dialogue.voice,turn.dialogue.performance)
+        turn.voice_plan=turn.voice_plan or voice_plan(episode.store.profiles()[turn.speaker],turn.dialogue.voice,turn.dialogue.performance,episode.request.genre,episode.request.voice_direction=="expressive")
         try:
             scene=await dynamics.synthesize_scene(turn,episode.audio_slots)
             dynamics.attach_scene(episode.id,turn,scene)

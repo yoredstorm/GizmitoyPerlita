@@ -2,7 +2,7 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
-**Versión 0.4.1:** modos de fuente separados del género, narración secuencial con narrador fijo, lectura íntegra y adaptación revisada con respaldo literal. Incluye las funciones de v0.4: dirección conversacional por género, interacción dinámica de los hermanos, audio multicanal con interrupción y reanudación, parámetros de personalidad y línea temporal JSON. Conserva la anticipación, voz, memoria y archivo de v0.3.
+**Versión 0.5.0:** estudio editorial con resumen, guion dialogado a dos voces, aprobación previa, revisión JEV y actuación expresiva con Eleven v4. Se conservan lectura íntegra, relato adaptado, conversación dinámica, anticipación, memoria, archivo y perfiles de personajes. Los nuevos IDs de voz se aplican también a instalaciones que todavía conservan los IDs predeterminados anteriores.
 
 ## Actualizar y arrancar
 
@@ -21,6 +21,7 @@ JEV_API_KEY=
 JEV_MODEL=jev-latest
 ELEVENLABS_API_KEY=
 ELEVENLABS_MODEL=eleven_multilingual_v2
+ELEVENLABS_EXPRESSIVE_MODEL=eleven_v4
 PODCAST_DATA_DIR=data
 ```
 
@@ -66,16 +67,28 @@ Los cambios guardados de personalidad se aplican a **la siguiente intervención*
 
 | Personaje | Voice ID |
 |---|---|
-| Gizmito | `cQIBhnciTWugZAxX52uW` |
-| Perlita | `2CGcaXd1E04jesxY7nfq` |
+| Gizmito | `JY6NKqWcLjNMyfT0UtgK` |
+| Perlita | `kNnKXHPYkQGpo70tymab` |
 
-La voz usa ElevenLabs `eleven_multilingual_v2` de forma predeterminada; es configurable mediante `ELEVENLABS_MODEL`. Los IDs se pueden editar en las fichas. La síntesis usa el contrato [Create speech with timing](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps), obteniendo MP3 y marcas de tiempo por carácter.
+La actuación clásica usa `eleven_multilingual_v2` (configurable mediante `ELEVENLABS_MODEL`). La nueva actuación expresiva usa `eleven_v4` (configurable mediante `ELEVENLABS_EXPRESSIVE_MODEL`) cuando hay una etiqueta de dirección vocal. En terror modifica ritmo, ganancia y etiquetas como `[whispers]` y `[nervously]`; el efecto acústico depende del modelo. El control de intensidad dramática y la muestra de terror están en Personajes. La migración de la ficha cambia únicamente el ID predeterminado anterior, conserva los ajustes personalizados y no regenera audios ya guardados. Los IDs se pueden editar en las fichas. La síntesis usa el contrato [Create speech with timing](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps), obteniendo MP3 y marcas de tiempo por carácter.
 
 Activa **Voces** al preparar un episodio o durante el programa. La reproducción automática respeta el fin del audio y la pausa expresiva antes de reproducir el siguiente turno. Con **Anticipar** activado, el siguiente texto y su audio se preparan en paralelo mientras su compañero habla. Si ElevenLabs falla, el texto queda guardado: puedes reintentar la voz o desactivar las voces para seguir conversando. El audio se almacena localmente por episodio y turno; reproducirlo de nuevo no vuelve a consumir créditos. Probar una muestra de voz o generar un audio que aún no existe sí consume créditos.
 
 Las voces de biblioteca necesitan los permisos correspondientes en la cuenta de ElevenLabs. Las dos voces elegidas fueron verificadas mediante síntesis real con la suscripción Creator.
 
-## Cómo usar un cuento completo (v0.4.1)
+## Podcast dialogado con preproducción (v0.5)
+
+1. Selecciona **Podcast dialogado · guion previo** en Cómo usar el texto y **DeepSeek + JEV** en Conversación.
+2. Elige tipo de material: historia de ficción, tema general o actualidad. Para ficción, pega el relato completo; para un tema o titular, el material puede quedar vacío. Si quieres hechos de actualidad, aporta fuentes fechadas.
+3. Selecciona el género, el conductor que inicia y actuación vocal expresiva o clásica. **Preparar episodio** solicita un resumen y un guion completo. La demo solo usa extractos y preguntas de ensayo.
+4. En **Guion editorial**, consulta el resumen, los bloques y ambas voces. Puedes editar sus textos, tonos y emociones, guardar y revisar o regenerar. La revisión de JEV es probabilística, no una comprobación de fuentes externas. Si advierte de un problema o no está disponible, la aprobación requiere confirmación manual.
+5. **Aprobar guion** habilita Automático, Siguiente y comentarios. Cada bloque incluye exactamente una intervención principal por personaje (apertura, 1–5 bloques según material o tres para titular sin soporte, cierre). Las líneas se reproducen tal como se aprobaron, no se regeneran durante la emisión. JEV dirige las interrupciones opcionales y modera las intervenciones del público; estas no consumen líneas del guion. El progreso y versión quedan registrados incluso tras reiniciar.
+
+Ejemplos: para un cuento de terror, usa Historia o relato de ficción + género Historias de terror; para «El Niño y el calor en Perú», usa Actualidad / tema factual, material vacío o fuentes. Sin fuentes no hay investigación automática: el guion puede explicar conceptos de fondo, formular preguntas y discutir hipótesis, pero no debe afirmar temperaturas, alertas, fechas ni hechos actuales sin respaldo. El resumen puede revelar el final al operador; no es una línea del programa.
+
+API: `PUT /api/episodes/{id}/plan` con `expected_revision` y `draft`; `POST /api/episodes/{id}/plan/regenerate` y `/plan/approve` con `expected_revision` (y `acknowledge_warning` si procede). Cuando se aprueba, la versión queda bloqueada. El JSON 1.4 añade `script` por turno y `plan` y `plan_progress` por episodio. La generación/revisión del borrador usa los proveedores una vez antes de emitir; editar/regenerar puede consumir tokens adicionales.
+
+## Cómo usar un cuento completo (lectura y adaptación secuencial)
 
 El selector **Cómo usar el texto** es independiente de **Género del programa**:
 
@@ -83,13 +96,13 @@ El selector **Cómo usar el texto** es independiente de **Género del programa**
 |---|---|
 | Pauta libre | Una directriz, tema o texto de referencia para que ambos conversen e improvisen; el avance por número de turnos no garantiza cubrir todos los detalles. |
 | Lectura íntegra | Un cuento completo que debe conservarse palabra por palabra. El narrador seleccionado lee las secciones en su orden original y el compañero reacciona de forma opcional. |
-| Adaptación a podcast | DeepSeek reformula cada fragmento conservando su contenido y perspectiva, y JEV revisa si faltan pistas o han cambiado hechos. Si la revisión rechaza el texto o no está disponible, se lee el fragmento original. |
+| Relato adaptado | DeepSeek reformula cada fragmento conservando su contenido y perspectiva, y JEV revisa si faltan pistas o han cambiado hechos. Si la revisión rechaza el texto o no está disponible, se lee el fragmento original. |
 
-Para un cuento de terror, selecciona un episodio nuevo, **Género: Historias de terror**, el modo **Lectura íntegra** o **Adaptación a podcast**, y **Narrador principal: Gizmito** (o Perlita). Pega únicamente el texto del relato, sin instrucciones al narrador. Esas instrucciones se expresan en los selectores. Si el cuento está escrito en primera persona desde la perspectiva de un humano, la lectura lo reproduce como ficción desde la voz narrativa original; la adaptación puede reformularlo desde la voz del copresentador, manteniendo los hechos.
+Para un cuento de terror, selecciona un episodio nuevo, **Género: Historias de terror**, el modo **Lectura íntegra** o **Relato adaptado**, y **Narrador principal: Gizmito** (o Perlita). Pega únicamente el texto del relato, sin instrucciones al narrador. Esas instrucciones se expresan en los selectores. Si el cuento está escrito en primera persona desde la perspectiva de un humano, la lectura lo reproduce como ficción desde la voz narrativa original; la adaptación puede reformularlo desde la voz del copresentador, manteniendo los hechos.
 
 El director divide la fuente en fragmentos de hasta 490 caracteres, dando preferencia a límites naturales de oración y párrafo. En una narración secuencial, los turnos por apartado no se usan. Cada fragmento se confirma una sola vez y el progreso avanza únicamente cuando se confirma su intervención. Un comentario del público puede suspender la narración, pero no consumir un fragmento; al terminar las dos respuestas se vuelve exactamente al fragmento pendiente. El último fragmento no admite interrupciones habladas, para conservar la revelación final. El modelo de lectura recibe el fragmento actual, no el argumento futuro; las respuestas de chat y la introducción no reciben fragmentos que todavía no se han contado.
 
-El panel **Relato · seguimiento** muestra fragmentos procesados y porcentaje por caracteres de la fuente. El inspector y el JSON 1.3 conservan el fragmento original, sus índices y el modo de entrega. El modo Adaptación utiliza una revisión adicional de JEV por fragmento reformulado, con costo y latencia adicionales; la revisión es probabilística y no garantiza equivalencia literaria perfecta. Para conservar el texto de forma determinista utiliza Lectura íntegra. La demo puede leer tu propio relato, pero no lo adapta semánticamente: para ello utiliza DeepSeek + JEV. La UI conserva los episodios existentes en Pauta libre.
+El panel **Relato · seguimiento** muestra fragmentos procesados y porcentaje por caracteres de la fuente. El inspector y el JSON del relato 1.3 conservan el fragmento original, sus índices y el modo de entrega. El modo Adaptación utiliza una revisión adicional de JEV por fragmento reformulado, con costo y latencia adicionales; la revisión es probabilística y no garantiza equivalencia literaria perfecta. Para conservar el texto de forma determinista utiliza Lectura íntegra. La demo puede leer tu propio relato, pero no lo adapta semánticamente: para ello utiliza DeepSeek + JEV. La UI conserva los episodios existentes en Pauta libre.
 
 ## Conversación dinámica (v0.4)
 
@@ -156,11 +169,12 @@ flowchart TD
 
 Más detalles en [docs/diseno.md](docs/diseno.md).
 
-## Contrato de eventos 1.2 (escenas dinámicas) y 1.3 (relato secuencial)
+## Contrato de eventos 1.2 (escenas dinámicas), 1.3 (relato) y 1.4 (podcast editorial)
 
 Cada intervención contiene hablante, oyente, acción, apartado, referencia al comentario, actuación, voz, cámara, decisión, versión de personalidad, plan efectivo de voz, memoria y metadatos de audio cuando se ha generado.
 
 - Esquema: `GET /api/schema`.
+- En el podcast 1.4, `script` identifica la revisión, bloque y línea exactos del guion.
 - En un relato 1.3, el campo `story` contiene fragmento, posición en la fuente, tipo de entrega y veredicto de revisión si corresponde. El objeto `story_progress` del episodio permite verificar el recorrido.
 - API interactiva: [http://localhost:8000/docs](http://localhost:8000/docs).
 - Ejemplos: [turno clásico 1.1](docs/turn-example.json) y [escena 1.2](docs/scene-example.json) (fixture ilustrativa de tiempos y audio, no archivos de una sesión real).

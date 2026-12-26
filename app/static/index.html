@@ -40,24 +40,32 @@
 Perlita quiere saber cómo se prepara Gizmito antes de salir y qué le resulta divertido o un poco aterrador.
 
 Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llegar a casa y agradecer a los espectadores por acompañarlos.</textarea>
-          <p class="hint" id="guide-hint">Separa los apartados con líneas en blanco. Si ya tienes un cuento completo, elige Lectura íntegra o Adaptación a podcast.</p>
-          <div id="source-advice" class="source-advice" hidden>¿Ya tienes una historia completa? Selecciona Lectura íntegra para conservar todos sus párrafos y el final, o Adaptación a podcast para reformularla.</div>
+          <p class="hint" id="guide-hint">Separa los apartados con líneas en blanco. Si tienes un cuento completo, elige Lectura íntegra o Podcast dialogado.</p>
+          <div id="source-advice" class="source-advice" hidden>¿Ya tienes una historia completa? Selecciona Lectura íntegra para conservar todos sus párrafos y el final, o Podcast dialogado para que ambos la comenten.</div>
         </div>
         <div class="setup-options">
           <label for="mode">Conversación</label>
           <select id="mode"><option value="demo">Demostración local</option><option value="live">DeepSeek + JEV</option></select>
           <label for="source-mode">Cómo usar el texto</label>
-          <select id="source-mode"><option value="guide">Pauta libre · conversar sobre un tema</option><option value="story_read">Lectura íntegra · respetar cada palabra</option><option value="story_adapt">Adaptación a podcast · narrar con fidelidad</option></select>
-          <div id="narrator-option" hidden><label for="narrator">Narrador principal</label><select id="narrator"><option value="gizmito">Gizmito · Perlita reacciona</option><option value="perlita">Perlita · Gizmito reacciona</option></select></div>
+          <select id="source-mode"><option value="guide">Pauta libre · conversar sobre un tema</option><option value="story_read">Lectura íntegra · respetar cada palabra</option><option value="story_adapt">Relato adaptado · narrador fijo</option><option value="podcast">Podcast dialogado · guion previo</option></select>
+          <div id="narrator-option" hidden><label for="narrator" id="narrator-label">Narrador principal</label><select id="narrator"><option value="gizmito">Gizmito · Perlita reacciona</option><option value="perlita">Perlita · Gizmito reacciona</option></select></div>
+          <div id="source-kind-option" hidden><label for="source-kind">Tipo de material</label><select id="source-kind"><option value="topic">Tema general / opinión</option><option value="story">Historia o relato de ficción</option><option value="factual">Actualidad / tema factual</option></select></div>
           <p class="hint" id="source-mode-hint">El género define la actuación, no si se lee el texto completo.</p>
           <label for="genre">Género del programa</label>
           <select id="genre"><option value="casual">Podcast casual</option><option value="horror">Historias de terror</option><option value="comedy">Comedia</option><option value="debate">Debate</option><option value="storytelling">Cuentacuentos</option><option value="audience">Preguntas del público</option></select>
           <label class="switch-line" for="dynamic-create"><input type="checkbox" id="dynamic-create" checked><span>Conversación dinámica<small>Interrupciones, reacciones y pausas. Las reacciones habladas usan créditos adicionales.</small></span></label>
           <div id="turns-option"><label for="turns-per-beat">Turnos por apartado</label><select id="turns-per-beat"><option value="2">2 · ágil</option><option value="3" selected>3 · equilibrado</option><option value="4">4 · detallado</option><option value="5">5 · extenso</option><option value="6">6 · muy extenso</option></select></div>
+          <label for="voice-direction">Actuación vocal</label><select id="voice-direction"><option value="expressive" selected>Expresiva · Eleven v4</option><option value="classic">Clásica · voz habitual</option></select>
           <label class="switch-line" for="audio-create"><input type="checkbox" id="audio-create"><span>Generar voces con ElevenLabs<small>Consume créditos de audio.</small></span></label>
           <button type="submit" id="create" class="button primary">Preparar episodio <span aria-hidden="true">→</span></button>
         </div>
       </form>
+    </details>
+
+    <details id="plan-panel" class="paper plan-panel" hidden open>
+      <summary><div><h2>Guion editorial</h2><p id="plan-status" class="hint"></p></div><span class="chevron">⌄</span></summary>
+      <div id="plan-content"></div>
+      <div class="plan-actions"><button id="plan-regenerate" type="button" class="button outline">Regenerar guion</button><button id="plan-save" type="button" class="button outline" disabled>Guardar y revisar</button><button id="plan-approve" type="button" class="button primary">Aprobar guion</button></div>
     </details>
 
     <div class="studio-layout">
@@ -131,7 +139,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <section class="paper"><div id="archive-list"><p class="empty">Aún no hay episodios guardados.</p></div></section>
   </section>
 </main>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.4.1</span></footer>
+<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.5</span></footer>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

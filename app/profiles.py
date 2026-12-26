@@ -3,7 +3,9 @@ import os
 from .models import Character, CharacterProfile, ProfileSettings, VoicePlan, Voice, Acting
 
 ELEVENLABS_MODEL = os.getenv("ELEVENLABS_MODEL", "eleven_multilingual_v2")
-VOICE_IDS = {"gizmito": "cQIBhnciTWugZAxX52uW", "perlita": "2CGcaXd1E04jesxY7nfq"}
+ELEVENLABS_EXPRESSIVE_MODEL = os.getenv("ELEVENLABS_EXPRESSIVE_MODEL", "eleven_v4")
+LEGACY_VOICE_IDS = {"gizmito": "cQIBhnciTWugZAxX52uW", "perlita": "2CGcaXd1E04jesxY7nfq"}
+VOICE_IDS = {"gizmito": "JY6NKqWcLjNMyfT0UtgK", "perlita": "kNnKXHPYkQGpo70tymab"}
 
 DEFAULTS = {
     "gizmito": {
@@ -34,22 +36,50 @@ def default_profile(character: Character) -> CharacterProfile:
 def default_profiles():
     return {character: default_profile(character) for character in DEFAULTS}
 
-def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting) -> VoicePlan:
+def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting, genre="casual", expressive=False) -> VoicePlan:
     base = profile.settings.voice
     pace = base.speed * voice.pace
     stability, style = base.stability, base.style
     if base.adapt_emotion:
         # Gentle changes within the provider's ranges; tone and pitch remain
         # descriptive signals for downstream acting, not unsupported API knobs.
-        expressive = acting.emotion in {"happy", "amused", "surprised", "annoyed"}
-        if expressive:
+        animated = acting.emotion in {"happy", "amused", "surprised", "annoyed"}
+        if animated:
             stability -= 0.12 * acting.intensity
             style += 0.15 * acting.intensity
         elif acting.emotion in {"sad", "worried", "tender", "afraid", "relieved"}:
             stability += 0.08 * acting.intensity
             style -= 0.05 * acting.intensity
+    tag=None;gain=1.;model=ELEVENLABS_MODEL
+    if expressive and base.adapt_emotion and base.dramatic_intensity>0:
+        power=base.dramatic_intensity
+        if genre=="horror":
+            # Quiet, slower narration; only whisper when appropriate.
+            pace*=1-.14*power
+            if voice.tone in {"whisper","soft"}:
+                tag="whispers";gain=1-.18*power;stability-=.08*power
+            elif voice.tone in {"tense","serious"} or acting.emotion in {"afraid","worried","surprised"}:
+                tag="nervously" if acting.emotion in {"afraid","worried","surprised"} or voice.tone=="tense" else "serious"
+                gain=1-.08*power;stability-=.12*power
+            else:
+                tag="serious";gain=1-.06*power
+        elif voice.tone=="whisper":
+            tag="whispers";pace*=1-.12*power;gain=1-.15*power
+        elif acting.emotion=="amused" and acting.gesture=="laugh":tag="laughs"
+        elif voice.tone=="excited":tag="excited"
+        elif voice.tone=="serious":tag="serious"
+        elif voice.tone=="curious" or acting.emotion=="curious":tag="curious"
+        elif voice.tone=="soft":tag="softly"
+        if tag:
+            model=ELEVENLABS_EXPRESSIVE_MODEL
+            if model in {"eleven_v4","eleven_v4_turbo","eleven_v3"}:
+                stability=0.0 if stability<.25 else .5 if stability<.75 else 1.0
+                style=0
+            else:
+                tag=None
     clamp = lambda n, lo, hi: round(max(lo, min(hi, n)), 3)
-    return VoicePlan(voice_id=profile.settings.voice_id, model_id=ELEVENLABS_MODEL,
+    return VoicePlan(voice_id=profile.settings.voice_id, model_id=model,
                      stability=clamp(stability, 0, 1), similarity_boost=base.similarity_boost,
                      style=clamp(style, 0, 1), speed=clamp(pace, 0.7, 1.2),
-                     use_speaker_boost=base.use_speaker_boost)
+                     use_speaker_boost=base.use_speaker_boost if model not in {"eleven_v4","eleven_v4_turbo","eleven_v3"} else False,
+                     delivery_tag=tag,output_gain=clamp(gain,.3,1))

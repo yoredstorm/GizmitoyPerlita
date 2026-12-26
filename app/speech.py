@@ -65,7 +65,8 @@ async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
         raise SpeechError("Configura ELEVENLABS_API_KEY en el servidor.",503)
     start=perf_counter()
     url=f"https://api.elevenlabs.io/v1/text-to-speech/{plan.voice_id}/with-timestamps"
-    payload={"text":text,"model_id":plan.model_id,"voice_settings":plan.provider_settings()}
+    prefix=f"[{plan.delivery_tag}] " if plan.delivery_tag and plan.model_id in {"eleven_v4","eleven_v4_turbo","eleven_v3"} else ""
+    payload={"text":prefix+text,"model_id":plan.model_id,"voice_settings":plan.provider_settings()}
     try:
         async with httpx.AsyncClient(timeout=60,follow_redirects=False) as client:
             response=await client.post(url,params={"output_format":"mp3_44100_128"},
@@ -83,6 +84,18 @@ async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
         normalized=data.get("normalized_alignment")
         if not valid_alignment(alignment) and not valid_alignment(normalized):
             raise ValueError
+        # Expressive models return timestamps for the audio tag as well.
+        # Strip it from the character alignment (but retain the absolute times).
+        # Lip sync and interruption anchors must refer to displayed dialogue.
+        if prefix:
+            def strip_tag(a):
+                if not valid_alignment(a):return None
+                chars=a["characters"]
+                if "".join(chars[:len(prefix)])==prefix:
+                    return {k:v[len(prefix):] for k,v in a.items() if k in {"characters","character_start_times_seconds","character_end_times_seconds"}}
+                return a
+            alignment=strip_tag(alignment);normalized=strip_tag(normalized)
+            if not valid_alignment(alignment) and not valid_alignment(normalized):raise ValueError
         timings=alignment if valid_alignment(alignment) else normalized
         return SpeechResult(mp3,{"alignment":alignment if valid_alignment(alignment) else None,
                                  "normalized_alignment":normalized if valid_alignment(normalized) else None},

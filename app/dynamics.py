@@ -66,7 +66,7 @@ def anchor_char(text, excerpt):
     points=[m.end() for m in re.finditer(r"[.,;:!?…]+(?=\s)",text) if lo<=m.end()<=hi]
     return min(points,key=lambda i:abs(i-len(text)*.48)) if points else None
 
-def build_interaction(kind, dialogue, listener):
+def build_interaction(kind, dialogue, listener, genre="casual", expressive=False):
     if kind=="none":
         return None
     cue=dialogue.listener_cue
@@ -79,7 +79,7 @@ def build_interaction(kind, dialogue, listener):
         kind="nonverbal"
         text=""
     performance=cue.performance if cue else dialogue.listener
-    plan=voice_plan(listener,cue.voice,performance) if text and cue else None
+    plan=voice_plan(listener,cue.voice,performance,genre,expressive) if text and cue else None
     return Interaction(kind=kind,character=listener.character,after_char=anchor,text=text,
                        performance=performance,voice_plan=plan)
 
@@ -110,12 +110,12 @@ def timeline(turn, main, reaction=None):
     i=turn.interaction
     def main_event(start,end,offset=0,gain=1,kind="speech"):
         return TimelineEvent(kind=kind,character=turn.speaker,start_ms=start,end_ms=end,
-                  channel="main",source_start_ms=offset,gain=gain,
+                  channel="main",source_start_ms=offset,gain=gain*(turn.voice_plan.output_gain if turn.voice_plan else 1),
                   emotion=turn.dialogue.performance.emotion,gesture=turn.dialogue.performance.gesture)
     def cue_event(kind,start,end,channel=None):
         return TimelineEvent(kind=kind,character=i.character,start_ms=start,end_ms=end,
                  channel=channel,emotion=i.performance.emotion,gesture=i.performance.gesture,
-                 gain=.82 if channel else 1)
+                 gain=.82*(i.voice_plan.output_gain if i.voice_plan else 1) if channel else 1)
     events=[main_event(0,length)]
     if not i:
         return events,length
@@ -177,5 +177,5 @@ def attach_scene(episode_id,turn,scene):
     turn.audio=speech.metadata(episode_id,turn.index,turn.voice_plan,scene.main)
     if turn.interaction and scene.reaction:
         turn.interaction.audio=speech.metadata(episode_id,turn.index,turn.interaction.voice_plan,scene.reaction,channel="reaction")
-    if turn.schema_version in {"1.2","1.3"}:
+    if turn.schema_version in {"1.2","1.3","1.4"}:
         turn.timeline,turn.timeline_duration_ms=timeline(turn,scene.main,scene.reaction)

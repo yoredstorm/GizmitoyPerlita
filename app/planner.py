@@ -1,0 +1,128 @@
+"""Editorial preparation. The approved two-host script is the source
+of truth for the live episode; chat turns do not consume its lines."""
+import re
+from . import story
+from .models import PlanDraft,EditorialPlan,ScriptLine,ScriptSegment,Dialogue,Acting,Voice,ListenerCue
+
+def source_blocks(request):
+    if not request.guide.strip():
+        return []
+    chunks=story.split_story(request.guide)
+    # 1–5 chronological source blocks, each covered by a body segment.
+    count=min(5,len(chunks))
+    size=(len(chunks)+count-1)//count
+    return [request.guide[group[0].start:group[-1].end]
+            for i in range(0,len(chunks),size) if (group:=chunks[i:i+size])]
+
+def validate_draft(draft, request, blocks):
+    expected=len(blocks) if blocks else 3
+    if len(draft.segments)!=expected+2:
+        raise ValueError(f"El guion necesita apertura, {expected} bloques y cierre.")
+    lead=request.narrator
+    other="perlita" if lead=="gizmito" else "gizmito"
+    for idx,segment in enumerate(draft.segments):
+        phase="opening" if idx==0 else "closing" if idx==len(draft.segments)-1 else "body"
+        source=idx if blocks and phase=="body" else None
+        if segment.phase!=phase or segment.source_index!=source:
+            raise ValueError("El guion debe respetar el orden de los bloques de la fuente.")
+        if [line.speaker for line in segment.lines]!=[lead,other]:
+            raise ValueError("Cada bloque debe incluir a ambos presentadores, en ese orden.")
+        for line in segment.lines:
+            if line.reaction_text:
+                anchor=line.reaction_anchor
+                if not anchor or anchor not in line.text or len(line.reaction_text.split())>12:
+                    # Preserve the main script; an invalid optional cue cannot
+                    # be used in a live interruption.
+                    line.reaction_text="";line.reaction_anchor=""
+            elif line.reaction_anchor:
+                line.reaction_anchor=""
+    return draft
+
+def caveats(request):
+    if request.source_kind=="factual":
+        if request.guide.strip():
+            return ["El soporte lo proporcionó el operador; no ha sido verificado externamente. Distinguir su contenido de hechos comprobados."]
+        return ["Solo hay un titular: no se ha verificado la situación actual. No afirmar fechas, temperaturas, cifras, alertas ni causalidades sin fuentes."]
+    if request.source_kind=="story":
+        return ["Relato suministrado como ficción; comentar y resumir sin añadir sucesos como si fueran parte de la historia."]
+    return ["Distinguir opiniones, preguntas e hipótesis de hechos. No inventar datos ni fuentes."]
+
+def demo_draft(request,blocks):
+    lead=request.narrator;other="perlita" if lead=="gizmito" else "gizmito"
+    suspense=request.genre=="horror"
+    def line(who,text,tone="warm",emotion="neutral",pace=1):
+        return ScriptLine(speaker=who,text=text,tone=tone,emotion=emotion,pace=pace,
+                          gesture="head_tilt" if emotion=="curious" else "nod",pause_after_ms=650 if suspense else 400)
+    intro=ScriptSegment(phase="opening",title="Presentación",objective="Presentar el tema sin adelantar conclusiones.",
+        lines=[line(lead,f"Hoy vamos a conversar sobre {request.title}.", "tense" if suspense else "warm","curious",.9 if suspense else 1),
+               line(other,"¡Estoy lista! Quiero escuchar los detalles antes de sacar conclusiones.","curious","curious")])
+    segments=[intro]
+    if blocks:
+        for i,block in enumerate(blocks,1):
+            # A bounded source excerpt; demo is deliberately not a semantic summary.
+            sample=block[:340]
+            if len(block)>340 and " " in sample:sample=sample.rsplit(" ",1)[0]+"…"
+            sentences=[
+                f"En el material de referencia aparece este fragmento: «{sample}».",
+                "Eso nos deja algo en qué pensar. Sigamos con los detalles que aporta el texto.",
+            ]
+            if request.source_kind=="factual":
+                sentences[0]=f"El soporte que nos compartieron dice: «{sample}». Aún no lo hemos verificado."
+                sentences[1]="¿Qué fuente y fecha respaldan esa información? Prefiero no darla por confirmada."
+            segments.append(ScriptSegment(phase="body",title=f"Bloque {i}",objective="Conversar sobre el bloque de la fuente.",source_index=i,
+                lines=[line(lead,sentences[0],"tense" if suspense else "serious","curious",.88 if suspense else 1),line(other,sentences[1],"curious","curious")]))
+    else:
+        for title,a,b in [
+            ("Contexto","¿Qué significa realmente este tema y por qué nos interesa?","Antes de responder, aclaremos qué información tenemos y qué nos falta."),
+            ("Preguntas y evidencias","¿Qué datos y fuentes necesitaríamos para entenderlo mejor?","Busquemos información con fecha y procedencia; no demos nada por confirmado."),
+            ("Reflexión","Podemos comentar posibilidades, pero no confundirlas con hechos comprobados.","Mejor distinguir lo que sabemos de lo que todavía tenemos que verificar."),
+        ]:
+            segments.append(ScriptSegment(phase="body",title=title,objective=a,lines=[line(lead,a,"curious","curious"),line(other,b,"serious","curious")]))
+    segments.append(ScriptSegment(phase="closing",title="Cierre",objective="Recapitular y despedirse sin agregar datos.",
+        lines=[line(lead,"Hasta aquí nuestra conversación. Gracias por acompañarnos."),line(other,"¡Nos vemos en el próximo episodio, patitas!","warm","happy")]))
+    return PlanDraft(summary=f"Ensayo dialogado sobre {request.title}; los dos presentadores recorren los bloques en orden.",
+                     caveats=caveats(request)+["Demostración local: usa extractos y preguntas, no un resumen semántico."],segments=segments)
+
+def dialog_from_line(line,genre,kind):
+    afraid=line.emotion in {"afraid","worried","surprised"}
+    performance=Acting(emotion=line.emotion,intensity=.8 if genre=="horror" else .65,gesture=line.gesture,
+        look_at="other_host",ears="back" if afraid else "up",tail="still" if afraid else "slow")
+    listener=Acting(emotion="worried" if genre=="horror" else "curious",intensity=.55,
+        gesture="look_around" if genre=="horror" else "head_tilt",look_at="other_host",ears="back" if genre=="horror" else "up",tail="still" if genre=="horror" else "slow")
+    voice=Voice(tone=line.tone,pace=line.pace,pitch="low" if line.tone in {"whisper","tense","serious"} else "normal",
+        energy=.35 if line.tone in {"whisper","soft"} else .65,pause_after_ms=line.pause_after_ms)
+    cue=None
+    if kind!="none" and line.reaction_anchor:
+        cue=ListenerCue(after_text=line.reaction_anchor,text=line.reaction_text,performance=listener,
+                       voice=Voice(tone="whisper" if genre=="horror" else "curious",pace=.88 if genre=="horror" else 1,
+                                   pitch="normal",energy=.4,pause_after_ms=180))
+    return Dialogue(text=line.text,performance=performance,voice=voice,listener=listener,
+                    camera="two_shot",listener_cue=cue)
+
+
+async def create_plan(request,profiles,revision=1):
+    from . import providers
+    blocks=source_blocks(request)
+    if request.mode=="live":
+        draft,model,i,o=await providers.generate_podcast_plan(request,blocks,profiles)
+        review,note,ri,ro=await providers.review_editorial(request,blocks,draft)
+        provider="novita"
+    else:
+        draft=demo_draft(request,blocks);model=None;i=o=ri=ro=0
+        review="demo";note="Guion de demostración sin generación ni revisión real de IA.";provider="demo"
+    validate_draft(draft,request,blocks)
+    return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,provider=provider,model=model,
+        revision=revision,planning_input_tokens=i,planning_output_tokens=o,review_input_tokens=ri,review_output_tokens=ro)
+
+async def update_plan(request,previous,draft):
+    from . import providers
+    blocks=source_blocks(request)
+    validate_draft(draft,request,blocks)
+    for note in caveats(request):
+        if note not in draft.caveats:draft.caveats=[note,*draft.caveats][:8]
+    if request.mode=="live":
+        review,note,ri,ro=await providers.review_editorial(request,blocks,draft)
+    else:review,note,ri,ro="demo","Guion editado en modo demostración; sin revisión real de IA.",0,0
+    return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,provider=previous.provider,model=previous.model,
+        revision=previous.revision+1,planning_input_tokens=previous.planning_input_tokens,planning_output_tokens=previous.planning_output_tokens,
+        review_input_tokens=previous.review_input_tokens+ri,review_output_tokens=previous.review_output_tokens+ro)

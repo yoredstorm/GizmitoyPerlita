@@ -1,4 +1,4 @@
-# Diseño del estudio · v0.4.1
+# Diseño del estudio · v0.5.0
 
 ## Presentadores y versiones
 
@@ -87,3 +87,12 @@ Los eventos son abstractos y versionados. Los visemas y clips de movimiento se m
 2. Streaming incremental de audio, visemas alineados a ambas pistas y evaluación de modelos de voz de baja latencia. Afinar frecuencia, género y controles de dirección con sesiones prolongadas.
 3. Modelos de ForgeGUI/Blender, rigging cuadrúpedo y render Three.js.
 4. Cámaras, OBS, chat real, identidad verificada por plataforma, moderación y controles de gastos.
+
+
+## Preproducción editorial v0.5
+
+`planner` construye bloques cronológicos del soporte (o tres ejes para un tema sin soporte), solicita a Novita un `PlanDraft` estructurado y valida localmente cantidad, orden y participación de ambos. JEV revisa fidelidad y afirmaciones no respaldadas. El operador puede editar, regenerar y aprobar la revisión persistida de `EditorialPlan`; una advertencia requiere confirmación explícita. No existe búsqueda de fuentes actualizadas: para temas de actualidad el guion diferencia contexto estable de hechos que requieren respaldo. La revisión del LLM no garantiza exactitud factual.
+
+Durante la emisión, el cursor compuesto (bloque, línea) identifica cada intervención aprobada. El director crea `Dialogue` a partir de la línea, preserva texto y hablante, y confirma el progreso únicamente al publicarla. El seguimiento de chat no modifica el cursor; los turnos de chat se generan en vivo. La preparación anticipada utiliza el mismo mecanismo de persistencia, validando la revisión, posición, texto y hablante antes de publicar. El contrato 1.4 añade la referencia del guion y los metadatos vocales. El productor no adelanta las futuras líneas a las respuestas del público.
+
+`VoicePlan` incorpora etiqueta segura de dirección vocal y ganancia. La actuación expresiva elige Eleven v4 en estados vocales apropiados, reduce la velocidad en terror y adapta el volumen de reproducción; los parámetros excluidos por el modelo no se envían. `speech` antepone la etiqueta al texto solo en modelos compatibles y elimina ese prefijo de las marcas de tiempo cuando coincide exactamente, manteniendo los tiempos absolutos. Las fichas conservan sus propios IDs; la migración de los IDs de fábrica anteriores no altera otras configuraciones ni los audios guardados.
