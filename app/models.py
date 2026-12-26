@@ -10,6 +10,7 @@ LookAt = Literal["other_host", "camera", "chat", "down"]
 Tone = Literal["warm", "playful", "sarcastic", "serious", "excited", "soft", "curious", "reassuring", "whisper", "tense"]
 Action = Literal["intro", "narrate", "banter", "answer_comment", "comment_followup", "resume_guide", "outro"]
 Mode = Literal["demo", "live"]
+SourceMode = Literal["guide", "story_read", "story_adapt"]
 Genre = Literal["casual", "horror", "comedy", "debate", "storytelling", "audience"]
 InteractionKind = Literal["none", "interrupt", "reaction", "overlap", "nonverbal", "suspense_pause"]
 
@@ -28,6 +29,8 @@ class EpisodeRequest(StrictModel):
     prefetch_enabled: bool = True
     genre: Genre = "casual"
     dynamic_enabled: bool = False
+    source_mode: SourceMode = "guide"
+    narrator: Character = "gizmito"
 
 class CommentRequest(StrictModel):
     name: clean(1, 50)
@@ -171,8 +174,20 @@ class TimelineEvent(StrictModel):
     emotion: Emotion | None = None
     gesture: Gesture | None = None
 
+class StoryReference(StrictModel):
+    fragment_index: int = Field(ge=1)
+    fragment_total: int = Field(ge=1)
+    start_char: int = Field(ge=0)
+    end_char: int = Field(ge=0)
+    source_text: str
+    delivery: Literal["literal", "adapted", "fallback_literal", "demo_literal"]
+    fidelity_verdict: Literal["faithful", "incomplete", "changed", "unavailable"] | None = None
+    review_latency_ms: int = Field(default=0, ge=0)
+    review_input_tokens: int = Field(default=0, ge=0)
+    review_output_tokens: int = Field(default=0, ge=0)
+
 class Turn(StrictModel):
-    schema_version: Literal["1.0", "1.1", "1.2"] = "1.1"
+    schema_version: Literal["1.0", "1.1", "1.2", "1.3"] = "1.1"
     index: int
     speaker: Character
     listener_character: Character
@@ -191,6 +206,7 @@ class Turn(StrictModel):
     audience_recall: AudienceRecall | None = None
     audio: AudioMetadata | None = None
     genre: Genre = "casual"
+    story: StoryReference | None = None
     interaction: Interaction | None = None
     timeline: list[TimelineEvent] = Field(default_factory=list)
     timeline_duration_ms: int | None = Field(default=None, ge=0)

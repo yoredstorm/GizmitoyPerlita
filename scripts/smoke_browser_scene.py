@@ -73,6 +73,48 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
                 assert not errors,errors
                 print("Browser passed:",genre,"scene, prefetch, audio channels, pause/resume, timeline, profile, mobile",flush=True)
                 page.close()
+            page=browser.new_page(viewport={"width":1440,"height":1000})
+            errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
+            source="La puerta del corredor estaba cerrada. La llave azul estaba sobre la mesa. "+"Cada vez que se acercaban, escuchaban un ruido diferente y se quedaban quietos. "*12+"El secreto estaba en la caja. Fin del relato."
+            page.goto("http://127.0.0.1:8765/")
+            page.locator("#guide").fill(source)
+            assert page.locator("#source-advice").is_visible()
+            page.locator("#source-mode").select_option("story_read")
+            page.locator("#narrator").select_option("gizmito")
+            page.locator("#genre").select_option("horror")
+            assert not page.locator("#turns-option").is_visible()
+            assert not page.locator("#source-advice").is_visible()
+            page.locator("#create").click()
+            page.wait_for_function("!document.getElementById('step').disabled")
+            def next_turn():
+                before=page.locator(".turn").count()
+                page.locator("#step").click()
+                page.wait_for_function(f"document.querySelectorAll('.turn').length==={before+1}")
+            next_turn();next_turn()
+            assert page.locator("#story-source").is_visible()
+            assert "Fragmento original 1" in page.locator("#story-source").inner_text()
+            before=page.locator("#progress-label").inner_text()
+            page.locator("#comment-name").fill("Carlos")
+            page.locator("#comment-text").fill("¡Qué misterio!")
+            page.locator("#send-comment").click()
+            page.get_by_text("Pendiente",exact=True).wait_for()
+            next_turn();next_turn()
+            assert page.locator("#progress-label").inner_text()==before
+            for _ in range(20):
+                if page.locator("#step").is_disabled():break
+                next_turn()
+            page.wait_for_function("document.getElementById('story-progress').textContent.includes('100%')")
+            eid=page.evaluate("sessionStorage.getItem('gp-episode')")
+            result=page.request.get("http://127.0.0.1:8765/api/episodes/"+eid).json()
+            narration=[t for t in result["turns"] if t.get("story")]
+            assert " ".join(" ".join(t["dialogue"]["text"] for t in narration).split())==" ".join(source.split())
+            assert all(t["speaker"]=="gizmito" for t in narration)
+            assert result["comments"][0]["status"]=="answered"
+            page.set_viewport_size({"width":390,"height":844})
+            assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
+            assert not errors,errors
+            print("Browser passed: story source selection, fixed narrator, original text, progress, chat and mobile",flush=True)
+            page.close()
             browser.close()
     finally:
         proc.terminate();proc.wait(timeout=5)

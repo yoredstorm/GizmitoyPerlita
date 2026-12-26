@@ -4,7 +4,10 @@ const actions = {intro:"Bienvenida",narrate:"Narración",banter:"Réplica",answe
 const emotions = {neutral:"Neutral",happy:"Feliz",curious:"Curioso",surprised:"Sorpresa",amused:"Divertido",sad:"Triste",worried:"Preocupado",annoyed:"Molesto",tender:"Tierno",afraid:"Asustado",relieved:"Aliviado"};
 const tones = {warm:"Cálido",playful:"Juguetón",sarcastic:"Sarcástico",serious:"Serio",excited:"Emocionado",soft:"Suave",curious:"Curioso",reassuring:"Tranquilizador",whisper:"Susurro",tense:"Tenso"};
 const interactionNames={none:"Sin interrupciones",interrupt:"Interrupción",reaction:"Reacción simultánea",overlap:"Superposición",nonverbal:"Reacción no verbal",suspense_pause:"Pausa expresiva"};
+const sourceNames={guide:"Pauta libre",story_read:"Lectura íntegra",story_adapt:"Adaptación a podcast"};
+const deliveryNames={literal:"Texto íntegro",adapted:"Adaptación revisada",fallback_literal:"Lectura de respaldo",demo_literal:"Lectura de demostración"};
 const genreNames={casual:"Podcast casual",horror:"Terror",comedy:"Comedia",debate:"Debate",storytelling:"Cuentacuentos",audience:"Preguntas del público"};
+const textSlice=(text,start,end)=>Array.from(text).slice(start,end).join("");
 const hostName = name => name==="gizmito" ? "Gizmito" : "Perlita";
 const player=$("audio-player");
 let episode=null,config=null,selected=null,followLatest=true,busy=false,playing=false,posting=false,settingUp=false,timer=null;
@@ -66,8 +69,9 @@ function refreshControls(){
   $("new").disabled=!episode||busy||posting||settingUp;
   $("archive-new").disabled=busy||posting||settingUp;
   $("create").disabled=!!episode||settingUp;
-  for(const id of ["title","guide","mode","genre","dynamic-create","turns-per-beat","audio-create"]) $(id).disabled=!!episode||settingUp;
+  for(const id of ["title","guide","mode","source-mode","narrator","genre","dynamic-create","turns-per-beat","audio-create"]) $(id).disabled=!!episode||settingUp;
   if(!episode&&!config?.elevenlabs_configured)$("audio-create").disabled=true;
+  renderSourceControls();
   $("audio-toggle").checked=!!episode?.config.audio_enabled;
   $("audio-toggle").disabled=!episode||busy||previewBusy||(!config?.elevenlabs_configured&&!episode.config.audio_enabled);
   $("prefetch-toggle").checked=episode?.config.prefetch_enabled??true;
@@ -132,11 +136,30 @@ async function awaitPrefetch(){
   if(prefetchJob?.id===episode.id&&prefetchJob.index===index)await prefetchJob.promise;
   else if(episode.buffer?.status==="preparing")await startPrefetch(true);
 }
+function renderSourceControls(){
+  const source=episode?.config.source_mode||$("source-mode").value;
+  const story=source!=="guide";
+  $("narrator-option").hidden=!story;
+  $("turns-option").hidden=story;
+  $("guide-label").textContent=story?"Texto completo del relato":"Texto guía";
+  $("guide-hint").textContent=story?"Pega el cuento desde su primera hasta su última frase. Elige al narrador en el selector: no escribas esa instrucción dentro del relato.":"Separa apartados con líneas en blanco. Para narrar un cuento completo usa Lectura íntegra o Adaptación a podcast.";
+  $("source-mode-hint").textContent=source==="story_read"?"Se narran todos los fragmentos en orden, sin resumirlos. El compañero puede reaccionar.":source==="story_adapt"?($("mode").value==="demo"?"En la demo se conserva el texto; DeepSeek + JEV realiza y revisa la adaptación.":"Cada fragmento se reformula y revisa; si pierde detalles, se lee el original."):"El género define la actuación, no si se lee el texto completo.";
+  $("source-advice").hidden=!!episode||story||$("guide").value.length<800;
+}
 function renderGuide(){
   const parent=$("beats");parent.replaceChildren();
+  const progress=episode?.story_progress;
+  $("rundown-title").textContent=progress?"Relato · seguimiento":"Escaleta";
+  const storyProgress=$("story-progress");storyProgress.hidden=!progress;storyProgress.replaceChildren();
+  if(progress){
+    const percent=Math.round(100*progress.source_chars_delivered/Math.max(1,progress.source_chars_total));
+    storyProgress.append(el("strong",percent+"% del relato procesado"),el("span",hostName(episode.config.narrator)+" narra · "+progress.fragments_delivered+" de "+progress.fragments_total+" fragmentos"));
+    if(progress.fallback_fragments)storyProgress.append(el("span",progress.fallback_fragments+" fragmentos leídos sin cambios para conservar detalles","story-fallback"));
+    if(episode.config.source_mode==="story_adapt")storyProgress.append(el("span",progress.adapted_fragments+" adaptados · "+progress.literal_fragments+" leídos"));
+  }
   if(!episode){parent.append(el("p","Los apartados aparecerán al preparar un episodio.","empty"));$("progress-fill").style.width="0%";$("progress-label").textContent="0 / 0";return;}
   $("progress-label").textContent=Math.min(episode.beat_index,episode.beats.length)+" / "+episode.beats.length;
-  $("progress-fill").style.width=episode.beat_index/episode.beats.length*100+"%";
+  $("progress-fill").style.width=(progress?100*progress.source_chars_delivered/Math.max(1,progress.source_chars_total):episode.beat_index/episode.beats.length*100)+"%";
   episode.beats.forEach((beat,i)=>{
     const item=el("div",undefined,"beat"+(i<episode.beat_index?" done":i===episode.beat_index?" active":""));
     item.append(el("span",i<episode.beat_index?"✓":String(i+1),"beat-index"),el("div",beat));parent.append(item);
@@ -152,7 +175,7 @@ function renderStage(){
   badge.className="stage-label"+(playing?" live":"");
   badge.replaceChildren(el("span",undefined,"record-dot"),document.createTextNode(episode?.config.mode==="live"?(playing?"IA EN CABINA":"IA · ENSAYO"):"DEMO LOCAL"));
   $("episode-time").textContent=duration(episode?.metrics.timeline_duration_seconds??episode?.metrics.audio_duration_seconds)+" de audio";
-  $("scene-mode").textContent=episode?.config.dynamic_enabled?genreNames[episode.config.genre]+" · dinámica":"Conversación clásica";
+  $("scene-mode").textContent=episode?.story_progress?hostName(episode.config.narrator)+" · "+sourceNames[episode.config.source_mode]:episode?.config.dynamic_enabled?genreNames[episode.config.genre]+" · dinámica":"Conversación clásica";
   $("metric-scenes").textContent=episode?.metrics.interaction_turns||0;
   const active=sceneSounding?scene.active:[];
   const side=active.find(e=>e.channel==="listener"||e.kind==="gesture"||e.kind==="pause");
@@ -171,7 +194,7 @@ function renderStage(){
   const line=$("current-line");line.replaceChildren();
   if(last){
     const reacting=side&&side.channel==="listener";
-    const text=reacting?last.interaction.text:sceneSounding&&last.interaction?(resumed?last.dialogue.text.slice(last.interaction.after_char).trim():last.dialogue.text):last.dialogue.text;
+    const text=reacting?last.interaction.text:sceneSounding&&last.interaction?(resumed?textSlice(last.dialogue.text,last.interaction.after_char).trim():last.dialogue.text):last.dialogue.text;
     line.append(el("span",reacting?hostName(last.interaction.character)+" · "+interactionNames[last.interaction.kind]:hostName(last.speaker)+" · "+actions[last.action]),el("p",text));
   }
   else line.append(el("span",episode?"Pauta preparada":"La cabina está lista."),el("p",episode?"Inicia el modo automático o avanza turno a turno.":"Prepara el episodio para escuchar o leer la conversación."));
@@ -184,14 +207,15 @@ function renderTranscript(scroll=false){
     const content=el("div",undefined,"turn-content"),heading=el("div",undefined,"turn-head");
     heading.append(el("strong",hostName(turn.speaker)),el("span",actions[turn.action]||turn.action,"badge"),el("span","#"+turn.index,"badge"));
     if(turn.audio)heading.append(el("span","Audio","badge answered"));
+    if(turn.story)heading.append(el("span","Relato "+turn.story.fragment_index+"/"+turn.story.fragment_total+" · "+deliveryNames[turn.story.delivery],"badge"));
     if(turn.interaction)heading.append(el("span",interactionNames[turn.interaction.kind],"badge"));
     if(turn.audience_recall?.returning)heading.append(el("span",turn.audience_recall.known_by_speaker?"Recuerdo propio":"Recuerdo compartido","badge answered"));
     content.append(heading);
     if(turn.interaction){
       const i=turn.interaction;
-      content.append(el("p",turn.dialogue.text.slice(0,i.after_char)));
+      content.append(el("p",textSlice(turn.dialogue.text,0,i.after_char)));
       content.append(el("div",hostName(i.character)+" · "+interactionNames[i.kind]+(i.text?" — "+i.text:"")+(i.status==="degraded"?" (audio no ejecutado)":""),"turn-reaction"));
-      if(turn.dialogue.text.slice(i.after_char).trim())content.append(el("p",turn.dialogue.text.slice(i.after_char).trim()));
+      if(textSlice(turn.dialogue.text,i.after_char).trim())content.append(el("p",textSlice(turn.dialogue.text,i.after_char).trim()));
     }else content.append(el("p",turn.dialogue.text));
     const c=episode.comments.find(x=>x.id===turn.comment_id);
     if(c)content.append(el("p",c.name+" · "+c.text,"comment-ref"));
@@ -208,6 +232,12 @@ function renderInspector(){
   if(turn)select.value=String(turn.index);
   const parent=$("signal-cards");parent.replaceChildren();
   renderTimeline(turn);
+  const source=$("story-source");source.replaceChildren();source.hidden=!turn?.story;
+  if(turn?.story){
+    const st=turn.story;
+    source.append(el("strong","Fragmento original "+st.fragment_index+" / "+st.fragment_total),el("p",deliveryNames[st.delivery],"story-delivery"),el("p",st.source_text,"story-original"));
+    if(st.delivery==="fallback_literal")source.append(el("p",st.fidelity_verdict==="unavailable"?"Revisión no disponible: se conserva el original.":"La adaptación no pasó la revisión; se conserva el original.","hint"));
+  }
   if(!turn){parent.append(el("p","Selecciona un turno para ver sus señales.","empty"));$("json").textContent="Selecciona una intervención.";$("turn-label").textContent="—";return;}
   const d=turn.dialogue,recall=turn.audience_recall;
   parent.append(signal("Emoción",emotions[d.performance.emotion]||d.performance.emotion),signal("Tono",tones[d.voice.tone]||d.voice.tone),signal("Gesto",d.performance.gesture),
@@ -284,7 +314,7 @@ async function ensureAudio(turn){
   const id=episode.id;
   const meta=await api("/episodes/"+id+"/turns/"+turn.index+"/audio","POST");
   applyAudioMetadata(turn,meta);
-  if(turn.schema_version==="1.2"){
+  if(["1.2","1.3"].includes(turn.schema_version)){
     const updated=await api("/episodes/"+id+"/turns/"+turn.index+"/scene");
     const existing=episode.turns.find(t=>t.index===turn.index);
     Object.assign(existing,updated);
@@ -392,10 +422,12 @@ $("scene-play").addEventListener("click",async()=>{
   try{await scene.unlock();await scene.play();}catch(error){showError(error);}
 });
 player.addEventListener("error",()=>{if(track){stopAuto(false);showError("No se pudo reproducir el audio guardado. Puedes reintentar desde el turno.");}});
+for(const id of ["source-mode","mode","genre"])$(id).addEventListener("change",renderSourceControls);
+$("guide").addEventListener("input",renderSourceControls);
 $("setup").addEventListener("submit",async e=>{
   e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;refreshControls();
   try{
-    const next=await api("/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked});
+    const next=await api("/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value});
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
   }catch(error){showError(error);}finally{settingUp=false;refreshControls();}
 });
@@ -588,7 +620,7 @@ async function openEpisode(id){
   try{
     const next=await api("/episodes/"+id);
     followLatest=true;showAlignment=false;sessionStorage.setItem("gp-episode",id);
-    $("title").value=next.config.title;$("guide").value=next.config.guide;$("mode").value=next.config.mode;$("turns-per-beat").value=next.config.turns_per_beat;$("audio-create").checked=next.config.audio_enabled;$("genre").value=next.config.genre||"casual";$("dynamic-create").checked=!!next.config.dynamic_enabled;
+    $("title").value=next.config.title;$("guide").value=next.config.guide;$("mode").value=next.config.mode;$("turns-per-beat").value=next.config.turns_per_beat;$("audio-create").checked=next.config.audio_enabled;$("genre").value=next.config.genre||"casual";$("dynamic-create").checked=!!next.config.dynamic_enabled;$("source-mode").value=next.config.source_mode||"guide";$("narrator").value=next.config.narrator||"gizmito";
     mergeSnapshot(next);$("setup-panel").open=false;switchView("studio");
   }catch(error){showError(error);}
 }

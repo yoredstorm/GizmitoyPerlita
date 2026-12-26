@@ -14,7 +14,7 @@ from . import providers, speech, dynamics
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.4.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.4.1")
 episodes: dict[str, Episode] = {}
 
 class AudioMode(StrictModel):

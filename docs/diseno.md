@@ -1,4 +1,4 @@
-# Diseño del estudio · v0.4
+# Diseño del estudio · v0.4.1
 
 ## Presentadores y versiones
 
@@ -16,6 +16,16 @@ Al preparar cada turno, el director toma una instantánea de las dos fichas vige
 6. Cierre cuando se recorre la totalidad de apartados.
 
 La alternancia, la posición de la guía y el cierre los controla el backend. El comentario aceptado no consume el contador de apartados. Se guarda un punto de recuperación tras cada turno y tras cada mensaje recibido.
+
+## Relato secuencial (v0.4.1)
+
+La modalidad `source_mode` distingue pauta libre (`guide`), lectura del texto (`story_read`) y adaptación oral revisada (`story_adapt`). `narrator` fija el narrador de la historia. El género no modifica por sí solo la modalidad.
+
+En los modos de relato, `app/story.py` crea una secuencia reproducible de fragmentos de hasta 490 caracteres y guarda sus posiciones relativas al texto original persistido. El director impone una narración por fragmento, independientemente de la selección de estilo de JEV. La introducción, los comentarios y el cierre no incrementan el cursor. El narrador puede cambiar únicamente durante las dos respuestas al público: primero contesta el copiloto y luego el narrador. Las voces pueden reaccionar conforme al contrato de escenas. Las interrupciones habladas se deshabilitan en el último fragmento.
+
+La lectura impone el texto original incluso si el LLM genera una paráfrasis; DeepSeek aporta las señales de actuación y JEV dirige las interacciones. En adaptación, DeepSeek solo recibe el fragmento actual y la conversación anterior; JEV realiza una revisión conservadora adicional de la fuente y la reformulación. Una revisión no afirmativa o no disponible impone el original y evita reutilizar una reacción sobre una frase cambiada. La revisión es probabilística. El texto y la posición se confirman con el checkpoint, no al preparar; se valida la posición antes de publicar cada borrador. JEV y Novita pueden degradarse a lectura si fallan durante la narración, sin responder comentarios sin moderación.
+
+El contrato 1.3 añade `story` y un progreso de fuente. En modo demostración la adaptación se representa explícitamente como una lectura del original. Los episodios anteriores no se reinterpretan.
 
 ## Memoria
 

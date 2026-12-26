@@ -177,5 +177,5 @@ def attach_scene(episode_id,turn,scene):
     turn.audio=speech.metadata(episode_id,turn.index,turn.voice_plan,scene.main)
     if turn.interaction and scene.reaction:
         turn.interaction.audio=speech.metadata(episode_id,turn.index,turn.interaction.voice_plan,scene.reaction,channel="reaction")
-    if turn.schema_version=="1.2":
+    if turn.schema_version in {"1.2","1.3"}:
         turn.timeline,turn.timeline_duration_ms=timeline(turn,scene.main,scene.reaction)
