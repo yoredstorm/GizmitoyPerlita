@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 0.5.1:** el estudio selecciona IA real automáticamente si Novita y JEV están configurados; el ensayo sin IA queda claramente identificado. Los guiones reales pasan un control de repeticiones y relleno, una corrección automática si se detectan y una revisión JEV de fidelidad y naturalidad. Se conserva todo lo anterior.
+
 **Versión 0.5.0:** estudio editorial con resumen, guion dialogado a dos voces, aprobación previa, revisión JEV y actuación expresiva con Eleven v4. Se conservan lectura íntegra, relato adaptado, conversación dinámica, anticipación, memoria, archivo y perfiles de personajes. Los nuevos IDs de voz se aplican también a instalaciones que todavía conservan los IDs predeterminados anteriores.
 
 ## Actualizar y arrancar
@@ -78,10 +80,10 @@ Las voces de biblioteca necesitan los permisos correspondientes en la cuenta de 
 
 ## Podcast dialogado con preproducción (v0.5)
 
-1. Selecciona **Podcast dialogado · guion previo** en Cómo usar el texto y **DeepSeek + JEV** en Conversación.
+1. Selecciona **Podcast dialogado · guion previo** en Cómo usar el texto y **DeepSeek + JEV · IA real** en Conversación. Desde v0.5.1 este modo es el predeterminado cuando ambos proveedores están configurados. Si no están disponibles, se muestran las variables faltantes: el **Ensayo técnico · sin IA** es extractivo, no interpreta historias. Si abriste un guion de demo, puedes pulsar **Rehacer esta pauta con IA** para conservar el título, texto y configuración, y preparar un nuevo episodio sin sobreescribir el anterior.
 2. Elige tipo de material: historia de ficción, tema general o actualidad. Para ficción, pega el relato completo; para un tema o titular, el material puede quedar vacío. Si quieres hechos de actualidad, aporta fuentes fechadas.
-3. Selecciona el género, el conductor que inicia y actuación vocal expresiva o clásica. **Preparar episodio** solicita un resumen y un guion completo. La demo solo usa extractos y preguntas de ensayo.
-4. En **Guion editorial**, consulta el resumen, los bloques y ambas voces. Puedes editar sus textos, tonos y emociones, guardar y revisar o regenerar. La revisión de JEV es probabilística, no una comprobación de fuentes externas. Si advierte de un problema o no está disponible, la aprobación requiere confirmación manual.
+3. Selecciona el género, el conductor que inicia y actuación vocal expresiva o clásica. **Preparar episodio** solicita un resumen y un guion completo. El ensayo sin IA usa extractos distintos del soporte para cada personaje y reacciones variadas; no es una interpretación semántica.
+4. En **Guion editorial**, consulta el resumen, los bloques y ambas voces. Puedes editar sus textos, tonos y emociones, guardar y revisar o regenerar. La revisión de JEV es probabilística, no una comprobación de fuentes externas. Además de la fidelidad, comprueba participación y naturalidad; el validador local rechaza frases de relleno conocidas y parlamentos duplicados o casi idénticos en guiones reales, y DeepSeek dispone de un intento de corrección automático. Si no pasa, la preparación devuelve un error en lugar de sustituirlo silenciosamente por una demo. Si advierte de un problema o no está disponible, la aprobación requiere confirmación manual.
 5. **Aprobar guion** habilita Automático, Siguiente y comentarios. Cada bloque incluye exactamente una intervención principal por personaje (apertura, 1–5 bloques según material o tres para titular sin soporte, cierre). Las líneas se reproducen tal como se aprobaron, no se regeneran durante la emisión. JEV dirige las interrupciones opcionales y modera las intervenciones del público; estas no consumen líneas del guion. El progreso y versión quedan registrados incluso tras reiniciar.
 
 Ejemplos: para un cuento de terror, usa Historia o relato de ficción + género Historias de terror; para «El Niño y el calor en Perú», usa Actualidad / tema factual, material vacío o fuentes. Sin fuentes no hay investigación automática: el guion puede explicar conceptos de fondo, formular preguntas y discutir hipótesis, pero no debe afirmar temperaturas, alertas, fechas ni hechos actuales sin respaldo. El resumen puede revelar el final al operador; no es una línea del programa.

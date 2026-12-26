@@ -106,3 +106,90 @@ class VoiceDirectionTests(unittest.TestCase):
             self.assertEqual(migrated["gizmito"].settings.personality,"Personalidad editada")
             self.assertEqual(migrated["perlita"].settings.voice_id,"customVoice12345")
             self.assertEqual(Store(d).profiles()["gizmito"].version,migrated["gizmito"].version)
+
+class ScriptNaturalnessTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.source=("Gizmito vio una puerta entreabierta. Al fondo brillaba una luz azul. "*10+
+                     "Perlita escuchó unas uñas contra el piso. En la cama estaban los dos. "*10+
+                     "Al final la luz reveló una caja. Dentro estaba la llave perdida. "*10)
+        self.req=EpisodeRequest(title="Tres pares de patas",guide=self.source,source_mode="podcast",
+                                source_kind="story",genre="horror",mode="live")
+        self.blocks=planner.source_blocks(self.req)
+        self.good=planner.demo_draft(self.req,self.blocks)
+        # Fixtures are manually unique rather than subjecting an extractive
+        # demo (which may intentionally quote repeated source) to a live check.
+        for i,seg in enumerate(self.good.segments):
+            for j,line in enumerate(seg.lines):
+                line.text=([
+                    "El silencio de la casa nos avisa de que algo extraño sucede.",
+                    "Quiero saber por qué ninguno de los dos ladra esta noche.",
+                    "La luz azul dibuja una rendija al final del corredor oscuro.",
+                    "Esas patas no pueden ser las nuestras; estamos aquí en la cama.",
+                    "Una voz conocida intenta que los chihuahuas salten al suelo.",
+                    "Se escuchan unos golpes, pero tienen una cadencia diferente.",
+                    "La linterna no muestra a nadie y la puerta sigue cerrada.",
+                    "Tal vez el sonido venía de otro lugar, más cerca de ellos.",
+                    "La historia nos lleva hasta el instante en que la mano cae.",
+                    "Me inquieta que la mirada esté dirigida hacia abajo.",
+                    "Ya comprendemos por qué la llave no solucionaba el misterio.",
+                    "Espero que la próxima historia nos deje dormir tranquilos.",
+                    "Gracias por compartir esta noche de cuentos con nosotros.",
+                    "Mañana traeremos otra historia de misterio a la cabina.",
+                ])[i*2+j]
+
+    def test_demo_has_distinct_cohost_extracts(self):
+        r=self.req.model_copy(update={"mode":"demo"})
+        draft=planner.demo_draft(r,self.blocks)
+        body=[s.lines[1] for s in draft.segments if s.phase=="body"]
+        self.assertGreater(len(body),1)
+        self.assertEqual(len(set(l.text for l in body)),len(body))
+        self.assertTrue(all("«" in l.text for l in body))
+        self.assertNotIn("Eso nos deja algo en qué pensar"," ".join(l.text for l in body))
+        self.assertGreater(len(set(l.emotion for l in body)),1)
+
+    async def test_repeated_and_near_duplicate_lines_fail_live(self):
+        draft=self.good.model_copy(deep=True)
+        draft.segments[1].lines[1].text="Eso nos deja algo en qué pensar. Sigamos con los detalles que aporta el texto."
+        draft.segments[2].lines[1].text="ESO NOS DEJA ALGO EN QUE PENSAR, sigamos con los detalles que aporta el texto!"
+        issues=planner.quality_issues(draft)
+        self.assertTrue(any("relleno" in i for i in issues))
+        self.assertTrue(any("repetida" in i for i in issues))
+        with self.assertRaises(planner.DraftQualityError):
+            planner.validate_draft(draft,self.req,self.blocks)
+        draft=self.good.model_copy(deep=True)
+        draft.segments[1].lines[1].text="Yo creo que ese sonido del corredor no significa nada y deberíamos seguir escuchando."
+        draft.segments[2].lines[1].text="Yo pienso que ese sonido del corredor no significa nada y deberíamos seguir escuchando."
+        self.assertTrue(any("casi idéntica" in i for i in planner.quality_issues(draft)))
+
+    async def test_novita_retries_with_specific_quality_feedback(self):
+        from app import providers
+        from unittest.mock import AsyncMock
+        bad=self.good.model_copy(deep=True)
+        bad.segments[2].lines[1].text=bad.segments[1].lines[1].text
+        def response(draft):
+            return {"choices":[{"message":{"content":draft.model_dump_json()}}],
+                    "usage":{"prompt_tokens":100,"completion_tokens":200}}
+        with patch.object(providers,"post",new=AsyncMock(side_effect=[response(bad),response(self.good)])) as post:
+            result,_,i,o=await providers.generate_podcast_plan(self.req,self.blocks,default_profiles())
+            self.assertFalse(planner.quality_issues(result))
+            self.assertEqual(post.await_count,2)
+            self.assertEqual((i,o),(200,400))
+            self.assertIn("REVISIÓN DE NATURALIDAD",post.await_args.args[3]["messages"][-1]["content"])
+            self.assertIn("Perlita",post.await_args.args[3]["messages"][-1]["content"])
+
+    async def test_jev_flags_naturalness_even_when_grounded(self):
+        from app import providers
+        from unittest.mock import AsyncMock
+        result={"answers":{"grounding":{"choice":"grounded"},"naturalness":{"choice":"needs_revision"}}}
+        with patch.object(providers,"post",new=AsyncMock(return_value=result)) as post:
+            verdict,note,*_=await providers.review_editorial(self.req,self.blocks,self.good)
+            self.assertEqual(verdict,"needs_revision")
+            self.assertIn("naturalidad",note)
+            self.assertIn("naturalness",post.await_args.args[3]["questions"])
+
+    async def test_jev_missing_naturalness_does_not_claim_approval(self):
+        from app import providers
+        from unittest.mock import AsyncMock
+        with patch.object(providers,"post",new=AsyncMock(return_value={"answers":{"grounding":{"choice":"grounded"}}})):
+            verdict,*_=await providers.review_editorial(self.req,self.blocks,self.good)
+            self.assertEqual(verdict,"unavailable")

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f0e8">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/styles.css?v=0.5.1">
 </head>
 <body>
 <header class="masthead">
@@ -45,7 +45,8 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
         </div>
         <div class="setup-options">
           <label for="mode">Conversación</label>
-          <select id="mode"><option value="demo">Demostración local</option><option value="live">DeepSeek + JEV</option></select>
+          <select id="mode" disabled><option value="live">DeepSeek + JEV · IA real</option><option value="demo">Ensayo técnico · sin IA</option></select>
+          <p id="mode-note" class="mode-note" role="status">Comprobando conexión con los proveedores…</p>
           <label for="source-mode">Cómo usar el texto</label>
           <select id="source-mode"><option value="guide">Pauta libre · conversar sobre un tema</option><option value="story_read">Lectura íntegra · respetar cada palabra</option><option value="story_adapt">Relato adaptado · narrador fijo</option><option value="podcast">Podcast dialogado · guion previo</option></select>
           <div id="narrator-option" hidden><label for="narrator" id="narrator-label">Narrador principal</label><select id="narrator"><option value="gizmito">Gizmito · Perlita reacciona</option><option value="perlita">Perlita · Gizmito reacciona</option></select></div>
@@ -65,7 +66,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <details id="plan-panel" class="paper plan-panel" hidden open>
       <summary><div><h2>Guion editorial</h2><p id="plan-status" class="hint"></p></div><span class="chevron">⌄</span></summary>
       <div id="plan-content"></div>
-      <div class="plan-actions"><button id="plan-regenerate" type="button" class="button outline">Regenerar guion</button><button id="plan-save" type="button" class="button outline" disabled>Guardar y revisar</button><button id="plan-approve" type="button" class="button primary">Aprobar guion</button></div>
+      <div class="plan-actions"><button id="plan-use-ai" type="button" class="button primary" hidden>Rehacer esta pauta con IA</button><button id="plan-regenerate" type="button" class="button outline">Regenerar guion</button><button id="plan-save" type="button" class="button outline" disabled>Guardar y revisar</button><button id="plan-approve" type="button" class="button primary">Aprobar guion</button></div>
     </details>
 
     <div class="studio-layout">
@@ -140,6 +141,6 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
   </section>
 </main>
 <footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.5</span></footer>
-<script type="module" src="/app.js"></script>
+<script type="module" src="/app.js?v=0.5.1"></script>
 </body>
 </html>

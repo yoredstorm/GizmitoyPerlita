@@ -12,6 +12,8 @@ with tempfile.TemporaryDirectory() as tmp:
     for name,seconds in (("main",3.5),("side",1.0)):
         subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-f","lavfi","-i","anullsrc=r=44100:cl=mono","-t",str(seconds),"-c:a","libmp3lame",str(Path(tmp)/f"{name}.mp3")],check=True)
     env=os.environ.copy()
+    # Never issue paid model requests from the browser smoke test.
+    env.pop("NOVITA_API_KEY",None);env.pop("JEV_API_KEY",None)
     env.update({"PODCAST_DATA_DIR":tmp,"ELEVENLABS_API_KEY":"test-placeholder","GP_FIXTURES":tmp})
     server="""
 import os,asyncio
@@ -145,6 +147,42 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"),"podcast mobile overflow"
             assert not errors,errors
             print("Browser passed: title-only editorial plan, edit, approval, exact delivery, balance and mobile",flush=True)
+            page.close()
+            # Simulate configured providers on the UI only. The episode created
+            # below is deliberately demo; the reuse action must not call AI
+            # until the operator clicks Preparar episodio.
+            page=browser.new_page(viewport={"width":1280,"height":900})
+            errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
+            def available(route):
+                response=route.fetch();config=response.json()
+                config.update(live_available=True,novita_configured=True,jev_configured=True)
+                route.fulfill(response=response,json=config)
+            page.route("**/api/config",available)
+            page.goto("http://127.0.0.1:8765/")
+            page.wait_for_function("!document.getElementById('create').disabled")
+            assert page.locator("#mode").input_value()=="live"
+            page.locator("#mode").select_option("demo")
+            assert "ENSAYO SIN IA" in page.locator("#mode-note").inner_text()
+            page.locator("#source-mode").select_option("podcast")
+            page.locator("#source-kind").select_option("story")
+            page.locator("#genre").select_option("horror")
+            page.locator("#title").fill("Tres pares de patas")
+            page.locator("#guide").fill(source)
+            page.locator("#create").click()
+            page.locator("#plan-use-ai").wait_for()
+            assert "ENSAYO SIN IA" in page.locator(".plan-review").inner_text()
+            old=page.evaluate("sessionStorage.getItem('gp-episode')")
+            page.locator("#plan-use-ai").click()
+            page.wait_for_function("document.getElementById('mode').value==='live' && !document.getElementById('create').disabled")
+            assert page.locator("#title").input_value()=="Tres pares de patas"
+            assert page.locator("#guide").input_value()==source
+            assert page.locator("#source-kind").input_value()=="story"
+            assert page.locator("#genre").input_value()=="horror"
+            assert page.locator("#voice-direction").input_value()=="expressive"
+            assert page.evaluate("sessionStorage.getItem('gp-episode')") is None
+            assert page.request.get("http://127.0.0.1:8765/api/episodes/"+old).status==200
+            assert not errors,errors
+            print("Browser passed: real AI default, demo warning, reusing original story and settings without model calls",flush=True)
             page.close()
             browser.close()
     finally:

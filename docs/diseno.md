@@ -1,4 +1,4 @@
-# Diseño del estudio · v0.5.0
+# Diseño del estudio · v0.5.1
 
 ## Presentadores y versiones
 
@@ -96,3 +96,10 @@ Los eventos son abstractos y versionados. Los visemas y clips de movimiento se m
 Durante la emisión, el cursor compuesto (bloque, línea) identifica cada intervención aprobada. El director crea `Dialogue` a partir de la línea, preserva texto y hablante, y confirma el progreso únicamente al publicarla. El seguimiento de chat no modifica el cursor; los turnos de chat se generan en vivo. La preparación anticipada utiliza el mismo mecanismo de persistencia, validando la revisión, posición, texto y hablante antes de publicar. El contrato 1.4 añade la referencia del guion y los metadatos vocales. El productor no adelanta las futuras líneas a las respuestas del público.
 
 `VoicePlan` incorpora etiqueta segura de dirección vocal y ganancia. La actuación expresiva elige Eleven v4 en estados vocales apropiados, reduce la velocidad en terror y adapta el volumen de reproducción; los parámetros excluidos por el modelo no se envían. `speech` antepone la etiqueta al texto solo en modelos compatibles y elimina ese prefijo de las marcas de tiempo cuando coincide exactamente, manteniendo los tiempos absolutos. Las fichas conservan sus propios IDs; la migración de los IDs de fábrica anteriores no altera otras configuraciones ni los audios guardados.
+
+
+### Control de naturalidad (v0.5.1)
+
+El productor editorial reparte hechos y pistas entre ambos personajes, pide réplicas específicas y funciones conversacionales distintas, y evita relleno o respuestas mecánicas. Antes de persistir un plan real, `quality_issues` normaliza acentos, signos y mayúsculas, identifica fórmulas de relleno conocidas y compara intervenciones completas para detectar duplicación literal o casi idéntica. Este control determinista no mide relevancia semántica; JEV añade una decisión independiente de naturalidad en la misma consulta de revisión de fidelidad. Un rechazo local en generación permite una sola corrección con los bloques y personajes afectados; si persiste, devuelve error. También se valida al editar y aprobar guiones reales. Las advertencias semánticas de JEV requieren revisión del operador. Los episodios ya aprobados no se alteran retroactivamente.
+
+El navegador espera la configuración antes de habilitar la preparación. Si las dos claves LLM están presentes, comienza en modo IA real. Sin ellas, el ensayo técnico se identifica explícitamente; todas sus réplicas proceden de reglas y extractos, no de DeepSeek. Rehacer una pauta de demo con IA abre un episodio nuevo con los campos originales, sin gastar créditos hasta que el operador confirme la preparación.

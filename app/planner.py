@@ -1,6 +1,8 @@
 """Editorial preparation. The approved two-host script is the source
 of truth for the live episode; chat turns do not consume its lines."""
 import re
+import unicodedata
+from difflib import SequenceMatcher
 from . import story
 from .models import PlanDraft,EditorialPlan,ScriptLine,ScriptSegment,Dialogue,Acting,Voice,ListenerCue
 
@@ -13,6 +15,38 @@ def source_blocks(request):
     size=(len(chunks)+count-1)//count
     return [request.guide[group[0].start:group[-1].end]
             for i in range(0,len(chunks),size) if (group:=chunks[i:i+size])]
+
+class DraftQualityError(ValueError):
+    """Generated/live drafts must not contain repeated placeholder dialogue."""
+
+def normalized_words(text):
+    text=unicodedata.normalize("NFKD",text.casefold())
+    return re.findall(r"\w+","".join(c for c in text if not unicodedata.combining(c)))
+
+def quality_issues(draft):
+    # No embeddings/provider calls are needed to catch obvious boilerplate.
+    # Semantic relevance is evaluated separately by the editorial review.
+    placeholders=(
+        "eso nos deja algo en que pensar",
+        "sigamos con los detalles que aporta el texto",
+        "en el material de referencia aparece este fragmento",
+        "eso es muy interesante sigamos con la historia",
+    )
+    seen=[];issues=[]
+    for si,segment in enumerate(draft.segments,1):
+        for line in segment.lines:
+            who=line.speaker.capitalize()
+            label=f"{who}, bloque {si}"
+            words=normalized_words(line.text);normalized=" ".join(words)
+            if segment.phase=="body" and any(p in normalized for p in placeholders):
+                issues.append(f"{label}: frase de relleno o lectura mecánica; debe aportar algo concreto")
+            for prev,prev_label in seen:
+                if words==prev or (min(len(words),len(prev))>=8 and
+                    SequenceMatcher(None,prev,words,autojunk=False).ratio()>=.87):
+                    issues.append(f"{label}: intervención repetida o casi idéntica a {prev_label}")
+                    break
+            seen.append((words,label))
+    return issues
 
 def validate_draft(draft, request, blocks):
     expected=len(blocks) if blocks else 3
@@ -36,6 +70,10 @@ def validate_draft(draft, request, blocks):
                     line.reaction_text="";line.reaction_anchor=""
             elif line.reaction_anchor:
                 line.reaction_anchor=""
+    if request.mode=="live":
+        issues=quality_issues(draft)
+        if issues:
+            raise DraftQualityError("; ".join(issues[:4])+".")
     return draft
 
 def caveats(request):
@@ -55,22 +93,60 @@ def demo_draft(request,blocks):
                           gesture="head_tilt" if emotion=="curious" else "nod",pause_after_ms=650 if suspense else 400)
     intro=ScriptSegment(phase="opening",title="Presentación",objective="Presentar el tema sin adelantar conclusiones.",
         lines=[line(lead,f"Hoy vamos a conversar sobre {request.title}.", "tense" if suspense else "warm","curious",.9 if suspense else 1),
-               line(other,"¡Estoy lista! Quiero escuchar los detalles antes de sacar conclusiones.","curious","curious")])
+               line(other,"¡Estoy lista! Quiero escuchar los detalles antes de sacar conclusiones." if other=="perlita" else "¡Estoy listo! Quiero escuchar los detalles antes de sacar conclusiones.","curious","curious")])
     segments=[intro]
     if blocks:
+        # The offline mode is an honest extractive rehearsal, not an AI
+        # adaptation. Give each host a different excerpt and varied delivery.
+        def excerpt(text,maxlen=245):
+            text=" ".join(text.split())
+            if len(text)<=maxlen:return text
+            candidates=[m.end() for m in re.finditer(r"[.!?…](?=\s|$)",text[:maxlen+1]) if m.end()>=80]
+            end=candidates[-1] if candidates else text.rfind(" ",0,maxlen)
+            return text[:end if end>0 else maxlen].rstrip()+"…"
+        lead_prefixes=["Escucha este pasaje", "La historia continúa así", "Aquí aparece otro detalle",
+                       "El relato sigue con esto", "Llegamos a esta parte"]
+        reactions=[
+            ("Me inquieta ese detalle", "¿Qué nos está sugiriendo esta escena?", "tense","worried"),
+            ("Espera, escucha cómo sigue", "¿Por qué esa parte resulta tan extraña?", "whisper","afraid"),
+            ("Fíjate en esto", "Yo prestaría mucha atención a esa pista.", "curious","curious"),
+            ("Hay otra frase que me llama la atención", "¿Te produce la misma sensación que a mí?", "tense","surprised"),
+            ("Y me quedo con esta parte", "Visto lo anterior, el final cobra otra fuerza.", "serious","worried"),
+        ]
+        factual_reactions=[
+            "¿Quién publicó ese dato y en qué fecha?", "¿Cómo podríamos comprobar este otro punto?",
+            "¿Qué contexto nos falta para interpretarlo?", "¿Hay otra fuente que respalde este detalle?",
+            "¿Qué sabemos con certeza y qué falta contrastar?",
+        ]
         for i,block in enumerate(blocks,1):
-            # A bounded source excerpt; demo is deliberately not a semantic summary.
-            sample=block[:340]
-            if len(block)>340 and " " in sample:sample=sample.rsplit(" ",1)[0]+"…"
-            sentences=[
-                f"En el material de referencia aparece este fragmento: «{sample}».",
-                "Eso nos deja algo en qué pensar. Sigamos con los detalles que aporta el texto.",
-            ]
+            # Split near the middle at a word boundary, preferably a sentence
+            # boundary; never invent an event or let the cohost merely echo.
+            boundaries=[m.end() for m in re.finditer(r"[.!?…](?=\s|$)",block)
+                        if len(block)*.2 <= m.end() <= len(block)*.8]
+            mid=min(boundaries,key=lambda n:abs(n-len(block)/2)) if boundaries else block.find(" ",len(block)//2)
+            first=excerpt(block[:mid]) if mid>0 else excerpt(block)
+            second=excerpt(block[mid:]) if 0<mid<len(block) else ""
+            label="Relato" if request.source_kind=="story" else "Material"
+            prefix=lead_prefixes[i-1] if request.source_kind=="story" else f"En el apartado {i} se dice"
+            a=f"{prefix}: «{first}»"
+            intro,question,tone,emotion=reactions[i-1]
             if request.source_kind=="factual":
-                sentences[0]=f"El soporte que nos compartieron dice: «{sample}». Aún no lo hemos verificado."
-                sentences[1]="¿Qué fuente y fecha respaldan esa información? Prefiero no darla por confirmada."
-            segments.append(ScriptSegment(phase="body",title=f"Bloque {i}",objective="Conversar sobre el bloque de la fuente.",source_index=i,
-                lines=[line(lead,sentences[0],"tense" if suspense else "serious","curious",.88 if suspense else 1),line(other,sentences[1],"curious","curious")]))
+                a=f"{prefix}: «{first}». Es información del soporte, no verificada."
+                b=(f"También se menciona «{second}». " if second else "")+factual_reactions[i-1]
+                tone,emotion="serious","curious"
+            elif request.source_kind=="story":
+                b=(f"{intro}: «{second}». " if second else f"{intro}. ")+question
+                if i==len(blocks) and i>1:
+                    b=(f"{intro}: «{second}». " if second else f"{intro}. ")+"Ahora entiendo mejor cómo termina este relato."
+            else:
+                b=(f"También destacaría «{second}». " if second else "")+[
+                    "¿Cómo se relaciona ese punto con el tema?", "¿Podemos verlo desde otra perspectiva?",
+                    "¿En qué situación se aplicaría esa idea?", "¿Qué aspecto nos faltaría explorar?",
+                    "¿Qué conclusión podemos sacar de los apuntes?",][i-1]
+                tone,emotion="curious","curious"
+            segments.append(ScriptSegment(phase="body",title=f"{label} · parte {i}",objective="Ensayo por extractos de la fuente.",source_index=i,
+                lines=[line(lead,a,"tense" if suspense else "serious","worried" if suspense else "curious",.88 if suspense else 1),
+                       line(other,b,tone if suspense else "curious",emotion if suspense else "curious",.88 if suspense else 1)]))
     else:
         for title,a,b in [
             ("Contexto","¿Qué significa realmente este tema y por qué nos interesa?","Antes de responder, aclaremos qué información tenemos y qué nos falta."),
@@ -109,7 +185,7 @@ async def create_plan(request,profiles,revision=1):
         provider="novita"
     else:
         draft=demo_draft(request,blocks);model=None;i=o=ri=ro=0
-        review="demo";note="Guion de demostración sin generación ni revisión real de IA.";provider="demo"
+        review="demo";note="ENSAYO TÉCNICO SIN IA: usa extractos y respuestas predefinidas. Para interpretar el material y producir un diálogo natural, prepara el episodio con DeepSeek + JEV.";provider="demo"
     validate_draft(draft,request,blocks)
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,provider=provider,model=model,
         revision=revision,planning_input_tokens=i,planning_output_tokens=o,review_input_tokens=ri,review_output_tokens=ro)
@@ -122,7 +198,7 @@ async def update_plan(request,previous,draft):
         if note not in draft.caveats:draft.caveats=[note,*draft.caveats][:8]
     if request.mode=="live":
         review,note,ri,ro=await providers.review_editorial(request,blocks,draft)
-    else:review,note,ri,ro="demo","Guion editado en modo demostración; sin revisión real de IA.",0,0
+    else:review,note,ri,ro="demo","Ensayo técnico editado; sin generación ni revisión real de IA.",0,0
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,provider=previous.provider,model=previous.model,
         revision=previous.revision+1,planning_input_tokens=previous.planning_input_tokens,planning_output_tokens=previous.planning_output_tokens,
         review_input_tokens=previous.review_input_tokens+ri,review_output_tokens=previous.review_output_tokens+ro)

@@ -70,9 +70,10 @@ function refreshControls(){
   $("export").disabled=!episode;
   $("new").disabled=!episode||busy||posting||settingUp;
   $("archive-new").disabled=busy||posting||settingUp;
-  $("create").disabled=!!episode||settingUp;
+  $("create").disabled=!!episode||settingUp||!config;
   for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","audio-create"]) $(id).disabled=!!episode||settingUp;
   if(!episode&&!config?.elevenlabs_configured)$("audio-create").disabled=true;
+  if(!config)$("mode").disabled=true;
   renderSourceControls();
   $("audio-toggle").checked=!!episode?.config.audio_enabled;
   $("audio-toggle").disabled=!episode||busy||previewBusy||(!config?.elevenlabs_configured&&!episode.config.audio_enabled);
@@ -143,6 +144,15 @@ function renderSourceControls(){
   const source=episode?.config.source_mode||$("source-mode").value;
   const podcast=source==="podcast",story=source==="story_read"||source==="story_adapt";
   const kind=$("source-kind").value;
+  const mode=episode?.config.mode||$("mode").value;
+  const modeNote=$("mode-note");
+  modeNote.classList.toggle("warning",mode==="demo"||!config);
+  if(!config)modeNote.textContent="Comprobando conexión con los proveedores…";
+  else if(mode==="demo"){
+    const missing=[!config.novita_configured?"NOVITA_API_KEY":null,!config.jev_configured?"JEV_API_KEY":null].filter(Boolean);
+    modeNote.textContent="ENSAYO SIN IA: el guion usa extractos y plantillas, no interpreta la historia."+
+      (missing.length?" Para usar IA real, configura "+missing.join(" y ")+".":" Selecciona DeepSeek + JEV para generar un diálogo natural.");
+  }else modeNote.textContent="IA real: DeepSeek interpreta el material y JEV revisa el resultado.";
   $("narrator-option").hidden=!(story||podcast);
   $("source-kind-option").hidden=!podcast;
   $("turns-option").hidden=story||podcast;
@@ -161,6 +171,8 @@ function updatePlanButtons(){
   $("plan-regenerate").disabled=!editable||planBusy||busy;
   $("plan-approve").disabled=!editable||planDirty||planBusy||busy;
   $("plan-save").hidden=!editable;$("plan-regenerate").hidden=!editable;$("plan-approve").hidden=!editable;
+  $("plan-use-ai").hidden=!(plan&&episode.config.mode==="demo"&&config?.live_available);
+  $("plan-use-ai").disabled=busy||planBusy||posting||settingUp;
 }
 function renderPlan(){
   const plan=episode?.plan,panel=$("plan-panel");panel.hidden=!plan;
@@ -170,10 +182,12 @@ function renderPlan(){
   planRenderKey=key;planDraft=structuredClone(plan.draft);planDirty=false;
   panel.open=!plan.approved;
   const edit=!plan.approved&&!episode.turns.length;
-  const labels={grounded:"Revisión JEV favorable",needs_revision:"Requiere revisión",unavailable:"Revisión no disponible",demo:"Demostración local"};
+  const labels={grounded:"Fidelidad y naturalidad revisadas",needs_revision:"Requiere revisión",unavailable:"Revisión no disponible",demo:"Ensayo SIN IA"};
   $("plan-status").textContent=(plan.approved?"Aprobado":"Borrador")+" · v"+plan.revision+" · "+labels[plan.review]+" · "+(plan.draft.segments.length*2)+" intervenciones previstas";
   const root=$("plan-content");root.replaceChildren();
-  const warning=el("div",plan.review_note,"plan-review "+(plan.review==="needs_revision"||plan.review==="unavailable"?"warning":""));
+  const isDemo=episode.config.mode==="demo";
+  const warning=el("div",isDemo?"ENSAYO SIN IA. Estas líneas son extractos y plantillas; no representan la capacidad de DeepSeek. "+(config?.live_available?"Usa «Rehacer esta pauta con IA» para obtener un guion interpretado.":"Configura Novita y JEV para preparar un guion real."):plan.review_note,
+    "plan-review "+(isDemo||plan.review==="needs_revision"||plan.review==="unavailable"?"warning":""));
   root.append(warning);
   const dirty=()=>{planDirty=true;updatePlanButtons();$("plan-status").textContent="Cambios sin guardar · v"+plan.revision;};
   const field=(label,text,change,rows=2,max=600)=>{
@@ -512,6 +526,12 @@ $("guide").addEventListener("input",renderSourceControls);
 $("plan-approve").addEventListener("click",()=>planAction("approve"));
 $("plan-save").addEventListener("click",()=>planAction("save"));
 $("plan-regenerate").addEventListener("click",()=>planAction("regenerate"));
+$("plan-use-ai").addEventListener("click",()=>{
+  if(!episode?.plan||episode.config.mode!=="demo"||!config?.live_available||busy||posting||settingUp)return;
+  if(planDirty&&!confirm("Hay cambios de guion sin guardar. ¿Deseas preparar una nueva versión con IA usando la pauta original?"))return;
+  loadSetup(episode.config);newEpisode();$("mode").value="live";renderSourceControls();
+  toast("Pauta conservada. Pulsa Preparar episodio para generar el guion con IA.");
+});
 $("setup").addEventListener("submit",async e=>{
   e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;refreshControls();
   try{
@@ -541,7 +561,9 @@ $("prefetch-toggle").addEventListener("change",async()=>{
 });
 function newEpisode(){
   if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();episode=null;selected=null;followLatest=true;showAlignment=false;
-  sessionStorage.removeItem("gp-episode");$("setup-panel").open=true;render();switchView("studio");clearError();
+  sessionStorage.removeItem("gp-episode");sessionStorage.removeItem("podcast-episode");
+  if(config)$("mode").value=config.live_available?"live":"demo";
+  $("setup-panel").open=true;render();switchView("studio");clearError();
 }
 $("new").addEventListener("click",newEpisode);$("archive-new").addEventListener("click",newEpisode);
 $("comment-form").addEventListener("submit",async e=>{
@@ -708,12 +730,15 @@ $("forget-viewer").addEventListener("click",async()=>{
 });
 
 // Episode archive
+function loadSetup(c){
+$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";
+}
 async function openEpisode(id){
   if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();clearError();
   try{
     const next=await api("/episodes/"+id);
     followLatest=true;showAlignment=false;sessionStorage.setItem("gp-episode",id);
-    $("title").value=next.config.title;$("guide").value=next.config.guide;$("mode").value=next.config.mode;$("turns-per-beat").value=next.config.turns_per_beat;$("audio-create").checked=next.config.audio_enabled;$("genre").value=next.config.genre||"casual";$("dynamic-create").checked=!!next.config.dynamic_enabled;$("source-mode").value=next.config.source_mode||"guide";$("narrator").value=next.config.narrator||"gizmito";$("source-kind").value=next.config.source_kind||"topic";$("voice-direction").value=next.config.voice_direction||"classic";
+    loadSetup(next.config);
     mergeSnapshot(next);$("setup-panel").open=false;switchView("studio");
   }catch(error){showError(error);}
 }
@@ -746,7 +771,8 @@ $("dismiss-error").addEventListener("click",clearError);
 async function init(){
   render();
   try{config=await api("/config");$("api-status").textContent=(config.live_available?"IA lista":"Demo local")+" · "+(config.elevenlabs_configured?"Voz configurada":"Sin voz");
-    $("api-dot").classList.add(config.live_available&&config.elevenlabs_configured?"active":"warning");$("mode").querySelector('option[value="live"]').disabled=!config.live_available;}
+    $("api-dot").classList.add(config.live_available&&config.elevenlabs_configured?"active":"warning");$("mode").querySelector('option[value="live"]').disabled=!config.live_available;
+    $("mode").value=config.live_available?"live":"demo";}
   catch(error){$("api-status").textContent="Servidor no disponible";showError(error);}
   const id=sessionStorage.getItem("gp-episode")||sessionStorage.getItem("podcast-episode");
   if(id){try{await openEpisode(id);}catch{sessionStorage.removeItem("gp-episode");}}

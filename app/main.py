@@ -14,7 +14,7 @@ from . import providers, speech, dynamics, planner
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.5.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.5.1")
 episodes: dict[str, Episode] = {}
 
 class AudioMode(StrictModel):
@@ -175,6 +175,11 @@ async def approve_plan(episode_id:str,req:PlanApproval):
     episode=get_episode(episode_id)
     async with episode.lock:
         editable_plan(episode,req.expected_revision)
+        # Old unapproved live drafts must also pass the deterministic guard;
+        # approved episodes remain historical and are not retroactively altered.
+        if episode.request.mode=="live":
+            try:planner.validate_draft(episode.plan.draft,episode.request,episode.plan.source_blocks)
+            except ValueError as e:raise HTTPException(422,str(e)) from None
         warning=episode.plan.review in {"needs_revision","unavailable"}
         if warning and not req.acknowledge_warning:
             raise HTTPException(409,"Revisa las advertencias del guion antes de aprobarlo manualmente.")
