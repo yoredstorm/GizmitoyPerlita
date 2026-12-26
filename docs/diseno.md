@@ -1,4 +1,4 @@
-# Diseño del estudio · v0.2
+# Diseño del estudio · v0.3
 
 ## Presentadores y versiones
 
@@ -33,9 +33,17 @@ La API de ElevenLabs devuelve MP3 y dos alineamientos posibles (texto original y
 
 Las pruebas de voces consumen créditos. La ausencia de clave y los errores de plan o permisos de ElevenLabs se muestran al operador.
 
+## Búfer de anticipación
+
+El cliente automático solicita `POST /api/episodes/{id}/prepare` después de confirmar una intervención, en paralelo con la síntesis y reproducción de su audio. El director conserva un solo borrador futuro con decisión, texto, plan de voz, versiones de fichas, audio y alineamientos disponibles. El índice esperado evita solicitudes duplicadas. Los bloqueos del director y los de audio por intervención son independientes; el semáforo limita a dos síntesis simultáneas por episodio.
+
+Preparar no publica el evento, no avanza el apartado ni confirma recuerdos. El siguiente `step` valida el borrador, promueve audio y texto y guarda el avance y la memoria en una única transacción. Una nueva ejecución puede recuperar el borrador. Si falla la síntesis futura, se conserva el texto y se reintenta al llegar al turno. Los cambios de ficha o la eliminación de memoria relacionada pueden invalidarlo.
+
+Los comentarios recibidos durante la preparación quedan en cola para el siguiente turno elegible. Pausar o desactivar anticipación no elimina lo ya preparado. El reproductor nunca superpone voces: reproduce al finalizar el turno actual y su pausa expresiva. Las métricas de pausa real se mantienen durante la sesión de reproducción y se incluyen al exportar JSON. La anticipación puede generar una intervención no emitida si el operador abandona un episodio.
+
 ## Estado persistente
 
-SQLite guarda las fichas, puntos de recuperación de episodios, respuestas de audiencia y audio asociado a cada turno. La aplicación utiliza un solo proceso. El volumen Docker debe conservarse. No se utiliza infraestructura ni recursos de OMNIO o ZENT.
+SQLite guarda las fichas, puntos de recuperación de episodios, respuestas de audiencia, el borrador anticipado y audio asociado a cada turno. La aplicación utiliza un solo proceso. El volumen Docker debe conservarse. No se utiliza infraestructura ni recursos de OMNIO o ZENT.
 
 ## Eventos 1.1
 
@@ -53,6 +61,6 @@ Los eventos son abstractos y versionados. Los visemas y clips de movimiento se m
 ## Siguiente evolución
 
 1. Evaluación de naturalidad con 30 minutos de programa y pruebas de latencia de audio.
-2. Generación anticipada de texto y audio, streaming incremental y un motor de tiempos y visemas.
+2. Streaming incremental de audio y un motor de tiempos y visemas; evaluar modelos de voz de baja latencia.
 3. Modelos de ForgeGUI/Blender, rigging cuadrúpedo y render Three.js.
 4. Cámaras, OBS, chat real, identidad verificada por plataforma, moderación y controles de gastos.

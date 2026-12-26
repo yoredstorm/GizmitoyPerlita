@@ -1,22 +1,27 @@
 from pathlib import Path
 import sqlite3
+import asyncio
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .director import Episode, now
+from .director import Episode
+from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel)
 from . import providers, speech
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.2.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.3.0")
 episodes: dict[str, Episode] = {}
 
 class AudioMode(StrictModel):
     enabled: bool
+
+class PrepareRequest(StrictModel):
+    expected_index: int = Field(ge=1)
 
 @app.exception_handler(sqlite3.Error)
 async def storage_error(request: Request, exc: sqlite3.Error):
@@ -118,7 +123,7 @@ async def read(episode_id: str):
 @app.patch("/api/episodes/{episode_id}/audio-mode")
 async def audio_mode(episode_id: str, req: AudioMode):
     episode=get_episode(episode_id)
-    if episode.lock.locked():
+    if episode.lock.locked() or episode.audio_busy:
         raise HTTPException(409,"Espera a que termine la generación en curso.")
     if req.enabled and not speech.configured():
         raise HTTPException(503,"Configura ELEVENLABS_API_KEY en el servidor.")
@@ -130,6 +135,28 @@ async def audio_mode(episode_id: str, req: AudioMode):
         episode.request=previous
         raise
     return episode.snapshot()
+
+@app.patch("/api/episodes/{episode_id}/prefetch-mode")
+async def prefetch_mode(episode_id: str, req: AudioMode):
+    episode=get_episode(episode_id)
+    previous=episode.request
+    episode.request=previous.model_copy(update={"prefetch_enabled":req.enabled})
+    try:
+        episode.store.save_episode(episode)
+    except Exception:
+        episode.request=previous
+        raise
+    return episode.snapshot()
+
+@app.post("/api/episodes/{episode_id}/prepare")
+async def prepare(episode_id: str, req: PrepareRequest | None = None):
+    episode=get_episode(episode_id)
+    try:
+        return await episode.prepare(req.expected_index if req else None)
+    except providers.ProviderError as exc:
+        raise HTTPException(502,str(exc)) from None
+    except ValueError as exc:
+        raise HTTPException(409,str(exc)) from None
 
 @app.post("/api/episodes/{episode_id}/comments", status_code=201)
 async def add_comment(episode_id: str, req: CommentRequest):
@@ -157,22 +184,20 @@ async def generate_audio(episode_id: str,index: int):
     turn=get_turn(episode,index)
     if turn.audio:
         return turn.audio
-    if episode.lock.locked():
-        raise HTTPException(409,"Ya hay una generación en curso.")
-    async with episode.lock:
+    # A separate lock per published turn allows the next dialogue and its audio
+    # to be prepared while this turn is being synthesized or played.
+    audio_lock=episode.audio_locks.setdefault(index,asyncio.Lock())
+    async with audio_lock:
         # Prevent duplicate TTS charges from concurrent requests or replays.
         if turn.audio:
             return turn.audio
         plan=turn.voice_plan or voice_plan(episode.store.profiles()[turn.speaker],turn.dialogue.voice,turn.dialogue.performance)
         try:
-            result=await speech.synthesize(turn.dialogue.text,plan)
+            async with episode.audio_slots:
+                result=await speech.synthesize(turn.dialogue.text,plan)
         except speech.SpeechError as e:
             raise HTTPException(e.status,str(e)) from None
-        path=f"/api/episodes/{episode.id}/turns/{turn.index}/audio"
-        meta=AudioMetadata(audio_url=path,alignment_url=path+"/alignment",
-            voice_id=plan.voice_id,model_id=plan.model_id,
-            duration_seconds=result.duration,character_count=result.characters,latency_ms=result.latency_ms,
-            bytes=len(result.mp3),created_at=now())
+        meta=speech.metadata(episode.id,turn.index,plan,result)
         previous_plan=turn.voice_plan
         turn.voice_plan=plan
         turn.audio=meta
@@ -205,7 +230,7 @@ async def read_alignment(episode_id: str,index: int):
 @app.delete("/api/episodes/{episode_id}", status_code=204)
 async def delete(episode_id: str):
     episode = get_episode(episode_id)
-    if episode.lock.locked():
+    if episode.lock.locked() or episode.audio_busy:
         raise HTTPException(409, "Espera a que termine la generación en curso.")
     episode.store.delete_episode(episode_id)
     episodes.pop(episode_id,None)

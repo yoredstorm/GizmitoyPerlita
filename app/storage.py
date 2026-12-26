@@ -50,6 +50,9 @@ class Store:
               episode_id TEXT NOT NULL, turn_index INTEGER NOT NULL,
               mp3 BLOB NOT NULL, alignment TEXT NOT NULL,
               PRIMARY KEY(episode_id,turn_index));
+            CREATE TABLE IF NOT EXISTS prepared_turns(
+              episode_id TEXT PRIMARY KEY, draft TEXT NOT NULL,
+              mp3 BLOB, alignment TEXT);
             """)
             for character in ("gizmito", "perlita"):
                 p = default_profile(character)
@@ -89,7 +92,7 @@ class Store:
             (episode.id, episode.request.title, episode.request.mode,
              "finished" if episode.complete else "ready", now(), dumps(checkpoint)))
 
-    def save_episode(self, episode, turn=None, comment=None):
+    def save_episode(self, episode, turn=None, comment=None, prepared=None):
         # Checkpoint and accepted memory are committed in one transaction.
         with self.connect() as conn:
             self._save_episode(conn, episode)
@@ -97,6 +100,30 @@ class Store:
                 conn.execute("""INSERT OR IGNORE INTO audience_replies VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                     (episode.id,turn.index,episode.request.mode,viewer_key(comment.name),comment.name,
                      comment.id,comment.text,turn.speaker,turn.dialogue.text,episode.request.title,turn.created_at))
+            if prepared is not None:
+                if prepared.mp3 is not None and turn.audio is not None:
+                    conn.execute("INSERT OR REPLACE INTO audio_assets VALUES (?,?,?,?)",
+                                 (episode.id,turn.index,prepared.mp3,dumps(prepared.alignment)))
+                conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode.id,))
+
+    def save_prepared(self, episode, prepared):
+        with self.connect() as conn:
+            conn.execute("""INSERT INTO prepared_turns(episode_id,draft,mp3,alignment) VALUES (?,?,?,?)
+                ON CONFLICT(episode_id) DO UPDATE SET draft=excluded.draft,mp3=excluded.mp3,alignment=excluded.alignment""",
+                (episode.id,dumps(prepared.record()),prepared.mp3,
+                 dumps(prepared.alignment) if prepared.alignment is not None else None))
+            self._save_episode(conn,episode)
+
+    def get_prepared(self, episode_id):
+        with self.connect() as conn:
+            row=conn.execute("SELECT draft,mp3,alignment FROM prepared_turns WHERE episode_id=?",(episode_id,)).fetchone()
+        if row is None:
+            return None
+        return json.loads(row["draft"]),row["mp3"],json.loads(row["alignment"]) if row["alignment"] else None
+
+    def discard_prepared(self, episode_id):
+        with self.connect() as conn:
+            conn.execute("DELETE FROM prepared_turns WHERE episode_id=?",(episode_id,))
 
     def get_episode(self, episode_id):
         with self.connect() as conn:
@@ -113,6 +140,7 @@ class Store:
         # is an independent record and is removed through the audience page.
         with self.connect() as conn:
             conn.execute("DELETE FROM audio_assets WHERE episode_id=?", (episode_id,))
+            conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM episodes WHERE id=?", (episode_id,))
 
     def recall(self, mode, name, speaker, exclude_comment):

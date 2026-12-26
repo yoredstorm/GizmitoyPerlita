@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from time import perf_counter
 import httpx
 
-from .models import VoicePlan
+from .models import AudioMetadata, VoicePlan
+from datetime import datetime, timezone
 from .providers import ProviderError
 
 class SpeechError(ProviderError):
@@ -89,3 +90,11 @@ async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
                             round((perf_counter()-start)*1000))
     except (KeyError,TypeError,ValueError,AttributeError,binascii.Error):
         raise SpeechError("ElevenLabs devolvió audio o sincronización con formato inesperado.") from None
+
+
+def metadata(episode_id,index,plan,result):
+    path=f"/api/episodes/{episode_id}/turns/{index}/audio"
+    return AudioMetadata(audio_url=path,alignment_url=path+"/alignment",
+        voice_id=plan.voice_id,model_id=plan.model_id,
+        duration_seconds=result.duration,character_count=result.characters,latency_ms=result.latency_ms,
+        bytes=len(result.mp3),created_at=datetime.now(timezone.utc).isoformat())

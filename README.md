@@ -2,7 +2,7 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
-**Versión 0.2:** estudio de producción rediseñado, fichas de personajes editables, memoria de espectadores por presentador, archivo persistente de episodios y síntesis de voz con sincronización.
+**Versión 0.3:** anticipación de diálogos y audio durante el programa, búfer persistente de una intervención y medición de silencios entre voces. Conserva las fichas, memoria de espectadores, archivo y sincronización de v0.2.
 
 ## Actualizar y arrancar
 
@@ -71,9 +71,20 @@ Los cambios guardados de personalidad se aplican a **la siguiente intervención*
 
 La voz usa ElevenLabs `eleven_multilingual_v2` de forma predeterminada; es configurable mediante `ELEVENLABS_MODEL`. Los IDs se pueden editar en las fichas. La síntesis usa el contrato [Create speech with timing](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps), obteniendo MP3 y marcas de tiempo por carácter.
 
-Activa **Voces** al preparar un episodio o durante el programa. La reproducción automática espera el fin del audio y la pausa indicada antes de iniciar el siguiente turno. Si ElevenLabs falla, el texto queda guardado: puedes reintentar la voz o desactivar las voces para seguir conversando. El audio se almacena localmente por episodio y turno; reproducirlo de nuevo no vuelve a consumir créditos. Probar una muestra de voz o generar un audio que aún no existe sí consume créditos.
+Activa **Voces** al preparar un episodio o durante el programa. La reproducción automática respeta el fin del audio y la pausa expresiva antes de reproducir el siguiente turno. Con **Anticipar** activado, el siguiente texto y su audio se preparan en paralelo mientras su compañero habla. Si ElevenLabs falla, el texto queda guardado: puedes reintentar la voz o desactivar las voces para seguir conversando. El audio se almacena localmente por episodio y turno; reproducirlo de nuevo no vuelve a consumir créditos. Probar una muestra de voz o generar un audio que aún no existe sí consume créditos.
 
 Las voces de biblioteca necesitan los permisos correspondientes en la cuenta de ElevenLabs. Las dos voces elegidas fueron verificadas mediante síntesis real con la suscripción Creator.
+
+## Anticipación y continuidad
+
+- **Anticipar** está activado por defecto para el modo automático. Se prepara una sola intervención futura, incluyendo su audio si las voces están activadas.
+- El estudio muestra el estado de preparación, las intervenciones anticipadas y la pausa real última/media entre audios. Esta pausa se mide en el navegador entre los eventos `ended` y `playing`; incluye la pausa expresiva y cualquier espera.
+- La intervención preparada se guarda en SQLite, pero no se publica ni avanza la guía ni la memoria del espectador hasta que llega su turno. Puede reutilizarse tras recargar o reiniciar.
+- Si llegan comentarios después de comenzar la preparación, se mantienen en cola para la próxima oportunidad del director. La anticipación no interrumpe un audio en reproducción.
+- Si desactivas Anticipar o pausas, no se solicitan más intervenciones futuras; la que ya estaba en curso puede terminar y se conserva para reutilizarla. Editar las personalidades o borrar un recuerdo relevante puede invalidar la intervención preparada.
+- Para comparar el resultado, deja avanzar varios turnos con voces y Anticipar activados, revisa la pausa media y repite en un episodio nuevo con Anticipar desactivado.
+
+La espera inicial sigue existiendo. La anticipación reduce el silencio cuando los proveedores terminan antes de que acabe la intervención actual; no garantiza una pausa fija con proveedores lentos. Puede consumir hasta una intervención adicional si abandonas el programa o invalidas el búfer, además de los posibles reintentos. No aumenta el número de intervenciones emitidas.
 
 ## Cómo probar la memoria
 
@@ -104,7 +115,7 @@ flowchart TD
 
 - FastAPI, Pydantic y frontend web sin dependencias de compilación.
 - Novita para diálogo, JEV para elegir estilo y evaluar comentarios.
-- SQLite para perfiles versionados, episodios, memoria de espectadores y caché de MP3.
+- SQLite para perfiles versionados, episodios, memoria de espectadores, intervención preparada y caché de MP3.
 - ElevenLabs para síntesis por turno con tiempos de caracteres.
 - Un único proceso local. Los errores de proveedor no avanzan el estado del director ni eliminan el diálogo ya confirmado.
 
@@ -117,6 +128,7 @@ Cada intervención contiene hablante, oyente, acción, apartado, referencia al c
 - Esquema: `GET /api/schema`.
 - API interactiva: [http://localhost:8000/docs](http://localhost:8000/docs).
 - Ejemplo: [docs/turn-example.json](docs/turn-example.json).
+- Preparación anticipada e idempotente: `POST /api/episodes/{id}/prepare` con `expected_index`, y control `PATCH /api/episodes/{id}/prefetch-mode`.
 - Audio: `GET /api/episodes/{id}/turns/{index}/audio`.
 - Tiempos: `GET /api/episodes/{id}/turns/{index}/audio/alignment`.
 
@@ -142,7 +154,7 @@ python scripts/smoke_voice.py
 - La memoria conserva exclusivamente respuestas a comentarios aceptados; olvidar un espectador borra sus recuerdos reutilizables, pero mantiene las transcripciones de episodios por separado.
 - La moderación de JEV es probabilística. La demo utiliza reglas deterministas para probar el flujo, sin moderación real.
 - El avance de la guía se controla por apartados y cantidad de turnos. La cobertura semántica requiere evaluación editorial.
-- La síntesis entrega audio por intervención completa. No es todavía un flujo incremental de audio ni una transmisión pública. Se registra la latencia real de las llamadas.
+- La síntesis entrega audio por intervención completa. No es todavía un flujo incremental de audio ni una transmisión pública. Se registra la latencia de las llamadas y la pausa entre reproducciones.
 - No incluye visemas, personajes 3D, OBS ni conectores de chat real. Los tiempos por carácter son el insumo para la próxima fase de sincronización labial.
 - La velocidad, estabilidad y expresividad son ajustes efectivos de ElevenLabs. La emoción, el tono y la altura descriptiva también viajan en el JSON para la futura actuación. La API no garantiza una emoción o altura exacta solo con estos metadatos.
 - Los tokens y duraciones corresponden a intervenciones confirmadas. No son una factura ni incluyen intentos fallidos.

@@ -66,6 +66,13 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <button id="step" class="button transport-button" disabled>Siguiente turno <span aria-hidden="true">→</span></button>
           <label for="speed" class="transport-select">Ritmo<select id="speed"><option value="normal">Natural</option><option value="fast">Rápido</option></select></label>
           <label class="transport-toggle" for="audio-toggle"><input id="audio-toggle" type="checkbox" disabled><span>Voces</span></label>
+          <label class="transport-toggle" for="prefetch-toggle"><input id="prefetch-toggle" type="checkbox" checked disabled><span>Anticipar</span></label>
+        </div>
+        <div class="buffer-monitor" aria-live="polite">
+          <div class="buffer-main"><span id="buffer-dot" class="buffer-dot"></span><div><span>PRÓXIMA INTERVENCIÓN</span><strong id="buffer-state">En espera</strong></div></div>
+          <div class="buffer-metric"><span>Turnos anticipados</span><strong id="metric-prefetch">0</strong></div>
+          <div class="buffer-metric"><span>Última pausa real</span><strong id="metric-gap">—</strong></div>
+          <div class="buffer-metric"><span>Pausa media</span><strong id="metric-gap-avg">—</strong></div>
         </div>
         <div class="audio-strip"><span id="audio-label">Sin audio seleccionado</span><audio id="audio-player" controls preload="none" aria-label="Reproductor del podcast"></audio></div>
       </section>
@@ -97,7 +104,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     </div>
   </section>
   <section id="view-characters" class="view" hidden>
-    <div class="page-head"><div><p class="kicker">DIRECCIÓN ARTÍSTICA</p><h1>Los personajes.</h1><p class="lede">Edita su identidad, personalidad y voz. Los cambios guardados se aplican al próximo turno.</p></div></div>
+    <div class="page-head"><div><p class="kicker">DIRECCIÓN ARTÍSTICA</p><h1>Los personajes.</h1><p class="lede">Edita su identidad, personalidad y voz. Los cambios guardados se aplican a la siguiente intervención, incluso si había una anterior preparada.</p></div></div>
     <div class="profile-grid" id="profiles"><p class="empty">Cargando fichas...</p></div>
   </section>
   <section id="view-audience" class="view" hidden>
@@ -112,7 +119,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <section class="paper"><div id="archive-list"><p class="empty">Aún no hay episodios guardados.</p></div></section>
   </section>
 </main>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.2</span></footer>
+<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.3</span></footer>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

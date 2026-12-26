@@ -7,6 +7,7 @@ const player=$("audio-player");
 let episode=null,config=null,selected=null,followLatest=true,busy=false,playing=false,posting=false,settingUp=false,timer=null;
 let track=null,previewBusy=false,previewUrls=new Map(),profiles=null,defaults=null,view="studio",viewerKey=null,viewers=[],showAlignment=false;
 let audienceRequest=0,historyRequest=0,toastTimer=null;
+let prefetchJob=null, gapStart=null, gapExpected=null, gapLast=null, gapTotal=0, gapCount=0;
 function el(tag,text,cls) {
   const node=document.createElement(tag);
   if(text!==undefined) node.textContent=text;
@@ -33,6 +34,7 @@ async function api(path,method="GET",body,raw=false){
 function pausePreviews(){ for(const a of document.querySelectorAll(".profile-preview-audio"))a.pause(); }
 function stopAuto(pause=true){
   playing=false;clearTimeout(timer);timer=null;
+  gapStart=null;gapExpected=null;
   if(pause&&!player.paused)player.pause();
   refreshControls();
 }
@@ -63,6 +65,9 @@ function refreshControls(){
   if(!episode&&!config?.elevenlabs_configured)$("audio-create").disabled=true;
   $("audio-toggle").checked=!!episode?.config.audio_enabled;
   $("audio-toggle").disabled=!episode||busy||previewBusy||(!config?.elevenlabs_configured&&!episode.config.audio_enabled);
+  $("prefetch-toggle").checked=episode?.config.prefetch_enabled??true;
+  $("prefetch-toggle").disabled=!episode||busy||episode.status==="finished";
+  $("speed").disabled=!!episode?.config.audio_enabled;
   const turn=currentTurn();
   $("copy").disabled=!turn;
   $("turn-select").disabled=!episode?.turns.length;
@@ -74,6 +79,53 @@ function refreshControls(){
   const label=busy?"Generando…":playing?"En marcha":episode?.status==="finished"?"Episodio terminado":episode?"En pausa":"Sin episodio";
   status.replaceChildren(dot,document.createTextNode(label));
   document.querySelectorAll(".profile-preview-button").forEach(b=>b.disabled=previewBusy||busy||!config?.elevenlabs_configured);
+  renderBuffer();
+}
+function renderBuffer(){
+  const b=episode?.buffer||{status:"idle"};
+  const enabled=episode?.config.prefetch_enabled??true;
+  let text="En espera";
+  if(episode?.status==="finished")text="Episodio finalizado";
+  else if(b.status==="preparing")text=episode?.config.audio_enabled?"Preparando diálogo y voz…":"Preparando diálogo…";
+  else if(b.status==="ready")text=(b.speaker?hostName(b.speaker)+" · ":"")+"Listo";
+  else if(b.status==="text_ready")text="Texto listo · voz pendiente";
+  else if(b.status==="failed")text="Se reintentará al avanzar";
+  else if(episode&&!enabled)text="Anticipación desactivada";
+  else if(episode&&playing)text="Esperando siguiente turno";
+  $("buffer-state").textContent=text;
+  $("buffer-state").title=b.audio_error||"";
+  $("buffer-dot").className="buffer-dot "+b.status;
+  $("metric-prefetch").textContent=episode?.metrics.prefetched_turns||0;
+  $("metric-gap").textContent=gapLast===null?"—":(gapLast/1000).toFixed(2)+" s";
+  $("metric-gap-avg").textContent=gapCount?(gapTotal/gapCount/1000).toFixed(2)+" s":"—";
+}
+function resetBufferClient(){
+  prefetchJob=null;
+  gapStart=null;gapExpected=null;gapLast=null;gapTotal=0;gapCount=0;
+}
+function startPrefetch(force=false){
+  if(!episode||episode.status==="finished"||(!force&&(!playing||!episode.config.prefetch_enabled)))return null;
+  const id=episode.id,index=episode.turns.length+1;
+  if(prefetchJob?.id===id&&prefetchJob.index===index)return prefetchJob.promise;
+  if(!force&&(episode.buffer?.status==="ready"||
+      (episode.buffer?.status==="text_ready"&&episode.buffer.audio_error)))return null;
+  const job={id,index,promise:null};
+  prefetchJob=job;
+  episode.buffer={status:"preparing",index};renderBuffer();
+  job.promise=api("/episodes/"+id+"/prepare","POST",{expected_index:index}).then(result=>{
+    if(prefetchJob===job&&episode?.id===id&&episode.turns.length+1===index){episode.buffer=result;renderBuffer();}
+    return result;
+  }).catch(error=>{
+    if(prefetchJob===job&&episode?.id===id&&episode.turns.length+1===index){episode.buffer={status:"failed",index,audio_error:error.message};renderBuffer();}
+    return null;
+  });
+  return job.promise;
+}
+async function awaitPrefetch(){
+  if(!episode)return;
+  const index=episode.turns.length+1;
+  if(prefetchJob?.id===episode.id&&prefetchJob.index===index)await prefetchJob.promise;
+  else if(episode.buffer?.status==="preparing")await startPrefetch(true);
 }
 function renderGuide(){
   const parent=$("beats");parent.replaceChildren();
@@ -160,7 +212,12 @@ function mergeSnapshot(next,scroll=true){
   if(episode?.id===next.id){
     const ids=new Set(next.comments.map(c=>c.id));
     next.comments.push(...episode.comments.filter(c=>!ids.has(c.id)));
-  }
+    if(prefetchJob?.id===next.id&&prefetchJob.index===next.turns.length+1&&episode.buffer?.status!=="idle"){
+      // A background response can arrive while an unrelated PATCH is in flight.
+      next.buffer=episode.buffer;
+    }
+  }else resetBufferClient();
+  if(prefetchJob&&prefetchJob.index<=next.turns.length)prefetchJob=null;
   episode=next;
   if(followLatest){selected=episode.turns.at(-1)?.index??null;showAlignment=false;}
   render(scroll);
@@ -201,25 +258,42 @@ async function advance(manual=false){
   clearTimeout(timer);timer=null;clearError();pausePreviews();busy=true;refreshControls();
   try{
     const pending=pendingAudio();
-    if(pending){await playTurn(pending,manual||playing,false,!manual);return;}
+    if(pending){
+      if(!manual&&playing)startPrefetch();
+      await playTurn(pending,manual||playing,false,!manual);return;
+    }
     if(episode.status==="finished"){stopAuto(false);return;}
+    await awaitPrefetch();
+    // Pausing during an in-flight preparation leaves the unpublished turn cached.
+    if(!manual&&!playing)return;
     const next=await api("/episodes/"+episode.id+"/step","POST");
     mergeSnapshot(next);
     const t=episode.turns.at(-1);
+    if(!manual&&playing)startPrefetch();
     if(episode.config.audio_enabled){
       if(manual||playing)await playTurn(t,true,false,!manual);
     }else{scheduleSilent();}
   }catch(error){showError(error);stopAuto();}
   finally{busy=false;renderStage();refreshControls();}
 }
-player.addEventListener("playing",()=>{pausePreviews();renderStage();});
+player.addEventListener("playing",()=>{
+  pausePreviews();
+  if(gapStart!==null&&track?.episodeId===episode?.id&&track.index===gapExpected){
+    gapLast=Math.round(performance.now()-gapStart);gapTotal+=gapLast;gapCount++;
+    gapStart=null;gapExpected=null;renderBuffer();
+  }
+  if(playing)startPrefetch();
+  renderStage();
+});
 player.addEventListener("pause",()=>{if(playing&&!player.ended&&!busy)stopAuto(false);renderStage();});
 player.addEventListener("ended",()=>{
   if(track?.kind==="turn"&&track.episodeId===episode?.id){
     markHeard(track.index);
     const t=episode.turns.find(x=>x.index===track.index);
-    if(playing&&episode.status!=="finished")schedule(t?.dialogue.voice.pause_after_ms||450);
-    else stopAuto(false);
+    if(playing&&episode.status!=="finished"){
+      gapStart=performance.now();gapExpected=track.index+1;
+      schedule(t?.dialogue.voice.pause_after_ms||450);
+    }else stopAuto(false);
   }
   renderStage();refreshControls();
 });
@@ -235,11 +309,24 @@ $("play").addEventListener("click",()=>{if(playing){stopAuto();return;}if(busy||
 $("step").addEventListener("click",()=>advance(true));
 $("audio-toggle").addEventListener("change",async()=>{
   if(!episode||busy)return;const enabled=$("audio-toggle").checked;stopAuto();busy=true;refreshControls();
-  try{mergeSnapshot(await api("/episodes/"+episode.id+"/audio-mode","PATCH",{enabled}),false);toast(enabled?"Voces activadas":"Continuarás sin síntesis de audio");}
+  try{await awaitPrefetch();mergeSnapshot(await api("/episodes/"+episode.id+"/audio-mode","PATCH",{enabled}),false);toast(enabled?"Voces activadas":"Continuarás sin síntesis de audio");}
   catch(error){showError(error);}finally{busy=false;refreshControls();}
 });
+$("prefetch-toggle").addEventListener("change",async()=>{
+  if(!episode||busy)return;
+  const enabled=$("prefetch-toggle").checked,id=episode.id;
+  try{
+    const next=await api("/episodes/"+id+"/prefetch-mode","PATCH",{enabled});
+    if(episode?.id!==id)return;
+    // This control changes only the configuration; do not overwrite a turn
+    // that might have just been committed in the background.
+    episode.config.prefetch_enabled=next.config.prefetch_enabled;
+    if(enabled&&playing)startPrefetch();
+    refreshControls();toast(enabled?"Anticipación activada":"No se prepararán nuevos turnos");
+  }catch(error){showError(error);refreshControls();}
+});
 function newEpisode(){
-  if(busy||posting||settingUp)return;stopAuto();resetPlayer();episode=null;selected=null;followLatest=true;showAlignment=false;
+  if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();episode=null;selected=null;followLatest=true;showAlignment=false;
   sessionStorage.removeItem("gp-episode");$("setup-panel").open=true;render();switchView("studio");clearError();
 }
 $("new").addEventListener("click",newEpisode);$("archive-new").addEventListener("click",newEpisode);
@@ -265,7 +352,7 @@ $("alignment").addEventListener("click",async()=>{
 });
 $("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("json").textContent);toast("JSON copiado");}catch{showError("No se pudo copiar. Selecciona el JSON manualmente.");}});
 $("export").addEventListener("click",()=>{
-  if(!episode)return;const blob=new Blob([JSON.stringify(episode,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);
+  if(!episode)return;const blob=new Blob([JSON.stringify({...episode,playback_metrics:{last_gap_ms:gapLast,average_gap_ms:gapCount?Math.round(gapTotal/gapCount):null,samples:gapCount}},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);
   const a=el("a");a.href=url;a.download="episodio-"+episode.id+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 
@@ -390,7 +477,7 @@ $("forget-viewer").addEventListener("click",async()=>{
 
 // Episode archive
 async function openEpisode(id){
-  if(busy||posting||settingUp)return;stopAuto();resetPlayer();clearError();
+  if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();clearError();
   try{
     const next=await api("/episodes/"+id);
     followLatest=true;showAlignment=false;sessionStorage.setItem("gp-episode",id);

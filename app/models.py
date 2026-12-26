@@ -23,6 +23,7 @@ class EpisodeRequest(StrictModel):
     mode: Mode = "demo"
     turns_per_beat: int = Field(default=3, ge=2, le=6)
     audio_enabled: bool = False
+    prefetch_enabled: bool = True
 
 class CommentRequest(StrictModel):
     name: clean(1, 50)
@@ -145,4 +146,6 @@ class Turn(StrictModel):
     voice_plan: VoicePlan | None = None
     audience_recall: AudienceRecall | None = None
     audio: AudioMetadata | None = None
+    prefetched: bool = False
+    preparation_ms: int | None = Field(default=None, ge=0)
     created_at: str
