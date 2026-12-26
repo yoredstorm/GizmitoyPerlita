@@ -1,0 +1,54 @@
+{
+  "schema_version": "1.0",
+  "index": 2,
+  "speaker": "perlita",
+  "listener_character": "gizmito",
+  "action": "answer_comment",
+  "beat_index": 0,
+  "comment_id": "demo-comment-id",
+  "dialogue": {
+    "text": "¡Hola, Carlos! Gracias por comentar. En la demo recibimos: «¿Tienes licencia?». Ahora le doy el turno a mi hermano.",
+    "performance": {
+      "emotion": "happy",
+      "intensity": 0.65,
+      "gesture": "wag_tail",
+      "look_at": "chat",
+      "ears": "up",
+      "tail": "slow"
+    },
+    "voice": {
+      "tone": "warm",
+      "pace": 1.08,
+      "pitch": "high",
+      "energy": 0.65,
+      "pause_after_ms": 450
+    },
+    "listener": {
+      "emotion": "curious",
+      "intensity": 0.45,
+      "gesture": "blink",
+      "look_at": "other_host",
+      "ears": "up",
+      "tail": "slow"
+    },
+    "camera": "speaker_closeup"
+  },
+  "decision": {
+    "provider": "demo",
+    "model": null,
+    "action": "answer_comment",
+    "comment_verdict": "respond",
+    "confidence": null,
+    "probabilities": {},
+    "reason": "Regla de demostración (sin IA ni moderación real). Se abre una intervención de dos turnos.",
+    "latency_ms": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+  },
+  "dialogue_provider": "demo",
+  "dialogue_model": null,
+  "dialogue_latency_ms": 0,
+  "dialogue_input_tokens": 0,
+  "dialogue_output_tokens": 0,
+  "created_at": "2026-12-26T00:00:00+00:00"
+}

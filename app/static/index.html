@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Gizmito &amp; Perlita · Podcast Lab</title>
+  <meta name="theme-color" content="#161b20">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><div class="mark">GP</div><div><h1>Gizmito <span>&amp;</span> Perlita</h1><p>Podcast Lab</p></div></div>
+  <div class="connection"><span id="api-dot" class="dot"></span><span id="api-status">Verificando servicios…</span></div>
+</header>
+<main>
+  <section class="intro">
+    <div><p class="eyebrow">ESTUDIO DE CONVERSACIÓN</p><h2>Prepara el próximo episodio</h2><p class="sub">Define la guía, prueba los comentarios y observa cómo conversan los hermanos.</p></div>
+    <div class="pill" id="status"><span class="dot"></span>Sin episodio</div>
+  </section>
+  <div id="error" class="error" role="alert" hidden></div>
+  <div class="workspace">
+    <aside class="col left">
+      <section class="panel">
+        <div class="heading"><h3>Programación</h3></div>
+        <form id="setup">
+          <label for="title">Tema del episodio</label>
+          <input id="title" required maxlength="140" value="Aventuras sobre ruedas">
+          <label for="guide">Guía del programa</label>
+          <textarea id="guide" rows="9" required minlength="10" maxlength="12000">Gizmito disfruta viajar en moto con su papá. Hoy imaginaremos una aventura entre hermanos, hablando de lo que les gusta sentir durante un paseo y de viajar de forma segura.
+
+Perlita quiere saber cómo se prepara Gizmito antes de salir y qué le resulta divertido o un poco aterrador.
+
+Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llegar a casa y agradecer a los espectadores por acompañarlos.</textarea>
+          <p class="hint">Separa los puntos de la guía con líneas en blanco.</p>
+          <label for="mode">Motor</label>
+          <select id="mode"><option value="demo">Demo local · sin costo</option><option value="live">IA real · Novita + JEV</option></select>
+          <label for="turns-per-beat">Intervenciones por apartado</label>
+          <select id="turns-per-beat"><option value="2">2 · rápido</option><option value="3" selected>3 · equilibrado</option><option value="4">4 · detallado</option><option value="5">5 · extenso</option><option value="6">6 · muy extenso</option></select>
+          <button class="primary" id="create" type="submit">Crear episodio</button>
+        </form>
+      </section>
+      <section class="panel">
+        <div class="heading"><h3>Ruta del tema</h3><span id="progress-label" class="small">0 de 0</span></div>
+        <div class="progress-track"><div id="progress-fill"></div></div>
+        <div id="beats" class="beats"><p class="empty">La guía se dividirá en apartados.</p></div>
+      </section>
+    </aside>
+    <section class="col center">
+      <section class="panel conversation">
+        <div class="heading"><div><h3>En el estudio</h3><p class="hint" id="episode-title">Conversación simulada</p></div><div id="mode-badge" class="pill neutral">Sin episodio</div></div>
+        <div class="hosts">
+          <div class="host gizmo" id="host-gizmito"><div class="avatar">G</div><div><strong>Gizmito</strong><small id="emotion-gizmito">En espera</small></div></div>
+          <div class="host perla" id="host-perlita"><div class="avatar">P</div><div><strong>Perlita</strong><small id="emotion-perlita">En espera</small></div></div>
+        </div>
+        <div class="transcript" id="transcript" role="log" aria-live="polite"><div class="empty-state"><div class="empty-icon">◖◗</div><strong>El estudio está listo</strong><p>Crea un episodio para iniciar la conversación.</p></div></div>
+        <div class="controls">
+          <button id="play" class="primary" disabled>▶ Iniciar automático</button>
+          <button id="step" disabled>+ Siguiente turno</button>
+          <label for="speed" class="speed">Ritmo <select id="speed"><option value="fast">Rápido · 1 s</option><option value="normal" selected>Simulado</option></select></label>
+          <button id="export" disabled>Exportar JSON</button>
+          <button id="reset" class="quiet" disabled>Nuevo</button>
+        </div>
+      </section>
+      <section class="panel audience">
+        <div class="heading"><h3>Chat de espectadores</h3><span class="small" id="chat-count">0 pendientes</span></div>
+        <form id="comment-form" class="comment-form">
+          <div><label for="comment-name">Nombre</label><input id="comment-name" maxlength="50" placeholder="Carlos" required></div>
+          <div class="grow"><label for="comment-text">Comentario</label><input id="comment-text" maxlength="500" placeholder="¿Gizmito tiene licencia?" required></div>
+          <button class="primary" id="send-comment" type="submit" disabled>Enviar</button>
+        </form>
+        <div id="comments" class="comments"><p class="empty">Simula un espectador durante el programa.</p></div>
+      </section>
+    </section>
+    <aside class="col right">
+      <section class="panel inspector">
+        <div class="heading"><h3>Inspector</h3><button id="copy" class="quiet" disabled>Copiar JSON</button></div>
+        <label for="turn-select">Intervención</label>
+        <select id="turn-select" disabled><option>Sin intervenciones</option></select>
+        <div id="signal-cards" class="signals"><p class="empty">Aquí verás la actuación, voz y reacción del oyente.</p></div>
+        <div class="json-header"><span>JSON · schema v1.0</span><span id="turn-label">—</span></div>
+        <pre id="json" tabindex="0">Selecciona una intervención.</pre>
+      </section>
+      <section class="panel telemetry">
+        <div class="heading"><h3>Telemetría</h3></div>
+        <div class="metrics"><div><span>Turnos</span><strong id="metric-turns">0</strong></div><div><span>Comentarios atendidos</span><strong id="metric-answered">0</strong></div><div><span>Tokens Novita</span><strong id="metric-novita">0</strong></div><div><span>Tokens JEV</span><strong id="metric-jev">0</strong></div></div>
+        <p class="hint">Consumo reportado de intervenciones confirmadas.</p>
+      </section>
+    </aside>
+  </div>
+</main>
+<footer>Gizmito &amp; Perlita · Prototipo de conversación · Sin audio ni modelos 3D todavía</footer>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
