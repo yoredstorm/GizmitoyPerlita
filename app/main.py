@@ -1,46 +1,135 @@
 from pathlib import Path
-from fastapi import FastAPI, HTTPException
+import sqlite3
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from .director import Episode
-from .models import EpisodeRequest, CommentRequest, Turn
-from . import providers
+from .director import Episode, now
+from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
+                     CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel)
+from . import providers, speech
+from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL
+from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Podcast Lab", version="0.1.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.2.0")
 episodes: dict[str, Episode] = {}
 
+class AudioMode(StrictModel):
+    enabled: bool
+
+@app.exception_handler(sqlite3.Error)
+async def storage_error(request: Request, exc: sqlite3.Error):
+    return JSONResponse(status_code=503, content={"detail":"No se pudo guardar en la base local. Comprueba espacio y permisos del volumen de datos."})
+
 def get_episode(episode_id: str):
-    if episode_id not in episodes:
-        raise HTTPException(404, "Episodio no encontrado. Si reiniciaste el servidor, crea uno nuevo.")
-    return episodes[episode_id]
+    store=get_store()
+    ep=episodes.get(episode_id)
+    if ep and ep.store is store:
+        return ep
+    data=store.get_episode(episode_id)
+    if data is None:
+        raise HTTPException(404, "Episodio no encontrado.")
+    ep=Episode.restore(data,store)
+    episodes[episode_id]=ep
+    return ep
+
+def get_turn(ep, index):
+    turn=next((t for t in ep.turns if t.index==index),None)
+    if not turn:
+        raise HTTPException(404,"Intervención no encontrada.")
+    return turn
 
 @app.get("/api/config")
 async def config():
     novita, jev = providers.credentials_ready()
     return {"novita_configured": novita, "jev_configured": jev, "novita_model": providers.NOVITA_MODEL,
-            "jev_model": providers.JEV_MODEL, "live_available": novita and jev}
+            "jev_model": providers.JEV_MODEL, "live_available": novita and jev,
+            "elevenlabs_configured":speech.configured(),"elevenlabs_model":ELEVENLABS_MODEL,
+            "storage":"sqlite"}
 
 @app.get("/api/schema")
 async def schema():
     return Turn.model_json_schema()
 
+@app.get("/api/characters")
+async def characters():
+    return get_store().profiles()
+
+@app.get("/api/characters/defaults")
+async def defaults():
+    return default_profiles()
+
+@app.put("/api/characters/{character}")
+async def update_character(character: Character, req: ProfileUpdate):
+    try:
+        return get_store().update_profile(character,req.expected_version,req.settings)
+    except ConflictError as e:
+        raise HTTPException(409,str(e)) from None
+
+@app.post("/api/characters/{character}/preview")
+async def preview(character: Character, settings: ProfileSettings | None = None):
+    profile=get_store().profiles()[character]
+    settings=settings or profile.settings
+    base=settings.voice
+    plan=VoicePlan(voice_id=settings.voice_id,model_id=ELEVENLABS_MODEL,stability=base.stability,
+                   similarity_boost=base.similarity_boost,style=base.style,speed=base.speed,
+                   use_speaker_boost=base.use_speaker_boost)
+    text=("¡Hola, soy Gizmito! Me encanta conversar con mi hermanita y con todos ustedes. ¿Nos acompañan?"
+          if character=="gizmito" else "¡Hola, soy Perlita! Tengo una historia divertida que contarles. ¿Listos para empezar?")
+    try:
+        result=await speech.synthesize(text,plan)
+    except speech.SpeechError as e:
+        raise HTTPException(e.status,str(e)) from None
+    return Response(content=result.mp3,media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
+
+@app.get("/api/audience")
+async def audience(mode: Mode="live"):
+    return get_store().list_viewers(mode)
+
+@app.get("/api/audience/history")
+async def audience_history(key: str, mode: Mode="live"):
+    return get_store().viewer_history(mode,key)
+
+@app.delete("/api/audience")
+async def forget_audience(key: str, mode: Mode="live"):
+    return {"deleted_replies":get_store().forget_viewer(mode,key)}
+
+@app.get("/api/episodes")
+async def archive():
+    return get_store().list_episodes()
+
 @app.post("/api/episodes", status_code=201)
 async def create(req: EpisodeRequest):
     if req.mode == "live" and not all(providers.credentials_ready()):
         raise HTTPException(503, "Configura NOVITA_API_KEY y JEV_API_KEY en el servidor.")
-    # Keep this single-process lab bounded.
-    if len(episodes) >= 20:
-        oldest = next((k for k, v in episodes.items() if v.complete and not v.lock.locked()), None)
-        if oldest is None:
-            raise HTTPException(409, "Límite de 20 episodios en memoria. Elimina uno antes de crear otro.")
-        del episodes[oldest]
-    episode = Episode(req)
+    if req.audio_enabled and not speech.configured():
+        raise HTTPException(503,"Configura ELEVENLABS_API_KEY en el servidor o desactiva las voces.")
+    store=get_store()
+    episode = Episode(req,store=store)
+    store.save_episode(episode)
     episodes[episode.id] = episode
     return episode.snapshot()
 
 @app.get("/api/episodes/{episode_id}")
 async def read(episode_id: str):
     return get_episode(episode_id).snapshot()
+
+@app.patch("/api/episodes/{episode_id}/audio-mode")
+async def audio_mode(episode_id: str, req: AudioMode):
+    episode=get_episode(episode_id)
+    if episode.lock.locked():
+        raise HTTPException(409,"Espera a que termine la generación en curso.")
+    if req.enabled and not speech.configured():
+        raise HTTPException(503,"Configura ELEVENLABS_API_KEY en el servidor.")
+    previous=episode.request
+    episode.request=previous.model_copy(update={"audio_enabled":req.enabled})
+    try:
+        episode.store.save_episode(episode)
+    except Exception:
+        episode.request=previous
+        raise
+    return episode.snapshot()
 
 @app.post("/api/episodes/{episode_id}/comments", status_code=201)
 async def add_comment(episode_id: str, req: CommentRequest):
@@ -53,7 +142,7 @@ async def add_comment(episode_id: str, req: CommentRequest):
 async def step(episode_id: str):
     episode = get_episode(episode_id)
     if episode.lock.locked():
-        raise HTTPException(409, "Ya hay un turno generándose.")
+        raise HTTPException(409, "Ya hay una generación en curso.")
     try:
         await episode.step()
     except providers.ProviderError as e:
@@ -62,11 +151,63 @@ async def step(episode_id: str):
         raise HTTPException(409, str(e)) from None
     return episode.snapshot()
 
+@app.post("/api/episodes/{episode_id}/turns/{index}/audio")
+async def generate_audio(episode_id: str,index: int):
+    episode=get_episode(episode_id)
+    turn=get_turn(episode,index)
+    if turn.audio:
+        return turn.audio
+    if episode.lock.locked():
+        raise HTTPException(409,"Ya hay una generación en curso.")
+    async with episode.lock:
+        # Prevent duplicate TTS charges from concurrent requests or replays.
+        if turn.audio:
+            return turn.audio
+        plan=turn.voice_plan or voice_plan(episode.store.profiles()[turn.speaker],turn.dialogue.voice,turn.dialogue.performance)
+        try:
+            result=await speech.synthesize(turn.dialogue.text,plan)
+        except speech.SpeechError as e:
+            raise HTTPException(e.status,str(e)) from None
+        path=f"/api/episodes/{episode.id}/turns/{turn.index}/audio"
+        meta=AudioMetadata(audio_url=path,alignment_url=path+"/alignment",
+            voice_id=plan.voice_id,model_id=plan.model_id,
+            duration_seconds=result.duration,character_count=result.characters,latency_ms=result.latency_ms,
+            bytes=len(result.mp3),created_at=now())
+        previous_plan=turn.voice_plan
+        turn.voice_plan=plan
+        turn.audio=meta
+        try:
+            episode.store.save_audio(episode,turn,result.mp3,result.alignment)
+        except Exception:
+            turn.audio=None
+            turn.voice_plan=previous_plan
+            raise
+        return meta
+
+@app.get("/api/episodes/{episode_id}/turns/{index}/audio")
+async def read_audio(episode_id: str,index: int):
+    episode=get_episode(episode_id)
+    get_turn(episode,index)
+    result=episode.store.get_audio(episode_id,index)
+    if result is None:
+        raise HTTPException(404,"Todavía no hay audio para esta intervención.")
+    return Response(content=result[0],media_type="audio/mpeg",headers={"Cache-Control":"private, max-age=3600"})
+
+@app.get("/api/episodes/{episode_id}/turns/{index}/audio/alignment")
+async def read_alignment(episode_id: str,index: int):
+    episode=get_episode(episode_id)
+    get_turn(episode,index)
+    result=episode.store.get_audio(episode_id,index)
+    if result is None:
+        raise HTTPException(404,"Todavía no hay sincronización para esta intervención.")
+    return result[1]
+
 @app.delete("/api/episodes/{episode_id}", status_code=204)
 async def delete(episode_id: str):
     episode = get_episode(episode_id)
     if episode.lock.locked():
-        raise HTTPException(409, "Espera a que termine el turno en curso.")
-    del episodes[episode_id]
+        raise HTTPException(409, "Espera a que termine la generación en curso.")
+    episode.store.delete_episode(episode_id)
+    episodes.pop(episode_id,None)
 
-app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="lab")
+app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="studio")

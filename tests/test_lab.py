@@ -1,6 +1,7 @@
 import asyncio
 import os
 import unittest
+import tempfile
 from unittest.mock import AsyncMock, patch
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -106,6 +107,10 @@ class DirectorTests(unittest.IsolatedAsyncioTestCase):
 class ApiTests(unittest.TestCase):
     def setUp(self):
         episodes.clear()
+        self.tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        env=patch.dict(os.environ,{"PODCAST_DATA_DIR":self.tmp.name})
+        env.start();self.addCleanup(env.stop)
         self.client=TestClient(app)
 
     def test_api_and_export_shape(self):
@@ -116,7 +121,7 @@ class ApiTests(unittest.TestCase):
         eid = r.json()["id"]
         step = self.client.post(f"/api/episodes/{eid}/step")
         self.assertEqual(step.status_code,200)
-        self.assertEqual(step.json()["turns"][0]["schema_version"],"1.0")
+        self.assertEqual(step.json()["turns"][0]["schema_version"],"1.1")
         self.assertEqual(self.client.get("/api/schema").status_code,200)
         self.assertEqual(self.client.delete(f"/api/episodes/{eid}").status_code,204)
         self.assertEqual(self.client.get(f"/api/episodes/{eid}").status_code,404)

@@ -8,7 +8,9 @@ from typing import Any
 from uuid import uuid4
 
 from . import providers
-from .models import Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn
+from .models import AudienceRecall, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn
+from .profiles import default_profiles, voice_plan
+from .storage import viewer_key
 
 MAX_COMMENTS = 50
 
@@ -28,6 +30,7 @@ def split_guide(text):
 @dataclass
 class Episode:
     request: EpisodeRequest
+    store: Any = field(default=None, repr=False)
     id: str = field(default_factory=lambda: str(uuid4()))
     beats: list[str] = field(init=False)
     turns: list[Turn] = field(default_factory=list)
@@ -42,6 +45,27 @@ class Episode:
 
     def __post_init__(self):
         self.beats = split_guide(self.request.guide)
+
+    def checkpoint(self):
+        data = self.snapshot()
+        data["cooldown"] = self.cooldown
+        return data
+
+    @classmethod
+    def restore(cls, data, store=None):
+        ep=cls(EpisodeRequest.model_validate(data["config"]), store=store, id=data["id"])
+        ep.load_state(data)
+        return ep
+
+    def load_state(self, data):
+        self.turns=[Turn.model_validate(t) for t in data["turns"]]
+        self.comments=[Comment.model_validate(c) for c in data["comments"]]
+        self.cursor=data["beat_index"]
+        self.turns_in_beat=data["turns_in_beat"]
+        self.cooldown=data.get("cooldown",0)
+        self.active_comment_id=data.get("active_comment_id")
+        self.resume_required=data.get("resume_required",False)
+        self.complete=data["status"]=="finished"
 
     def snapshot(self):
         return {
@@ -58,6 +82,9 @@ class Episode:
                 "novita_output_tokens": sum(t.dialogue_output_tokens for t in self.turns),
                 "jev_input_tokens": sum(t.decision.input_tokens for t in self.turns),
                 "jev_output_tokens": sum(t.decision.output_tokens for t in self.turns),
+                "audio_turns": sum(t.audio is not None for t in self.turns),
+                "audio_duration_seconds": round(sum(t.audio.duration_seconds for t in self.turns if t.audio),2),
+                "returning_viewer_turns": sum(bool(t.audience_recall and t.audience_recall.returning) for t in self.turns),
             },
         }
 
@@ -68,6 +95,12 @@ class Episode:
             raise ValueError("Límite de 50 comentarios para este episodio.")
         comment = Comment(id=str(uuid4()), **req.model_dump())
         self.comments.append(comment)
+        if self.store:
+            try:
+                self.store.save_episode(self)
+            except Exception:
+                self.comments.pop()
+                raise
         return comment
 
     def context(self, comment=None):
@@ -130,6 +163,15 @@ class Episode:
             other = "perlita" if speaker == "gizmito" else "gizmito"
             context = self.context(comment)
             context["action"] = action
+            profiles = self.store.profiles() if self.store else default_profiles()
+            context["character_profiles"] = {
+                k: p.settings.model_dump(exclude={"voice","voice_id"}) for k,p in profiles.items()
+            }
+            recall = None
+            if comment:
+                recall, history = (self.store.recall(self.request.mode,comment.name,speaker,comment.id)
+                                   if self.store else (AudienceRecall(viewer_key=viewer_key(comment.name)),[]))
+                context["audience_memory"] = {**recall.model_dump(), "interactions":history}
             if self.request.mode == "live":
                 generated = await providers.generate(speaker, context)
             else:
@@ -143,7 +185,11 @@ class Episode:
                 dialogue_model=generated.model, dialogue_latency_ms=generated.latency_ms,
                 dialogue_input_tokens=generated.input_tokens, dialogue_output_tokens=generated.output_tokens,
                 created_at=now(),
+                character_profile_version=profiles[speaker].version,
+                voice_plan=voice_plan(profiles[speaker],generated.dialogue.voice,generated.dialogue.performance),
+                audience_recall=recall,
             )
+            before=self.checkpoint() if self.store else None
             if candidate and candidate.status == "pending":
                 if decision.comment_verdict == "reject":
                     candidate.status = "rejected"
@@ -169,6 +215,12 @@ class Episode:
                     self.cursor += 1
                     self.turns_in_beat = 0
             self.turns.append(turn)
+            if self.store:
+                try:
+                    self.store.save_episode(self,turn,comment)
+                except Exception:
+                    self.load_state(before)
+                    raise
             return turn
 
 def demo_dialogue(speaker: str, context: dict[str, Any]):
@@ -186,7 +238,13 @@ def demo_dialogue(speaker: str, context: dict[str, Any]):
         text = f"¡Hola, patitas! Soy Gizmito y estoy con Perlita. Hoy conversaremos sobre {title}. ¡Pónganse cómodos!"
         emotion, gesture, tone = "happy", "wag_tail", "warm"
     elif action == "answer_comment":
-        text = f"¡Hola, {comment['name']}! Gracias por comentar. En la demo recibimos: «{comment['text'][:120]}». Ahora le doy el turno a mi hermano."
+        memory=context.get("audience_memory") or {}
+        greeting=f"¡Hola de nuevo, {comment['name']}!" if memory.get("returning") else f"¡Hola, {comment['name']}!"
+        if memory.get("known_by_speaker"):
+            greeting+= " Recuerdo que ya conversamos."
+        elif memory.get("returning"):
+            greeting+= " Mi compañero ya conversó contigo."
+        text = f"{greeting} En la demo recibimos: «{comment['text'][:120]}». Ahora le doy el turno a mi {'hermana' if speaker=='gizmito' else 'hermano'}."
         emotion, gesture, tone = "happy", "wag_tail", "warm"
     elif action == "comment_followup":
         text = f"¡Gracias por participar, {comment['name']}! Me encanta que nos acompañen. Luego seguimos con el tema que teníamos preparado."

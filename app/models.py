@@ -22,10 +22,69 @@ class EpisodeRequest(StrictModel):
     guide: clean(10, 12000)
     mode: Mode = "demo"
     turns_per_beat: int = Field(default=3, ge=2, le=6)
+    audio_enabled: bool = False
 
 class CommentRequest(StrictModel):
     name: clean(1, 50)
     text: clean(1, 500)
+
+class VoiceSettings(StrictModel):
+    stability: float = Field(default=0.5, ge=0, le=1)
+    similarity_boost: float = Field(default=0.75, ge=0, le=1)
+    style: float = Field(default=0.2, ge=0, le=1)
+    speed: float = Field(default=1, ge=0.7, le=1.2)
+    use_speaker_boost: bool = True
+    adapt_emotion: bool = True
+
+class ProfileSettings(StrictModel):
+    identity: clean(1, 1500)
+    personality: clean(1, 1500)
+    speaking_style: clean(1, 1500)
+    relationship: clean(1, 1500)
+    boundaries: clean(1, 1500)
+    voice_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9_-]{10,100}$")]
+    voice: VoiceSettings
+
+class CharacterProfile(StrictModel):
+    character: Character
+    version: int = Field(ge=1)
+    settings: ProfileSettings
+
+class ProfileUpdate(StrictModel):
+    expected_version: int = Field(ge=1)
+    settings: ProfileSettings
+
+class VoicePlan(StrictModel):
+    voice_id: str
+    model_id: str
+    stability: float = Field(ge=0, le=1)
+    similarity_boost: float = Field(ge=0, le=1)
+    style: float = Field(ge=0, le=1)
+    speed: float = Field(ge=0.7, le=1.2)
+    use_speaker_boost: bool
+
+    def provider_settings(self):
+        return self.model_dump(exclude={"voice_id", "model_id"})
+
+class AudioMetadata(StrictModel):
+    audio_url: str
+    alignment_url: str
+    voice_id: str
+    model_id: str
+    duration_seconds: float = Field(ge=0)
+    character_count: int = Field(ge=0)
+    latency_ms: int = Field(ge=0)
+    bytes: int = Field(ge=0)
+    created_at: str
+
+class AudienceRecall(StrictModel):
+    viewer_key: str
+    returning: bool = False
+    known_by_speaker: bool = False
+    previous_comments: int = 0
+    previous_replies: int = 0
+    speaker_replies: int = 0
+    last_seen: str | None = None
 
 class Voice(StrictModel):
     tone: Tone
@@ -68,7 +127,7 @@ class Decision(StrictModel):
     output_tokens: int = 0
 
 class Turn(StrictModel):
-    schema_version: Literal["1.0"] = "1.0"
+    schema_version: Literal["1.0", "1.1"] = "1.1"
     index: int
     speaker: Character
     listener_character: Character
@@ -82,4 +141,8 @@ class Turn(StrictModel):
     dialogue_latency_ms: int = 0
     dialogue_input_tokens: int = 0
     dialogue_output_tokens: int = 0
+    character_profile_version: int | None = None
+    voice_plan: VoicePlan | None = None
+    audience_recall: AudienceRecall | None = None
+    audio: AudioMetadata | None = None
     created_at: str

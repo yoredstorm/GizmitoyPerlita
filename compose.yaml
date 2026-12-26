@@ -4,6 +4,10 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      PODCAST_DATA_DIR: /app/data
+    volumes:
+      - podcast_data:/app/data
     ports:
       - "127.0.0.1:8000:8000"
     init: true
@@ -13,3 +17,6 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
+
+volumes:
+  podcast_data:

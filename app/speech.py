@@ -1,0 +1,91 @@
+"""ElevenLabs TTS with character timing for later lip sync.
+
+Requests happen server-side. No API key, provider response body, or base64
+audio is returned by the episode metadata endpoint.
+"""
+import base64
+import binascii
+import math
+import os
+from dataclasses import dataclass
+from time import perf_counter
+import httpx
+
+from .models import VoicePlan
+from .providers import ProviderError
+
+class SpeechError(ProviderError):
+    def __init__(self, message, status=502):
+        super().__init__(message)
+        self.status = status
+
+@dataclass
+class SpeechResult:
+    mp3: bytes
+    alignment: dict
+    duration: float
+    characters: int
+    latency_ms: int
+
+def configured():
+    return bool(os.getenv("ELEVENLABS_API_KEY"))
+
+def safe_error(response):
+    try:
+        detail=response.json().get("detail",{})
+        code=detail.get("status") if isinstance(detail,dict) else None
+    except (ValueError,AttributeError):
+        code=None
+    if code == "free_users_not_allowed" or response.status_code == 402 or code == "payment_required":
+        return SpeechError("ElevenLabs rechazó esta voz por el plan de la cuenta. Las voces elegidas pueden requerir Creator o superior; conserva el diálogo y actualiza el plan para reintentar.",402)
+    if response.status_code in (401,403):
+        return SpeechError("ElevenLabs rechazó la clave o sus permisos. Revisa ELEVENLABS_API_KEY y el acceso a la voz.",502)
+    if code in {"voice_not_found","invalid_voice_id"} or response.status_code == 404:
+        return SpeechError("ElevenLabs no encontró la voz seleccionada. Revisa el identificador y el acceso en tu cuenta.",502)
+    if response.status_code == 429:
+        return SpeechError("ElevenLabs alcanzó un límite temporal. Espera antes de reintentar.",429)
+    return SpeechError(f"ElevenLabs: HTTP {response.status_code}. Revisa saldo, permisos y disponibilidad.")
+
+def valid_alignment(data):
+    if not isinstance(data,dict):
+        return False
+    chars=data.get("characters")
+    starts=data.get("character_start_times_seconds")
+    ends=data.get("character_end_times_seconds")
+    if not (isinstance(chars,list) and isinstance(starts,list) and isinstance(ends,list) and len(chars)==len(starts)==len(ends) and chars):
+        return False
+    return all(isinstance(c,str) and isinstance(s,(int,float)) and isinstance(e,(int,float))
+               and math.isfinite(s) and math.isfinite(e) and 0<=s<=e
+               for c,s,e in zip(chars,starts,ends))
+
+async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
+    key=os.getenv("ELEVENLABS_API_KEY")
+    if not key:
+        raise SpeechError("Configura ELEVENLABS_API_KEY en el servidor.",503)
+    start=perf_counter()
+    url=f"https://api.elevenlabs.io/v1/text-to-speech/{plan.voice_id}/with-timestamps"
+    payload={"text":text,"model_id":plan.model_id,"voice_settings":plan.provider_settings()}
+    try:
+        async with httpx.AsyncClient(timeout=60,follow_redirects=False) as client:
+            response=await client.post(url,params={"output_format":"mp3_44100_128"},
+                                       headers={"xi-api-key":key},json=payload)
+    except (httpx.HTTPError,ImportError) as exc:
+        raise SpeechError(f"ElevenLabs: conexión no disponible ({type(exc).__name__}).") from None
+    if response.status_code!=200:
+        raise safe_error(response)
+    try:
+        data=response.json()
+        mp3=base64.b64decode(data["audio_base64"],validate=True)
+        if not mp3 or len(mp3)>20_000_000:
+            raise ValueError
+        alignment=data.get("alignment")
+        normalized=data.get("normalized_alignment")
+        if not valid_alignment(alignment) and not valid_alignment(normalized):
+            raise ValueError
+        timings=alignment if valid_alignment(alignment) else normalized
+        return SpeechResult(mp3,{"alignment":alignment if valid_alignment(alignment) else None,
+                                 "normalized_alignment":normalized if valid_alignment(normalized) else None},
+                            max(timings["character_end_times_seconds"]),len(timings["characters"]),
+                            round((perf_counter()-start)*1000))
+    except (KeyError,TypeError,ValueError,AttributeError,binascii.Error):
+        raise SpeechError("ElevenLabs devolvió audio o sincronización con formato inesperado.") from None

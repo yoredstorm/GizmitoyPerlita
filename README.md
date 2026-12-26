@@ -1,21 +1,40 @@
-# Gizmito y Perlita · Podcast Lab
+# Gizmito & Perlita · Estudio
 
-Primer MVP del proyecto independiente de streaming de **Gizmito y Perlita**.
-Un simulador de podcast en español que conversa a partir de un tema y un texto guía, acepta comentarios con nombre y produce eventos de diálogo y actuación para un futuro escenario 3D.
+Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
-## Arranque rápido
+**Versión 0.2:** estudio de producción rediseñado, fichas de personajes editables, memoria de espectadores por presentador, archivo persistente de episodios y síntesis de voz con sincronización.
+
+## Actualizar y arrancar
+
+En el repositorio ya clonado:
+
+```bash
+git pull origin main
+```
+
+Copia `.env.example` a `.env` si aún no existe. Si ya tienes un `.env`, añade solo las nuevas variables, conservando tus claves existentes.
+
+```dotenv
+NOVITA_API_KEY=
+NOVITA_MODEL=deepseek/deepseek-v4.1-flash-1214
+JEV_API_KEY=
+JEV_MODEL=jev-latest
+ELEVENLABS_API_KEY=
+ELEVENLABS_MODEL=eleven_multilingual_v2
+PODCAST_DATA_DIR=data
+```
+
+Las claves se configuran únicamente en el servidor. **No compartas ni subas el archivo `.env`.**
 
 ### Docker Compose
 
-1. Copia `.env.example` a `.env` (opcional para el modo demo).
-2. Coloca tus claves de Novita y TypeSafe en `NOVITA_API_KEY` y `JEV_API_KEY`. No subas ese archivo a GitHub.
-3. Ejecuta:
-
 ```bash
-docker compose up --build
+docker compose up --build -d
 ```
 
-Abre [http://localhost:8000](http://localhost:8000). El puerto se publica únicamente en la interfaz local.
+Abre [http://localhost:8000](http://localhost:8000). El puerto se publica únicamente en localhost.
+
+El volumen Docker `podcast_data` conserva SQLite y los audios entre reconstrucciones y reinicios. `docker compose down` conserva esos datos. **No uses `docker compose down -v` si deseas conservar el historial y las fichas.** Haz copias de seguridad del volumen antes de migrar la instalación.
 
 ### Python 3.12
 
@@ -23,83 +42,107 @@ Abre [http://localhost:8000](http://localhost:8000). El puerto se publica única
 python -m venv .venv
 ```
 
-Activa el entorno (`source .venv/bin/activate` en Linux/macOS o `.\.venv\Scripts\Activate.ps1` en PowerShell) y ejecuta:
+Activa el entorno (`source .venv/bin/activate` en Linux/macOS o `.\.venv\Scripts\Activate.ps1` en PowerShell).
 
 ```bash
 python -m pip install -r requirements.txt
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --env-file .env
 ```
 
-Para cargar el archivo local con las credenciales, crea primero `.env` y añade `--env-file .env` al comando de Uvicorn. El modo demo funciona sin ninguna clave.
+Omite `--env-file .env` si deseas usar la demo sin claves. La base local se crea en `data/podcast.sqlite3` (o en `PODCAST_DATA_DIR`).
 
-## Cómo probar
+## Las cuatro secciones
 
-- Define el título, el texto de guía (separa apartados con líneas en blanco) y el número de intervenciones por apartado.
-- Selecciona **Demo local** para probar el flujo sin gastos. Es una simulación determinista, no una IA ni un moderador real.
-- Selecciona **IA real** cuando el servidor tenga ambas claves configuradas. Genera diálogos con Novita y usa JEV para evaluar estilos y comentarios.
-- Crea el episodio y avanza manualmente o activa el modo automático. La opción de ritmo rápido espera aproximadamente un segundo entre turnos; la opción simulada estima el tiempo según palabras y el ritmo de voz.
-- Envía un comentario con nombre; por ejemplo, Carlos preguntando si Gizmito tiene licencia para manejar moto.
-- Si el director admite el comentario, ambos presentadores participan y luego el sistema retoma exactamente el apartado que quedó pendiente.
-- Selecciona una intervención para revisar su voz, emoción, intensidad, gestos, reacción del oyente, cámara, decisión y JSON.
-- Exporta el episodio completo antes de crear uno nuevo.
+| Sección | Funcionalidad |
+|---|---|
+| **Estudio** | Pauta, cabina, manual/automático, chat, escaleta, reproducción de audio, inspector de actuación y exportación JSON. |
+| **Personajes** | Edita las fichas de identidad, personalidad, estilo, relación y límites. Ajusta voz, velocidad, estabilidad, similitud y expresividad. Prueba una muestra antes de guardar. |
+| **Audiencia** | Lista de espectadores conocidos, número de comentarios atendidos y respuestas por personaje. Consulta el historial o elimina el recuerdo del espectador. |
+| **Episodios** | Consulta programas anteriores y retoma los que quedaron pendientes. |
 
-## Arquitectura del MVP
+Los cambios guardados de personalidad se aplican a **la siguiente intervención**. La versión de la ficha y los ajustes concretos de voz quedan registrados en cada evento. Los audios ya generados se conservan con la configuración original.
+
+## Voz
+
+| Personaje | Voice ID |
+|---|---|
+| Gizmito | `cQIBhnciTWugZAxX52uW` |
+| Perlita | `2CGcaXd1E04jesxY7nfq` |
+
+La voz usa ElevenLabs `eleven_multilingual_v2` de forma predeterminada; es configurable mediante `ELEVENLABS_MODEL`. Los IDs se pueden editar en las fichas. La síntesis usa el contrato [Create speech with timing](https://elevenlabs.io/docs/api-reference/text-to-speech/convert-with-timestamps), obteniendo MP3 y marcas de tiempo por carácter.
+
+Activa **Voces** al preparar un episodio o durante el programa. La reproducción automática espera el fin del audio y la pausa indicada antes de iniciar el siguiente turno. Si ElevenLabs falla, el texto queda guardado: puedes reintentar la voz o desactivar las voces para seguir conversando. El audio se almacena localmente por episodio y turno; reproducirlo de nuevo no vuelve a consumir créditos. Probar una muestra de voz o generar un audio que aún no existe sí consume créditos.
+
+Las voces de biblioteca necesitan los permisos correspondientes en la cuenta de ElevenLabs. Las dos voces elegidas fueron verificadas mediante síntesis real con la suscripción Creator.
+
+## Cómo probar la memoria
+
+1. Crea un episodio en **Demo local**, sin voces, o selecciona IA real si ya configuraste Novita y JEV.
+2. Inicia la conversación y envía un comentario con nombre, por ejemplo Carlos. Espera las dos respuestas.
+3. Selecciona «Nuevo episodio», prepara otro y vuelve a comentar como Carlos. También funciona con variaciones de mayúsculas y espacios.
+4. En el inspector revisa `audience_recall`. Cuando el presentador ya le respondió antes, `known_by_speaker` es verdadero; cuando solo su compañero lo conoce, se distingue el recuerdo compartido.
+5. Abre Audiencia y consulta los mensajes, las respuestas de cada personaje y el episodio donde se produjeron.
+6. Reinicia el servidor para comprobar que el historial, las fichas y los episodios siguen disponibles.
+
+En este simulador el espectador se identifica mediante su nombre normalizado. La futura integración de chat utilizará el ID estable de cada plataforma. Los recuerdos de demo e IA real se guardan por separado, y los comentarios rechazados u omitidos no se registran en memoria.
+
+## Arquitectura
 
 ```mermaid
 flowchart TD
-  A[Guía del episodio] --> D[Director de programa]
-  B[Comentarios simulados] --> D
-  D <--> J[JEV TypeSafe]
+  A[Guía y comentarios] --> D[Director del programa]
+  D <--> S[(SQLite)]
+  D <--> J[JEV]
   D --> L[DeepSeek vía Novita]
-  L --> V[Validación del contrato JSON]
-  V --> D
-  D --> U[Podcast Lab]
-  V -. Próxima fase .-> T[ElevenLabs y Three.js]
+  L --> V[Validación JSON]
+  V --> S
+  V --> T[ElevenLabs]
+  T --> S
+  S --> U[Estudio y reproductor]
+  T -. "Siguiente fase" .-> R[Animación 3D]
 ```
 
-- FastAPI y Pydantic para API y contratos.
-- HTML, CSS y JavaScript sin dependencias de compilación para el panel.
-- Novita `deepseek/deepseek-v4.1-flash-1214` para crear el diálogo.
-- TypeSafe `jev-latest` para decisiones tipadas; configura `JEV_MODEL` para fijar una versión. Se registra la versión efectiva devuelta por el proveedor.
-- Director con estado por episodio y alternancia de personajes, guía dividida en apartados, cola de chat y pausa para retomar el tema.
-
-Los dos personajes comparten el contexto de la conversación, manteniendo sus propias personalidades iniciales. Las características atribuidas a Perlita son provisionales y deben ajustarse con su dueño.
+- FastAPI, Pydantic y frontend web sin dependencias de compilación.
+- Novita para diálogo, JEV para elegir estilo y evaluar comentarios.
+- SQLite para perfiles versionados, episodios, memoria de espectadores y caché de MP3.
+- ElevenLabs para síntesis por turno con tiempos de caracteres.
+- Un único proceso local. Los errores de proveedor no avanzan el estado del director ni eliminan el diálogo ya confirmado.
 
 Más detalles en [docs/diseno.md](docs/diseno.md).
 
-## Contrato de eventos
+## Contrato de eventos 1.1
 
-Cada intervención contiene el identificador de turno, hablante, oyente, acción, apartado actual, referencia al comentario, texto, actuación, voz, reacción del oyente, cámara y metadatos de los proveedores.
+Cada intervención contiene hablante, oyente, acción, apartado, referencia al comentario, actuación, voz, cámara, decisión, versión de personalidad, plan efectivo de voz, memoria y metadatos de audio cuando se ha generado.
 
-- Esquema completo: `GET /api/schema`.
+- Esquema: `GET /api/schema`.
 - API interactiva: [http://localhost:8000/docs](http://localhost:8000/docs).
-- Ejemplo de evento: [docs/turn-example.json](docs/turn-example.json).
-
-La capa visual futura interpretará las enumeraciones para elegir clips de animación y configurar la voz. No se sintetiza audio en esta fase.
+- Ejemplo: [docs/turn-example.json](docs/turn-example.json).
+- Audio: `GET /api/episodes/{id}/turns/{index}/audio`.
+- Tiempos: `GET /api/episodes/{id}/turns/{index}/audio/alignment`.
 
 ## Pruebas
+
+Pruebas locales sin créditos:
 
 ```bash
 python -m unittest discover -s tests -v
 node --check app/static/app.js
 ```
 
-Prueba real opcional, con las claves en `.env` (consume tokens):
+Prueba opcional de los proveedores reales (consume créditos, necesita claves en `.env`):
 
 ```bash
 python scripts/smoke_live.py
+python scripts/smoke_voice.py
 ```
 
-## Límites de esta versión
+## Límites actuales
 
-- Laboratorio para un operador local. No exponer a internet hasta implementar autenticación, aislamiento de sesiones, moderación reforzada y límites de costo.
-- Episodios y comentarios en memoria de un único proceso; se pierden al reiniciar. Exportación JSON manual. PostgreSQL, Redis o un bus de eventos se incorporarán cuando se requiera persistencia o múltiples servicios.
-- La selección de comentarios con JEV es probabilística; aun con filtros y validaciones, debe evaluarse antes de una emisión pública. Los comentarios rechazados no se envían a DeepSeek.
-- La guía se divide por párrafos y tamaño en fragmentos. El avance se controla por cantidad de turnos; la cobertura semántica requiere revisión editorial.
-- No incluye modelos 3D, ElevenLabs, OBS ni conexiones a plataformas de streaming.
-- Los contadores de tokens corresponden a turnos confirmados. No son una factura y no incluyen intentos fallidos de generación.
-
-## Referencias para integración
-
-- [Novita AI API](https://docs.novita.ai/es/guides/llm-api-keys)
-- [TypeSafe HTTP API](https://api.typesafe.ai/docs)
+- Estudio local para un operador. Antes de exponerlo a internet se requiere autenticación, aislamiento de sesiones, moderación reforzada, límites de almacenamiento y control de gasto.
+- La memoria conserva exclusivamente respuestas a comentarios aceptados; olvidar un espectador borra sus recuerdos reutilizables, pero mantiene las transcripciones de episodios por separado.
+- La moderación de JEV es probabilística. La demo utiliza reglas deterministas para probar el flujo, sin moderación real.
+- El avance de la guía se controla por apartados y cantidad de turnos. La cobertura semántica requiere evaluación editorial.
+- La síntesis entrega audio por intervención completa. No es todavía un flujo incremental de audio ni una transmisión pública. Se registra la latencia real de las llamadas.
+- No incluye visemas, personajes 3D, OBS ni conectores de chat real. Los tiempos por carácter son el insumo para la próxima fase de sincronización labial.
+- La velocidad, estabilidad y expresividad son ajustes efectivos de ElevenLabs. La emoción, el tono y la altura descriptiva también viajan en el JSON para la futura actuación. La API no garantiza una emoción o altura exacta solo con estos metadatos.
+- Los tokens y duraciones corresponden a intervenciones confirmadas. No son una factura ni incluyen intentos fallidos.
