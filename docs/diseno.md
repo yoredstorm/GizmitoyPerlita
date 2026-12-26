@@ -1,4 +1,4 @@
-# Diseño del estudio · v0.5.1
+# Diseño del estudio · v0.5.2
 
 ## Presentadores y versiones
 
@@ -103,3 +103,7 @@ Durante la emisión, el cursor compuesto (bloque, línea) identifica cada interv
 El productor editorial reparte hechos y pistas entre ambos personajes, pide réplicas específicas y funciones conversacionales distintas, y evita relleno o respuestas mecánicas. Antes de persistir un plan real, `quality_issues` normaliza acentos, signos y mayúsculas, identifica fórmulas de relleno conocidas y compara intervenciones completas para detectar duplicación literal o casi idéntica. Este control determinista no mide relevancia semántica; JEV añade una decisión independiente de naturalidad en la misma consulta de revisión de fidelidad. Un rechazo local en generación permite una sola corrección con los bloques y personajes afectados; si persiste, devuelve error. También se valida al editar y aprobar guiones reales. Las advertencias semánticas de JEV requieren revisión del operador. Los episodios ya aprobados no se alteran retroactivamente.
 
 El navegador espera la configuración antes de habilitar la preparación. Si las dos claves LLM están presentes, comienza en modo IA real. Sin ellas, el ensayo técnico se identifica explícitamente; todas sus réplicas proceden de reglas y extractos, no de DeepSeek. Rehacer una pauta de demo con IA abre un episodio nuevo con los campos originales, sin gastar créditos hasta que el operador confirme la preparación.
+
+### Protocolo editorial resiliente (v0.5.2)
+
+`editorial_wire` decodifica el JSON compacto de Novita (resumen y lista ordenada de bloques con los parlamentos lead/cohost). El servidor reconstruye fases, índices de fuente y personajes, valida cantidad y contenido, normaliza metadatos opcionales de actuación y descarta anclas de reacción inválidas. No recorta ni inventa parlamentos. Los errores de formato se distinguen de errores HTTP y de naturalidad; el diagnóstico y logs omiten la respuesta cruda, credenciales y material de referencia. Hay un intento normal, una corrección dirigida (se omite si el proveedor indica fin por límite de tokens), y para respuestas estructuralmente inválidas de más de tres bloques, recuperación por lotes de hasta tres bloques, con un máximo de tres lotes. El lote posterior recibe la cola del diálogo previo. Se valida el resultado completo y solo después se revisa con JEV y persiste. No se llama a ElevenLabs durante preproducción ni se cambia a ensayo local ante errores. Los tokens de intentos anteriores y recuperación se acumulan en las métricas del plan exitoso. Los turnos 1.4 y el esquema de almacenamiento no cambian.

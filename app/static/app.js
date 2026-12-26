@@ -71,6 +71,7 @@ function refreshControls(){
   $("new").disabled=!episode||busy||posting||settingUp;
   $("archive-new").disabled=busy||posting||settingUp;
   $("create").disabled=!!episode||settingUp||!config;
+  $("create").textContent=settingUp?($("mode").value==="live"&&$("source-mode").value==="podcast"?"Preparando guion con IA…":"Preparando episodio…"):"Preparar episodio →";
   for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","audio-create"]) $(id).disabled=!!episode||settingUp;
   if(!episode&&!config?.elevenlabs_configured)$("audio-create").disabled=true;
   if(!config)$("mode").disabled=true;
@@ -88,7 +89,7 @@ function refreshControls(){
   $("alignment").disabled=!turn?.audio;
   $("alignment").textContent=showAlignment?"Ver turno":"Ver tiempos";
   const status=$("status");const dot=el("span",undefined,"online-dot"+(playing||busy?" active":""));
-  const label=busy?"Generando…":awaiting?"Guion por aprobar":playing?"En marcha":episode?.status==="finished"?"Episodio terminado":episode?"En pausa":"Sin episodio";
+  const label=settingUp?"Preparando episodio…":busy?"Generando…":awaiting?"Guion por aprobar":playing?"En marcha":episode?.status==="finished"?"Episodio terminado":episode?"En pausa":"Sin episodio";
   status.replaceChildren(dot,document.createTextNode(label));
   document.querySelectorAll(".profile-preview-button").forEach(b=>b.disabled=previewBusy||busy||!config?.elevenlabs_configured);
   renderBuffer();updatePlanButtons();
@@ -152,7 +153,7 @@ function renderSourceControls(){
     const missing=[!config.novita_configured?"NOVITA_API_KEY":null,!config.jev_configured?"JEV_API_KEY":null].filter(Boolean);
     modeNote.textContent="ENSAYO SIN IA: el guion usa extractos y plantillas, no interpreta la historia."+
       (missing.length?" Para usar IA real, configura "+missing.join(" y ")+".":" Selecciona DeepSeek + JEV para generar un diálogo natural.");
-  }else modeNote.textContent="IA real: DeepSeek interpreta el material y JEV revisa el resultado.";
+  }else modeNote.textContent=settingUp&&podcast?"DeepSeek está preparando el guion. Si recibe una respuesta incompleta, el motor intentará corregirla o reconstruirla por bloques. Esto puede tardar.":"IA real: DeepSeek interpreta el material y JEV revisa el resultado.";
   $("narrator-option").hidden=!(story||podcast);
   $("source-kind-option").hidden=!podcast;
   $("turns-option").hidden=story||podcast;

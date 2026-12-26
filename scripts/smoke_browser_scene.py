@@ -184,6 +184,31 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             assert not errors,errors
             print("Browser passed: real AI default, demo warning, reusing original story and settings without model calls",flush=True)
             page.close()
+            # A provider format failure must stay visible and preserve all
+            # editorial input; the operator can retry without typing it again.
+            page=browser.new_page(viewport={"width":1280,"height":900})
+            errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
+            page.route("**/api/config",available)
+            def invalid_plan(route):
+                time.sleep(.25)
+                route.fulfill(status=502,json={"detail":"Novita respondió, pero bloque 2, Perlita, intervención: falta texto"})
+            page.route("**/api/episodes",invalid_plan)
+            page.goto("http://127.0.0.1:8765/")
+            page.wait_for_function("!document.getElementById('create').disabled")
+            page.locator("#source-mode").select_option("podcast")
+            page.locator("#source-kind").select_option("story")
+            page.locator("#title").fill("Tres pares de patas")
+            page.locator("#guide").fill(source)
+            page.locator("#create").click()
+            page.get_by_text("Novita respondió, pero bloque 2, Perlita, intervención: falta texto",exact=True).wait_for()
+            assert page.locator("#guide").input_value()==source
+            assert page.locator("#title").input_value()=="Tres pares de patas"
+            assert page.locator("#mode").input_value()=="live"
+            assert not page.locator("#create").is_disabled()
+            assert page.evaluate("sessionStorage.getItem('gp-episode')") is None
+            assert not errors,errors
+            print("Browser passed: precise provider-format error, preserved inputs, retry enabled and no partial episode",flush=True)
+            page.close()
             browser.close()
     finally:
         proc.terminate();proc.wait(timeout=5)

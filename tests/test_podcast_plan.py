@@ -193,3 +193,100 @@ class ScriptNaturalnessTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(providers,"post",new=AsyncMock(return_value={"answers":{"grounding":{"choice":"grounded"}}})):
             verdict,*_=await providers.review_editorial(self.req,self.blocks,self.good)
             self.assertEqual(verdict,"unavailable")
+
+    def compact(self,segments,include_summary=True):
+        def line(l):
+            return l.model_dump(exclude={"speaker"})
+        result={"segments":[{"title":s.title,"objective":s.objective,
+                            "lead":line(s.lines[0]),"cohost":line(s.lines[1])} for s in segments]}
+        if include_summary:result["summary"]=self.good.summary
+        return result
+
+    @staticmethod
+    def response(payload,finish_reason="stop",tokens=200):
+        import json
+        return {"choices":[{"finish_reason":finish_reason,
+                            "message":{"content":json.dumps(payload,ensure_ascii=False)}}],
+                "usage":{"prompt_tokens":100,"completion_tokens":tokens}}
+
+    async def test_backend_owns_structure_and_repairs_optional_direction(self):
+        from app import editorial_wire,providers
+        from unittest.mock import AsyncMock
+        raw=self.compact(self.good.segments)
+        raw["segments"][1].update(phase="closing",source_index=99)
+        raw["segments"][1]["cohost"].update(emotion="nervous",tone="whispering",
+            gesture="unrecognized gesture",pace=2.7,pause_after_ms=-1,
+            reaction_text="Una réplica",reaction_anchor="not in the text",speaker="bad")
+        exact=raw["segments"][1]["cohost"]["text"]
+        with patch.object(providers,"post",new=AsyncMock(return_value=self.response(raw))) as provider:
+            draft,*_=await providers.generate_podcast_plan(self.req,self.blocks,default_profiles())
+            self.assertEqual(provider.await_count,1)
+            block=draft.segments[1];line=block.lines[1]
+            self.assertEqual((block.phase,block.source_index),("body",1))
+            self.assertEqual((line.speaker,line.text),("perlita",exact))
+            self.assertEqual((line.emotion,line.tone,line.gesture),("worried","whisper","look_around"))
+            self.assertEqual((line.pace,line.pause_after_ms),(1.25,100))
+            self.assertEqual((line.reaction_text,line.reaction_anchor),("",""))
+            self.assertEqual(len(draft.segments),len(editorial_wire.slots_for(self.blocks)))
+
+    async def test_truncated_response_recovers_all_segments_by_batches(self):
+        import json
+        from app import providers
+        from unittest.mock import AsyncMock
+        truncated={"choices":[{"finish_reason":"length","message":{"content":'{"summary":"partial'}}],
+                   "usage":{"prompt_tokens":100,"completion_tokens":12000}}
+        good=self.good.segments
+        parts=[self.response(self.compact(good[i:i+3],i==0)) for i in range(0,len(good),3)]
+        # The first incomplete response is not parsed, truncated, or emitted.
+        with patch.object(providers,"post",new=AsyncMock(side_effect=[truncated,*parts])) as post:
+            draft,_,i,o=await providers.generate_podcast_plan(self.req,self.blocks,default_profiles())
+            self.assertEqual(post.await_count,1+len(parts))
+            self.assertEqual(i,100*(1+len(parts)))
+            self.assertEqual(o,12000+200*len(parts))
+            self.assertEqual([s.model_dump() for s in draft.segments],[s.model_dump() for s in good])
+            for call in post.await_args_list[1:]:
+                payload=json.loads(call.args[3]["messages"][1]["content"])
+                self.assertLessEqual(len(payload["requested_slots"]),3)
+            self.assertIn("previous_dialogue",json.loads(post.await_args_list[-1].args[3]["messages"][1]["content"]))
+
+    async def test_wrong_count_retry_and_exact_diagnostics(self):
+        from app import providers
+        from unittest.mock import AsyncMock
+        invalid=self.compact(self.good.segments[:-1])
+        with patch.object(providers,"post",new=AsyncMock(side_effect=[
+                self.response(invalid),self.response(self.compact(self.good.segments))])) as post:
+            draft,*_=await providers.generate_podcast_plan(self.req,self.blocks,default_profiles())
+            self.assertEqual(post.await_count,2)
+            self.assertEqual(len(draft.segments),len(self.good.segments))
+            self.assertIn("se esperaban",post.await_args.args[3]["messages"][-1]["content"])
+
+    async def test_missing_line_is_never_filled_or_truncated(self):
+        from app import providers
+        from unittest.mock import AsyncMock
+        invalid=self.compact(self.good.segments)
+        invalid["segments"][1]["cohost"]["text"]="X"*601
+        broken_part=self.compact(self.good.segments[:3])
+        broken_part["segments"][1]["cohost"]["text"]="X"*601
+        with patch.object(providers,"post",new=AsyncMock(side_effect=[
+                self.response(invalid),self.response(invalid),self.response(broken_part)])):
+            with self.assertRaisesRegex(providers.ProviderError,r"Perlita, intervención: 601 caracteres, máximo 600") as error:
+                await providers.generate_podcast_plan(self.req,self.blocks,default_profiles())
+            self.assertNotIn("X"*20,str(error.exception))
+
+    async def test_http_provider_error_does_not_trigger_format_recovery(self):
+        from app import providers
+        from unittest.mock import AsyncMock
+        with patch.object(providers,"post",new=AsyncMock(side_effect=providers.ProviderError("Novita: HTTP 429."))) as post:
+            with self.assertRaisesRegex(providers.ProviderError,"HTTP 429"):
+                await providers.generate_podcast_plan(self.req,self.blocks,default_profiles())
+            self.assertEqual(post.await_count,1)
+
+    def test_response_parser_distinguishes_empty_output_and_truncation(self):
+        from app import editorial_wire
+        with self.assertRaises(editorial_wire.EditorialResponseError) as e:
+            editorial_wire.parse_response({"choices":[{"finish_reason":"length","message":{"content":""}}]})
+        self.assertTrue(e.exception.truncated)
+        with self.assertRaisesRegex(editorial_wire.EditorialResponseError,"JSON mal formado"):
+            editorial_wire.parse_response({"choices":[{"finish_reason":"stop","message":{"content":"{not valid"}}]})
+        with self.assertRaisesRegex(editorial_wire.EditorialResponseError,"no contiene una opción"):
+            editorial_wire.parse_response({"choices":[]})
