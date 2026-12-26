@@ -52,8 +52,16 @@ class Store:
               PRIMARY KEY(episode_id,turn_index));
             CREATE TABLE IF NOT EXISTS prepared_turns(
               episode_id TEXT PRIMARY KEY, draft TEXT NOT NULL,
-              mp3 BLOB, alignment TEXT);
+              mp3 BLOB, alignment TEXT, reaction_mp3 BLOB, reaction_alignment TEXT);
+            CREATE TABLE IF NOT EXISTS reaction_audio_assets(
+              episode_id TEXT NOT NULL, turn_index INTEGER NOT NULL,
+              mp3 BLOB NOT NULL, alignment TEXT NOT NULL,
+              PRIMARY KEY(episode_id,turn_index));
             """)
+            columns={r["name"] for r in conn.execute("PRAGMA table_info(prepared_turns)")}
+            for column,kind in (("reaction_mp3","BLOB"),("reaction_alignment","TEXT")):
+                if column not in columns:
+                    conn.execute(f"ALTER TABLE prepared_turns ADD COLUMN {column} {kind}")
             for character in ("gizmito", "perlita"):
                 p = default_profile(character)
                 conn.execute("INSERT OR IGNORE INTO profiles VALUES (?,?,?)",
@@ -72,8 +80,12 @@ class Store:
     def profiles(self):
         with self.connect() as conn:
             rows = conn.execute("SELECT * FROM profiles ORDER BY character").fetchall()
-        return {r["character"]: CharacterProfile(character=r["character"],version=r["version"],
-                settings=ProfileSettings.model_validate_json(r["settings"])) for r in rows}
+        result={}
+        for r in rows:
+            raw=json.loads(r["settings"])
+            raw.setdefault("interaction",default_profile(r["character"]).settings.interaction.model_dump())
+            result[r["character"]]=CharacterProfile(character=r["character"],version=r["version"],settings=ProfileSettings.model_validate(raw))
+        return result
 
     def update_profile(self, character, expected_version, settings):
         with self.connect() as conn:
@@ -104,22 +116,28 @@ class Store:
                 if prepared.mp3 is not None and turn.audio is not None:
                     conn.execute("INSERT OR REPLACE INTO audio_assets VALUES (?,?,?,?)",
                                  (episode.id,turn.index,prepared.mp3,dumps(prepared.alignment)))
+                if prepared.reaction_mp3 is not None and turn.interaction and turn.interaction.audio:
+                    conn.execute("INSERT OR REPLACE INTO reaction_audio_assets VALUES (?,?,?,?)",
+                                 (episode.id,turn.index,prepared.reaction_mp3,dumps(prepared.reaction_alignment)))
                 conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode.id,))
 
     def save_prepared(self, episode, prepared):
         with self.connect() as conn:
-            conn.execute("""INSERT INTO prepared_turns(episode_id,draft,mp3,alignment) VALUES (?,?,?,?)
-                ON CONFLICT(episode_id) DO UPDATE SET draft=excluded.draft,mp3=excluded.mp3,alignment=excluded.alignment""",
+            conn.execute("""INSERT INTO prepared_turns(episode_id,draft,mp3,alignment,reaction_mp3,reaction_alignment) VALUES (?,?,?,?,?,?)
+                ON CONFLICT(episode_id) DO UPDATE SET draft=excluded.draft,mp3=excluded.mp3,alignment=excluded.alignment,
+                reaction_mp3=excluded.reaction_mp3,reaction_alignment=excluded.reaction_alignment""",
                 (episode.id,dumps(prepared.record()),prepared.mp3,
-                 dumps(prepared.alignment) if prepared.alignment is not None else None))
+                 dumps(prepared.alignment) if prepared.alignment is not None else None,
+                 prepared.reaction_mp3,dumps(prepared.reaction_alignment) if prepared.reaction_alignment is not None else None))
             self._save_episode(conn,episode)
 
     def get_prepared(self, episode_id):
         with self.connect() as conn:
-            row=conn.execute("SELECT draft,mp3,alignment FROM prepared_turns WHERE episode_id=?",(episode_id,)).fetchone()
+            row=conn.execute("SELECT draft,mp3,alignment,reaction_mp3,reaction_alignment FROM prepared_turns WHERE episode_id=?",(episode_id,)).fetchone()
         if row is None:
             return None
-        return json.loads(row["draft"]),row["mp3"],json.loads(row["alignment"]) if row["alignment"] else None
+        return (json.loads(row["draft"]),row["mp3"],json.loads(row["alignment"]) if row["alignment"] else None,
+                row["reaction_mp3"],json.loads(row["reaction_alignment"]) if row["reaction_alignment"] else None)
 
     def discard_prepared(self, episode_id):
         with self.connect() as conn:
@@ -140,6 +158,7 @@ class Store:
         # is an independent record and is removed through the audience page.
         with self.connect() as conn:
             conn.execute("DELETE FROM audio_assets WHERE episode_id=?", (episode_id,))
+            conn.execute("DELETE FROM reaction_audio_assets WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM episodes WHERE id=?", (episode_id,))
 
@@ -185,11 +204,19 @@ class Store:
             cursor=conn.execute("DELETE FROM audience_replies WHERE mode=? AND viewer_key=?", (mode,key))
         return cursor.rowcount
 
-    def save_audio(self, episode, turn, mp3, alignment):
+    def save_audio(self, episode, turn, mp3, alignment, reaction=None):
         with self.connect() as conn:
             conn.execute("INSERT OR REPLACE INTO audio_assets VALUES (?,?,?,?)",
                          (episode.id,turn.index,mp3,dumps(alignment)))
+            if reaction is not None:
+                conn.execute("INSERT OR REPLACE INTO reaction_audio_assets VALUES (?,?,?,?)",
+                             (episode.id,turn.index,reaction.mp3,dumps(reaction.alignment)))
             self._save_episode(conn,episode)
+
+    def get_reaction(self, episode_id, turn_index):
+        with self.connect() as conn:
+            row=conn.execute("SELECT mp3,alignment FROM reaction_audio_assets WHERE episode_id=? AND turn_index=?",(episode_id,turn_index)).fetchone()
+        return (row["mp3"],json.loads(row["alignment"])) if row else None
 
     def get_audio(self, episode_id, turn_index):
         with self.connect() as conn:

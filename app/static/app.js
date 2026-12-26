@@ -1,12 +1,16 @@
+import {ScenePlayer} from "./scene-player.js";
 const $ = id => document.getElementById(id);
 const actions = {intro:"Bienvenida",narrate:"Narración",banter:"Réplica",answer_comment:"Chat",comment_followup:"Réplica al chat",resume_guide:"Retorno a la pauta",outro:"Despedida"};
-const emotions = {neutral:"Neutral",happy:"Feliz",curious:"Curioso",surprised:"Sorpresa",amused:"Divertido",sad:"Triste",worried:"Preocupado",annoyed:"Molesto",tender:"Tierno"};
-const tones = {warm:"Cálido",playful:"Juguetón",sarcastic:"Sarcástico",serious:"Serio",excited:"Emocionado",soft:"Suave",curious:"Curioso",reassuring:"Tranquilizador"};
+const emotions = {neutral:"Neutral",happy:"Feliz",curious:"Curioso",surprised:"Sorpresa",amused:"Divertido",sad:"Triste",worried:"Preocupado",annoyed:"Molesto",tender:"Tierno",afraid:"Asustado",relieved:"Aliviado"};
+const tones = {warm:"Cálido",playful:"Juguetón",sarcastic:"Sarcástico",serious:"Serio",excited:"Emocionado",soft:"Suave",curious:"Curioso",reassuring:"Tranquilizador",whisper:"Susurro",tense:"Tenso"};
+const interactionNames={none:"Sin interrupciones",interrupt:"Interrupción",reaction:"Reacción simultánea",overlap:"Superposición",nonverbal:"Reacción no verbal",suspense_pause:"Pausa expresiva"};
+const genreNames={casual:"Podcast casual",horror:"Terror",comedy:"Comedia",debate:"Debate",storytelling:"Cuentacuentos",audience:"Preguntas del público"};
 const hostName = name => name==="gizmito" ? "Gizmito" : "Perlita";
 const player=$("audio-player");
 let episode=null,config=null,selected=null,followLatest=true,busy=false,playing=false,posting=false,settingUp=false,timer=null;
 let track=null,previewBusy=false,previewUrls=new Map(),profiles=null,defaults=null,view="studio",viewerKey=null,viewers=[],showAlignment=false;
 let audienceRequest=0,historyRequest=0,toastTimer=null;
+const scene=new ScenePlayer({onUpdate:updateScene,onStarted:playbackStarted,onEnded:finishTrack});
 let prefetchJob=null, gapStart=null, gapExpected=null, gapLast=null, gapTotal=0, gapCount=0;
 function el(tag,text,cls) {
   const node=document.createElement(tag);
@@ -36,6 +40,7 @@ function stopAuto(pause=true){
   playing=false;clearTimeout(timer);timer=null;
   gapStart=null;gapExpected=null;
   if(pause&&!player.paused)player.pause();
+  if(pause)scene.pause();
   refreshControls();
 }
 function heardIndex(){
@@ -61,7 +66,7 @@ function refreshControls(){
   $("new").disabled=!episode||busy||posting||settingUp;
   $("archive-new").disabled=busy||posting||settingUp;
   $("create").disabled=!!episode||settingUp;
-  for(const id of ["title","guide","mode","turns-per-beat","audio-create"]) $(id).disabled=!!episode||settingUp;
+  for(const id of ["title","guide","mode","genre","dynamic-create","turns-per-beat","audio-create"]) $(id).disabled=!!episode||settingUp;
   if(!episode&&!config?.elevenlabs_configured)$("audio-create").disabled=true;
   $("audio-toggle").checked=!!episode?.config.audio_enabled;
   $("audio-toggle").disabled=!episode||busy||previewBusy||(!config?.elevenlabs_configured&&!episode.config.audio_enabled);
@@ -139,22 +144,36 @@ function renderGuide(){
 }
 function renderStage(){
   const latest=episode?.turns.at(-1);
-  const sounding=track?.kind==="turn"&&track.episodeId===episode?.id&&!player.paused&&!player.ended;
+  const sceneSounding=track?.kind==="scene"&&track.episodeId===episode?.id&&scene.running;
+  const sounding=(track?.kind==="turn"&&track.episodeId===episode?.id&&!player.paused&&!player.ended)||sceneSounding;
   const last=sounding?episode?.turns.find(t=>t.index===track.index)||latest:latest;
   $("episode-title").textContent=episode?.config.title||"Gizmito & Perlita";
   const badge=$("mode-badge");
   badge.className="stage-label"+(playing?" live":"");
   badge.replaceChildren(el("span",undefined,"record-dot"),document.createTextNode(episode?.config.mode==="live"?(playing?"IA EN CABINA":"IA · ENSAYO"):"DEMO LOCAL"));
-  $("episode-time").textContent=duration(episode?.metrics.audio_duration_seconds)+" de audio";
+  $("episode-time").textContent=duration(episode?.metrics.timeline_duration_seconds??episode?.metrics.audio_duration_seconds)+" de audio";
+  $("scene-mode").textContent=episode?.config.dynamic_enabled?genreNames[episode.config.genre]+" · dinámica":"Conversación clásica";
+  $("metric-scenes").textContent=episode?.metrics.interaction_turns||0;
+  const active=sceneSounding?scene.active:[];
+  const side=active.find(e=>e.channel==="listener"||e.kind==="gesture"||e.kind==="pause");
+  const resumed=active.some(e=>e.kind==="resume");
+  const state=side?interactionNames[last?.interaction?.kind]:resumed?"Narración retomada":sceneSounding?"Narración":last?.interaction?interactionNames[last.interaction.kind]:"Sin escena";
+  $("scene-now").textContent=state||"En espera";
   for(const name of ["gizmito","perlita"]){
     const isSpeaker=last?.speaker===name;
-    $("host-"+name).classList.toggle("speaking",!!isSpeaker&&(!episode||episode.status!=="finished"||sounding));
-    $("host-"+name).classList.toggle("audio-playing",!!isSpeaker&&sounding);
-    const emotion=last?(isSpeaker?last.dialogue.performance.emotion:last.dialogue.listener.emotion):null;
-    $("emotion-"+name).textContent=emotion?((isSpeaker?(sounding?"Hablando · ":"Último turno · "):"Reacción · ")+(emotions[emotion]||emotion)):"En espera";
+    const audible=sceneSounding?active.some(e=>e.character===name&&e.channel):isSpeaker&&sounding;
+    $("host-"+name).classList.toggle("speaking",!!audible||(!sounding&&!!isSpeaker&&episode?.status!=="finished"));
+    $("host-"+name).classList.toggle("audio-playing",!!audible);
+    const reaction=active.find(e=>e.character===name);
+    const emotion=reaction?.emotion||(last?(isSpeaker?last.dialogue.performance.emotion:last.dialogue.listener.emotion):null);
+    $("emotion-"+name).textContent=emotion?((audible?"Hablando · ":isSpeaker&&!sounding?"Último turno · ":"Reacción · ")+(emotions[emotion]||emotion)):"En espera";
   }
   const line=$("current-line");line.replaceChildren();
-  if(last)line.append(el("span",hostName(last.speaker)+" · "+actions[last.action]),el("p",last.dialogue.text));
+  if(last){
+    const reacting=side&&side.channel==="listener";
+    const text=reacting?last.interaction.text:sceneSounding&&last.interaction?(resumed?last.dialogue.text.slice(last.interaction.after_char).trim():last.dialogue.text):last.dialogue.text;
+    line.append(el("span",reacting?hostName(last.interaction.character)+" · "+interactionNames[last.interaction.kind]:hostName(last.speaker)+" · "+actions[last.action]),el("p",text));
+  }
   else line.append(el("span",episode?"Pauta preparada":"La cabina está lista."),el("p",episode?"Inicia el modo automático o avanza turno a turno.":"Prepara el episodio para escuchar o leer la conversación."));
 }
 function renderTranscript(scroll=false){
@@ -165,8 +184,15 @@ function renderTranscript(scroll=false){
     const content=el("div",undefined,"turn-content"),heading=el("div",undefined,"turn-head");
     heading.append(el("strong",hostName(turn.speaker)),el("span",actions[turn.action]||turn.action,"badge"),el("span","#"+turn.index,"badge"));
     if(turn.audio)heading.append(el("span","Audio","badge answered"));
+    if(turn.interaction)heading.append(el("span",interactionNames[turn.interaction.kind],"badge"));
     if(turn.audience_recall?.returning)heading.append(el("span",turn.audience_recall.known_by_speaker?"Recuerdo propio":"Recuerdo compartido","badge answered"));
-    content.append(heading,el("p",turn.dialogue.text));
+    content.append(heading);
+    if(turn.interaction){
+      const i=turn.interaction;
+      content.append(el("p",turn.dialogue.text.slice(0,i.after_char)));
+      content.append(el("div",hostName(i.character)+" · "+interactionNames[i.kind]+(i.text?" — "+i.text:"")+(i.status==="degraded"?" (audio no ejecutado)":""),"turn-reaction"));
+      if(turn.dialogue.text.slice(i.after_char).trim())content.append(el("p",turn.dialogue.text.slice(i.after_char).trim()));
+    }else content.append(el("p",turn.dialogue.text));
     const c=episode.comments.find(x=>x.id===turn.comment_id);
     if(c)content.append(el("p",c.name+" · "+c.text,"comment-ref"));
     button.append(el("span",turn.speaker==="gizmito"?"G":"P","bubble-avatar"+(turn.speaker==="perlita"?" perla":"")),content);
@@ -181,6 +207,7 @@ function renderInspector(){
   else for(const t of episode.turns){const o=el("option","#"+t.index+" · "+hostName(t.speaker)+" · "+actions[t.action]);o.value=t.index;select.append(o);}
   if(turn)select.value=String(turn.index);
   const parent=$("signal-cards");parent.replaceChildren();
+  renderTimeline(turn);
   if(!turn){parent.append(el("p","Selecciona un turno para ver sus señales.","empty"));$("json").textContent="Selecciona una intervención.";$("turn-label").textContent="—";return;}
   const d=turn.dialogue,recall=turn.audience_recall;
   parent.append(signal("Emoción",emotions[d.performance.emotion]||d.performance.emotion),signal("Tono",tones[d.voice.tone]||d.voice.tone),signal("Gesto",d.performance.gesture),
@@ -188,8 +215,32 @@ function renderInspector(){
     signal("Ritmo",d.voice.pace.toFixed(2)+"×"),signal("Perfil",turn.character_profile_version?"v"+turn.character_profile_version:"—"),
     signal("Decisión",turn.decision.provider.toUpperCase()),signal("Memoria",recall?(recall.known_by_speaker?"Propia · "+recall.speaker_replies+" respuestas":recall.returning?"Compartida":"Primera interacción"):"—"),
     signal("Audio",turn.audio?duration(turn.audio.duration_seconds):"No generado"));
+  if(turn.interaction)parent.append(signal("Interacción",interactionNames[turn.interaction.kind]),signal("Estado de escena",turn.interaction.status==="ready"?"Preparada":turn.interaction.status==="degraded"?"Voz alternativa":"Planificada"));
   $("turn-label").textContent="#"+turn.index+" · v"+turn.schema_version;
   if(!showAlignment){$("json-label").textContent="CONTRATO JSON";$("json").textContent=JSON.stringify(turn,null,2);}
+}
+function renderTimeline(turn){
+  const parent=$("timeline");parent.replaceChildren();
+  parent.hidden=!turn?.interaction;
+  if(!turn?.interaction)return;
+  const head=el("div",undefined,"timeline-heading");
+  head.append(el("strong","Línea temporal · "+interactionNames[turn.interaction.kind]),el("span",turn.timeline_duration_ms?(turn.timeline_duration_ms/1000).toFixed(1)+" s":"Pendiente de audio"));
+  parent.append(head);
+  if(turn.timeline_duration_ms){
+    for(const who of ["gizmito","perlita"]){
+      const row=el("div",undefined,"timeline-row"),lane=el("div",undefined,"timeline-track");
+      row.append(el("span",hostName(who)),lane);
+      for(const e of turn.timeline.filter(x=>x.character===who)){
+        const block=el("span",undefined,"timeline-segment "+who+" "+e.kind);
+        block.style.left=100*e.start_ms/turn.timeline_duration_ms+"%";
+        block.style.width=100*(e.end_ms-e.start_ms)/turn.timeline_duration_ms+"%";
+        block.title=e.kind+" · "+(e.start_ms/1000).toFixed(2)+"–"+(e.end_ms/1000).toFixed(2)+" s";
+        lane.append(block);
+      }
+      parent.append(row);
+    }
+  }else parent.append(el("p","La escena se sincroniza al generar sus voces.","hint"));
+  if(turn.interaction.error)parent.append(el("p",turn.interaction.error,"scene-warning"));
 }
 function renderComments(){
   const parent=$("comments");parent.replaceChildren();
@@ -229,22 +280,78 @@ function applyAudioMetadata(turn,meta){
   render(false);
 }
 async function ensureAudio(turn){
-  if(turn.audio)return turn.audio;
-  const meta=await api("/episodes/"+episode.id+"/turns/"+turn.index+"/audio","POST");
-  applyAudioMetadata(turn,meta);return meta;
+  if(turn.audio)return turn;
+  const id=episode.id;
+  const meta=await api("/episodes/"+id+"/turns/"+turn.index+"/audio","POST");
+  applyAudioMetadata(turn,meta);
+  if(turn.schema_version==="1.2"){
+    const updated=await api("/episodes/"+id+"/turns/"+turn.index+"/scene");
+    const existing=episode.turns.find(t=>t.index===turn.index);
+    Object.assign(existing,updated);
+    episode.metrics.timeline_duration_seconds=episode.turns.reduce((sum,t)=>sum+((t.timeline_duration_ms??((t.audio?.duration_seconds||0)*1000))/1000),0);
+    episode.metrics.reaction_audio_turns=episode.turns.filter(t=>t.interaction?.audio).length;
+    render(false);return existing;
+  }
+  episode.metrics.timeline_duration_seconds=episode.turns.reduce((sum,t)=>sum+((t.timeline_duration_ms??((t.audio?.duration_seconds||0)*1000))/1000),0);
+  return episode.turns.find(t=>t.index===turn.index);
 }
 function resetPlayer(){
-  player.pause();player.removeAttribute("src");player.load();track=null;$("audio-label").textContent="Sin audio seleccionado";
+  scene.reset();player.pause();player.removeAttribute("src");player.load();track=null;
+  player.hidden=false;$("scene-controls").hidden=true;$("audio-label").textContent="Sin audio seleccionado";
 }
 async function playTurn(turn, shouldPlay=true, replay=false, requireAuto=false){
-  const meta=await ensureAudio(turn);
-  const same=track?.kind==="turn"&&track.episodeId===episode.id&&track.index===turn.index;
-  if(!same||replay||player.ended){
+  turn=await ensureAudio(turn);
+  const meta=turn.audio;
+  const multichannel=turn.interaction&&turn.timeline?.length>1;
+  const same=track?.episodeId===episode.id&&track.index===turn.index;
+  if(multichannel){
+    if(!same||replay||track?.kind!=="scene"||!scene.turn){
+      player.pause();player.hidden=true;$("scene-controls").hidden=false;
+      track={kind:"scene",episodeId:episode.id,index:turn.index};
+      $("audio-label").textContent=hostName(turn.speaker)+" · escena "+turn.index;
+      const loaded=await scene.load(turn);if(!loaded)return;
+    }
+    if(!shouldPlay||(requireAuto&&!playing))return;
+    try{await scene.play();}catch(error){stopAuto(false);showError("Escena preparada. Pulsa el control de escena para reproducirla.");}
+    return;
+  }
+  if(!same||replay||track?.kind!=="turn"||player.ended){
+    scene.reset();$("scene-controls").hidden=true;player.hidden=false;
     player.pause();track={kind:"turn",episodeId:episode.id,index:turn.index};
     player.src=meta.audio_url;player.load();$("audio-label").textContent=hostName(turn.speaker)+" · turno "+turn.index;
   }
   if(!shouldPlay||(requireAuto&&!playing))return;
   try{await player.play();}catch(e){stopAuto(false);showError("El audio está preparado. Pulsa reproducir en el reproductor del estudio para escucharlo.");}
+}
+function updateScene(current){
+  $("scene-position").max=current.length||1;
+  $("scene-position").value=current.position;
+  $("scene-clock").textContent=duration(current.position)+" / "+duration(current.length);
+  $("scene-play").textContent=current.running?"Ⅱ Escena":"▶ Escena";
+  if(track?.kind==="scene")renderStage();
+}
+function unlockScene(){
+  if(episode?.config.dynamic_enabled||currentTurn()?.interaction)scene.unlock().catch(()=>{});
+}
+function playbackStarted(){
+  pausePreviews();
+  if(gapStart!==null&&track?.episodeId===episode?.id&&track.index===gapExpected){
+    gapLast=Math.round(performance.now()-gapStart);gapTotal+=gapLast;gapCount++;
+    gapStart=null;gapExpected=null;renderBuffer();
+  }
+  if(playing)startPrefetch();
+  renderStage();
+}
+function finishTrack(endedAt){
+  if(track&&track.episodeId===episode?.id){
+    markHeard(track.index);
+    const t=episode.turns.find(x=>x.index===track.index);
+    if(playing&&episode.status!=="finished"){
+      gapStart=typeof endedAt==="number"?endedAt:performance.now();gapExpected=track.index+1;
+      schedule(t?.dialogue.voice.pause_after_ms||450);
+    }else stopAuto(false);
+  }
+  renderStage();refreshControls();
 }
 function schedule(delay){clearTimeout(timer);if(playing)timer=setTimeout(()=>advance(false),delay);}
 function scheduleSilent(){
@@ -276,37 +383,24 @@ async function advance(manual=false){
   }catch(error){showError(error);stopAuto();}
   finally{busy=false;renderStage();refreshControls();}
 }
-player.addEventListener("playing",()=>{
-  pausePreviews();
-  if(gapStart!==null&&track?.episodeId===episode?.id&&track.index===gapExpected){
-    gapLast=Math.round(performance.now()-gapStart);gapTotal+=gapLast;gapCount++;
-    gapStart=null;gapExpected=null;renderBuffer();
-  }
-  if(playing)startPrefetch();
-  renderStage();
-});
-player.addEventListener("pause",()=>{if(playing&&!player.ended&&!busy)stopAuto(false);renderStage();});
-player.addEventListener("ended",()=>{
-  if(track?.kind==="turn"&&track.episodeId===episode?.id){
-    markHeard(track.index);
-    const t=episode.turns.find(x=>x.index===track.index);
-    if(playing&&episode.status!=="finished"){
-      gapStart=performance.now();gapExpected=track.index+1;
-      schedule(t?.dialogue.voice.pause_after_ms||450);
-    }else stopAuto(false);
-  }
-  renderStage();refreshControls();
+player.addEventListener("playing",playbackStarted);
+player.addEventListener("pause",()=>{if(track?.kind==="turn"&&playing&&!player.ended&&!busy)stopAuto(false);renderStage();});
+player.addEventListener("ended",()=>{if(track?.kind==="turn")finishTrack();});
+$("scene-play").addEventListener("click",async()=>{
+  if(!scene.turn||busy)return;
+  if(scene.running){stopAuto();return;}
+  try{await scene.unlock();await scene.play();}catch(error){showError(error);}
 });
 player.addEventListener("error",()=>{if(track){stopAuto(false);showError("No se pudo reproducir el audio guardado. Puedes reintentar desde el turno.");}});
 $("setup").addEventListener("submit",async e=>{
   e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;refreshControls();
   try{
-    const next=await api("/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked});
+    const next=await api("/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked});
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
   }catch(error){showError(error);}finally{settingUp=false;refreshControls();}
 });
-$("play").addEventListener("click",()=>{if(playing){stopAuto();return;}if(busy||previewBusy)return;playing=true;refreshControls();advance(false);});
-$("step").addEventListener("click",()=>advance(true));
+$("play").addEventListener("click",()=>{if(playing){stopAuto();return;}if(busy||previewBusy)return;unlockScene();playing=true;refreshControls();advance(false);});
+$("step").addEventListener("click",()=>{unlockScene();advance(true);});
 $("audio-toggle").addEventListener("change",async()=>{
   if(!episode||busy)return;const enabled=$("audio-toggle").checked;stopAuto();busy=true;refreshControls();
   try{await awaitPrefetch();mergeSnapshot(await api("/episodes/"+episode.id+"/audio-mode","PATCH",{enabled}),false);toast(enabled?"Voces activadas":"Continuarás sin síntesis de audio");}
@@ -340,7 +434,7 @@ function chooseTurn(index){selected=index;followLatest=index===episode?.turns.at
 $("transcript").addEventListener("click",e=>{const t=e.target.closest(".turn");if(t)chooseTurn(Number(t.dataset.index));});
 $("turn-select").addEventListener("change",e=>chooseTurn(Number(e.target.value)));
 $("play-turn").addEventListener("click",async()=>{
-  const turn=currentTurn();if(!turn||busy||previewBusy)return;stopAuto();pausePreviews();clearError();busy=true;refreshControls();
+  const turn=currentTurn();if(!turn||busy||previewBusy)return;unlockScene();stopAuto();pausePreviews();clearError();busy=true;refreshControls();
   try{await playTurn(turn,true,true);}catch(error){showError(error);}finally{busy=false;refreshControls();}
 });
 $("alignment").addEventListener("click",async()=>{
@@ -358,10 +452,12 @@ $("export").addEventListener("click",()=>{
 
 // Character editor
 const profileFields=[["identity","Biografía e identidad"],["personality","Personalidad y comportamiento"],["speaking_style","Forma de hablar"],["relationship","Relación entre hermanos y audiencia"],["boundaries","Límites y reglas"]];
+const interactionFields=[["impulsiveness","Impulsividad"],["curiosity","Curiosidad"],["fear_sensitivity","Sensibilidad al miedo"],["patience","Paciencia"],["interruptions","Tendencia a interrumpir"]];
 const voiceFields=[["stability","Estabilidad",0,1,.01],["similarity_boost","Similitud de voz",0,1,.01],["style","Expresividad",0,1,.01],["speed","Velocidad base",.7,1.2,.01]];
 function loadDraft(form,settings){
   for(const [key] of profileFields)form.elements[key].value=settings[key];
   form.elements.voice_id.value=settings.voice_id;
+  for(const [key] of interactionFields){form.elements[key].value=settings.interaction[key];form.querySelector("output[data-key='"+key+"']").textContent=Math.round(settings.interaction[key]*100)+" %";}
   for(const [key] of voiceFields){form.elements[key].value=settings.voice[key];form.querySelector("output[data-key='"+key+"']").textContent=Number(settings.voice[key]).toFixed(2);}
   form.elements.use_speaker_boost.checked=settings.voice.use_speaker_boost;
   form.elements.adapt_emotion.checked=settings.voice.adapt_emotion;
@@ -370,6 +466,7 @@ function readDraft(form){
   const settings={};
   for(const [key] of profileFields)settings[key]=form.elements[key].value;
   settings.voice_id=form.elements.voice_id.value;
+  settings.interaction={};for(const [key] of interactionFields)settings.interaction[key]=Number(form.elements[key].value);
   settings.voice={};for(const [key] of voiceFields)settings.voice[key]=Number(form.elements[key].value);
   settings.voice.use_speaker_boost=form.elements.use_speaker_boost.checked;settings.voice.adapt_emotion=form.elements.adapt_emotion.checked;
   return settings;
@@ -386,6 +483,16 @@ function profileCard(character){
   for(const [key,label] of profileFields){
     const group=el("label",label),input=el("textarea");input.name=key;input.rows=3;input.required=true;input.maxLength=1500;group.append(input);form.append(group);
   }
+  const dynamicSection=el("section",undefined,"interaction-section");
+  dynamicSection.append(el("h3","Dinámica conversacional"));
+  const dynamicSliders=el("div",undefined,"slider-grid");
+  for(const [key,label] of interactionFields){
+    const group=el("label"),head=el("span",label,"slider-label"),out=el("output");out.dataset.key=key;head.append(out);
+    const input=el("input");input.type="range";input.name=key;input.min=0;input.max=1;input.step=.05;
+    input.addEventListener("input",()=>out.textContent=Math.round(Number(input.value)*100)+" %");
+    group.append(head,input);dynamicSliders.append(group);
+  }
+  dynamicSection.append(dynamicSliders);form.append(dynamicSection);
   const voiceSection=el("section",undefined,"voice-section");voiceSection.append(el("h3","Voz de ElevenLabs"));
   const voiceId=el("label","Identificador de voz"),voiceInput=el("input");voiceInput.name="voice_id";voiceInput.required=true;voiceInput.pattern="[A-Za-z0-9_\\-]{10,100}";voiceId.append(voiceInput);
   const voiceLink=el("a","Abrir la voz en ElevenLabs","profile-voice-link");voiceLink.href="https://elevenlabs.io/voices/"+encodeURIComponent(profile.settings.voice_id);voiceLink.target="_blank";voiceLink.rel="noreferrer";
@@ -481,7 +588,7 @@ async function openEpisode(id){
   try{
     const next=await api("/episodes/"+id);
     followLatest=true;showAlignment=false;sessionStorage.setItem("gp-episode",id);
-    $("title").value=next.config.title;$("guide").value=next.config.guide;$("mode").value=next.config.mode;$("turns-per-beat").value=next.config.turns_per_beat;$("audio-create").checked=next.config.audio_enabled;
+    $("title").value=next.config.title;$("guide").value=next.config.guide;$("mode").value=next.config.mode;$("turns-per-beat").value=next.config.turns_per_beat;$("audio-create").checked=next.config.audio_enabled;$("genre").value=next.config.genre||"casual";$("dynamic-create").checked=!!next.config.dynamic_enabled;
     mergeSnapshot(next);$("setup-panel").open=false;switchView("studio");
   }catch(error){showError(error);}
 }

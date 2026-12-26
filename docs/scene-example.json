@@ -1,0 +1,172 @@
+{
+  "schema_version": "1.2",
+  "index": 2,
+  "speaker": "perlita",
+  "listener_character": "gizmito",
+  "action": "narrate",
+  "beat_index": 0,
+  "comment_id": null,
+  "dialogue": {
+    "text": "En nuestra historia imaginaria, escuchamos un ruido detrás de la puerta. Nos quedamos quietitos, con las orejas levantadas. Luego seguimos investigando juntos, sin separarnos.",
+    "performance": {
+      "emotion": "afraid",
+      "intensity": 0.65,
+      "gesture": "tremble",
+      "look_at": "other_host",
+      "ears": "up",
+      "tail": "slow"
+    },
+    "voice": {
+      "tone": "whisper",
+      "pace": 1.08,
+      "pitch": "high",
+      "energy": 0.65,
+      "pause_after_ms": 450
+    },
+    "listener": {
+      "emotion": "curious",
+      "intensity": 0.45,
+      "gesture": "blink",
+      "look_at": "other_host",
+      "ears": "up",
+      "tail": "slow"
+    },
+    "camera": "two_shot",
+    "listener_cue": {
+      "after_text": "En nuestra historia imaginaria, escuchamos un ruido detrás de la puerta.",
+      "text": "¡Ay, qué susto!",
+      "performance": {
+        "emotion": "afraid",
+        "intensity": 0.8,
+        "gesture": "flinch",
+        "look_at": "other_host",
+        "ears": "back",
+        "tail": "slow"
+      },
+      "voice": {
+        "tone": "whisper",
+        "pace": 1.05,
+        "pitch": "normal",
+        "energy": 0.7,
+        "pause_after_ms": 180
+      }
+    }
+  },
+  "decision": {
+    "provider": "demo",
+    "model": null,
+    "action": "narrate",
+    "interaction": "interrupt",
+    "interaction_reason": "Patrón de ensayo según género y personalidad.",
+    "comment_verdict": null,
+    "confidence": null,
+    "probabilities": {},
+    "reason": "Regla de demostración (sin IA ni moderación real).",
+    "latency_ms": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+  },
+  "dialogue_provider": "demo",
+  "dialogue_model": null,
+  "dialogue_latency_ms": 0,
+  "dialogue_input_tokens": 0,
+  "dialogue_output_tokens": 0,
+  "character_profile_version": 1,
+  "voice_plan": {
+    "voice_id": "2CGcaXd1E04jesxY7nfq",
+    "model_id": "eleven_multilingual_v2",
+    "stability": 0.502,
+    "similarity_boost": 0.78,
+    "style": 0.228,
+    "speed": 1.123,
+    "use_speaker_boost": true
+  },
+  "audience_recall": null,
+  "audio": {
+    "audio_url": "/api/episodes/ejemplo/turns/2/audio",
+    "alignment_url": "/api/episodes/ejemplo/turns/2/audio/alignment",
+    "voice_id": "2CGcaXd1E04jesxY7nfq",
+    "model_id": "eleven_multilingual_v2",
+    "duration_seconds": 14.0,
+    "character_count": 175,
+    "latency_ms": 0,
+    "bytes": 7,
+    "created_at": "2026-12-26T22:07:54.720755+00:00"
+  },
+  "genre": "horror",
+  "interaction": {
+    "kind": "interrupt",
+    "character": "gizmito",
+    "after_char": 72,
+    "text": "¡Ay, qué susto!",
+    "performance": {
+      "emotion": "afraid",
+      "intensity": 0.8,
+      "gesture": "flinch",
+      "look_at": "other_host",
+      "ears": "back",
+      "tail": "slow"
+    },
+    "voice_plan": {
+      "voice_id": "cQIBhnciTWugZAxX52uW",
+      "model_id": "eleven_multilingual_v2",
+      "stability": 0.644,
+      "similarity_boost": 0.78,
+      "style": 0.13,
+      "speed": 1.029,
+      "use_speaker_boost": true
+    },
+    "audio": {
+      "audio_url": "/api/episodes/ejemplo/turns/2/reaction",
+      "alignment_url": "/api/episodes/ejemplo/turns/2/reaction/alignment",
+      "voice_id": "cQIBhnciTWugZAxX52uW",
+      "model_id": "eleven_multilingual_v2",
+      "duration_seconds": 1.8,
+      "character_count": 15,
+      "latency_ms": 0,
+      "bytes": 7,
+      "created_at": "2026-12-26T22:07:54.720807+00:00"
+    },
+    "status": "ready",
+    "error": null
+  },
+  "timeline": [
+    {
+      "kind": "speech",
+      "character": "perlita",
+      "start_ms": 0,
+      "end_ms": 5760,
+      "channel": "main",
+      "source_start_ms": 0,
+      "gain": 1.0,
+      "emotion": "afraid",
+      "gesture": "tremble"
+    },
+    {
+      "kind": "reaction",
+      "character": "gizmito",
+      "start_ms": 5890,
+      "end_ms": 7690,
+      "channel": "listener",
+      "source_start_ms": 0,
+      "gain": 0.82,
+      "emotion": "afraid",
+      "gesture": "flinch"
+    },
+    {
+      "kind": "resume",
+      "character": "perlita",
+      "start_ms": 7860,
+      "end_ms": 16100,
+      "channel": "main",
+      "source_start_ms": 5760,
+      "gain": 1.0,
+      "emotion": "afraid",
+      "gesture": "tremble"
+    }
+  ],
+  "timeline_duration_ms": 16100,
+  "prefetched": false,
+  "preparation_ms": null,
+  "created_at": "2026-12-26T22:07:54.720631+00:00"
+}

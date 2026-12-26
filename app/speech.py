@@ -92,8 +92,8 @@ async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
         raise SpeechError("ElevenLabs devolvió audio o sincronización con formato inesperado.") from None
 
 
-def metadata(episode_id,index,plan,result):
-    path=f"/api/episodes/{episode_id}/turns/{index}/audio"
+def metadata(episode_id,index,plan,result,channel="audio"):
+    path=f"/api/episodes/{episode_id}/turns/{index}/{channel}"
     return AudioMetadata(audio_url=path,alignment_url=path+"/alignment",
         voice_id=plan.voice_id,model_id=plan.model_id,
         duration_seconds=result.duration,character_count=result.characters,latency_ms=result.latency_ms,

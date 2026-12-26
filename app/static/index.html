@@ -45,6 +45,9 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
         <div class="setup-options">
           <label for="mode">Conversación</label>
           <select id="mode"><option value="demo">Demostración local</option><option value="live">DeepSeek + JEV</option></select>
+          <label for="genre">Género del programa</label>
+          <select id="genre"><option value="casual">Podcast casual</option><option value="horror">Historias de terror</option><option value="comedy">Comedia</option><option value="debate">Debate</option><option value="storytelling">Cuentacuentos</option><option value="audience">Preguntas del público</option></select>
+          <label class="switch-line" for="dynamic-create"><input type="checkbox" id="dynamic-create" checked><span>Conversación dinámica<small>Interrupciones, reacciones y pausas. Las reacciones habladas usan créditos adicionales.</small></span></label>
           <label for="turns-per-beat">Turnos por apartado</label><select id="turns-per-beat"><option value="2">2 · ágil</option><option value="3" selected>3 · equilibrado</option><option value="4">4 · detallado</option><option value="5">5 · extenso</option><option value="6">6 · muy extenso</option></select>
           <label class="switch-line" for="audio-create"><input type="checkbox" id="audio-create"><span>Generar voces con ElevenLabs<small>Consume créditos de audio.</small></span></label>
           <button type="submit" id="create" class="button primary">Preparar episodio <span aria-hidden="true">→</span></button>
@@ -74,7 +77,8 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <div class="buffer-metric"><span>Última pausa real</span><strong id="metric-gap">—</strong></div>
           <div class="buffer-metric"><span>Pausa media</span><strong id="metric-gap-avg">—</strong></div>
         </div>
-        <div class="audio-strip"><span id="audio-label">Sin audio seleccionado</span><audio id="audio-player" controls preload="none" aria-label="Reproductor del podcast"></audio></div>
+        <div class="audio-strip"><span id="audio-label">Sin audio seleccionado</span><audio id="audio-player" controls preload="none" aria-label="Reproductor del podcast"></audio><div id="scene-controls" class="scene-controls" hidden><button class="button transport-button" type="button" id="scene-play">▶ Escena</button><progress id="scene-position" max="1" value="0" aria-label="Progreso de la escena"></progress><span id="scene-clock">00:00</span></div></div>
+        <div class="scene-status"><span id="scene-mode">Conversación clásica</span><strong id="scene-now">Sin escena</strong><span><b id="metric-scenes">0</b> interacciones</span></div>
       </section>
       <aside class="side-stack">
         <section class="paper rundown"><div class="section-head"><div><p class="kicker">PROGRAMA</p><h2>Escaleta</h2></div><span class="count" id="progress-label">0 / 0</span></div>
@@ -98,6 +102,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
       <section class="paper inspector"><div class="section-head"><div><p class="kicker">DIRECCIÓN</p><h2>Inspector de actuación</h2></div><button id="copy" class="button outline small-button" disabled>Copiar JSON</button></div>
         <label for="turn-select">Intervención</label><select id="turn-select" disabled><option>Sin intervenciones</option></select>
         <div id="signal-cards" class="signals"><p class="empty">Selecciona un turno para ver sus señales.</p></div>
+        <div id="timeline" class="timeline-panel" hidden></div>
         <div class="inspector-actions"><button id="play-turn" class="button outline" disabled>▶ Audio del turno</button><button id="alignment" class="button outline" disabled>Ver tiempos</button></div>
         <div class="json-head"><span id="json-label">CONTRATO JSON</span><span id="turn-label">—</span></div><pre id="json" tabindex="0">Selecciona una intervención.</pre>
       </section>
@@ -119,7 +124,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <section class="paper"><div id="archive-list"><p class="empty">Aún no hay episodios guardados.</p></div></section>
   </section>
 </main>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.3</span></footer>
+<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.4</span></footer>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

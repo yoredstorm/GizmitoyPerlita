@@ -10,11 +10,11 @@ from .director import Episode
 from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel)
-from . import providers, speech
+from . import providers, speech, dynamics
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.3.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.4.0")
 episodes: dict[str, Episode] = {}
 
 class AudioMode(StrictModel):
@@ -191,23 +191,43 @@ async def generate_audio(episode_id: str,index: int):
         # Prevent duplicate TTS charges from concurrent requests or replays.
         if turn.audio:
             return turn.audio
-        plan=turn.voice_plan or voice_plan(episode.store.profiles()[turn.speaker],turn.dialogue.voice,turn.dialogue.performance)
+        old=turn.model_copy(deep=True)
+        turn.voice_plan=turn.voice_plan or voice_plan(episode.store.profiles()[turn.speaker],turn.dialogue.voice,turn.dialogue.performance)
         try:
-            async with episode.audio_slots:
-                result=await speech.synthesize(turn.dialogue.text,plan)
-        except speech.SpeechError as e:
-            raise HTTPException(e.status,str(e)) from None
-        meta=speech.metadata(episode.id,turn.index,plan,result)
-        previous_plan=turn.voice_plan
-        turn.voice_plan=plan
-        turn.audio=meta
-        try:
-            episode.store.save_audio(episode,turn,result.mp3,result.alignment)
-        except Exception:
-            turn.audio=None
-            turn.voice_plan=previous_plan
+            scene=await dynamics.synthesize_scene(turn,episode.audio_slots)
+            dynamics.attach_scene(episode.id,turn,scene)
+            episode.store.save_audio(episode,turn,scene.main.mp3,scene.main.alignment,scene.reaction)
+        except Exception as e:
+            # Preserve the previous object identity for concurrent callers.
+            for key in type(turn).model_fields:
+                setattr(turn,key,getattr(old,key))
+            if isinstance(e,speech.SpeechError):
+                raise HTTPException(e.status,str(e)) from None
             raise
-        return meta
+        return turn.audio
+
+@app.get("/api/episodes/{episode_id}/turns/{index}/reaction")
+async def read_reaction(episode_id: str,index: int):
+    episode=get_episode(episode_id)
+    get_turn(episode,index)
+    result=episode.store.get_reaction(episode_id,index)
+    if result is None:
+        raise HTTPException(404,"No hay voz de reacción guardada.")
+    return Response(content=result[0],media_type="audio/mpeg",headers={"Cache-Control":"private, max-age=3600"})
+
+@app.get("/api/episodes/{episode_id}/turns/{index}/reaction/alignment")
+async def read_reaction_alignment(episode_id: str,index: int):
+    episode=get_episode(episode_id)
+    get_turn(episode,index)
+    result=episode.store.get_reaction(episode_id,index)
+    if result is None:
+        raise HTTPException(404,"No hay sincronización de reacción guardada.")
+    return result[1]
+
+@app.get("/api/episodes/{episode_id}/turns/{index}/scene")
+async def read_scene(episode_id: str,index: int):
+    turn=get_turn(get_episode(episode_id),index)
+    return turn
 
 @app.get("/api/episodes/{episode_id}/turns/{index}/audio")
 async def read_audio(episode_id: str,index: int):

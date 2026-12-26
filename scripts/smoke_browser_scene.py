@@ -1,0 +1,78 @@
+"""Optional browser smoke test with mocked TTS. Needs Playwright, FFmpeg and Chromium.
+Set CHROMIUM_PATH to use a system binary; no credentials or billable calls.
+Run from any directory with python scripts/smoke_browser_scene.py.
+"""
+import os,sys,time,tempfile,subprocess,urllib.request
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+ROOT=Path(__file__).resolve().parents[1]
+
+with tempfile.TemporaryDirectory() as tmp:
+    for name,seconds in (("main",3.5),("side",1.0)):
+        subprocess.run(["ffmpeg","-hide_banner","-loglevel","error","-f","lavfi","-i","anullsrc=r=44100:cl=mono","-t",str(seconds),"-c:a","libmp3lame",str(Path(tmp)/f"{name}.mp3")],check=True)
+    env=os.environ.copy()
+    env.update({"PODCAST_DATA_DIR":tmp,"ELEVENLABS_API_KEY":"test-placeholder","GP_FIXTURES":tmp})
+    server="""
+import os,asyncio
+import uvicorn
+from pathlib import Path
+from app.main import app
+from app import speech
+async def mock_speech(text,plan):
+    await asyncio.sleep(.15)
+    name,duration=("side",1.0) if len(text)<40 else ("main",3.5)
+    n=len(text);a={"characters":list(text),"character_start_times_seconds":[i*duration/n for i in range(n)],"character_end_times_seconds":[(i+1)*duration/n for i in range(n)]}
+    return speech.SpeechResult((Path(os.environ["GP_FIXTURES"])/(name+".mp3")).read_bytes(),{"alignment":a,"normalized_alignment":None},duration,n,150)
+speech.synthesize=mock_speech
+uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
+"""
+    proc=subprocess.Popen([sys.executable,"-c",server],env=env,cwd=ROOT)
+    try:
+        for i in range(40):
+            try:urllib.request.urlopen("http://127.0.0.1:8765/api/config",timeout=1).close();break
+            except Exception:time.sleep(.2)
+        else:raise RuntimeError("startup failed")
+        with sync_playwright() as pw:
+            browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"),args=["--no-sandbox","--disable-dev-shm-usage","--no-zygote"])
+            for genre,kind in (("horror","Interrupción"),("comedy","Superposición")):
+                page=browser.new_page(viewport={"width":1440,"height":1000},device_scale_factor=1)
+                errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
+                page.goto("http://127.0.0.1:8765/")
+                page.wait_for_function("!document.getElementById('audio-create').disabled")
+                page.locator("#genre").select_option(genre);page.locator("#audio-create").check()
+                page.locator("#create").click();page.wait_for_function("!document.getElementById('play').disabled")
+                page.locator("#play").click()
+                page.wait_for_function("!document.getElementById('scene-controls').hidden && document.getElementById('scene-position').value>0",timeout=20000)
+                assert page.locator("#timeline").is_visible()
+                assert kind in page.locator("#timeline").inner_text()
+                page.wait_for_function(f"document.getElementById('scene-now').textContent==={kind!r}",timeout=10000)
+                assert page.locator(".host.audio-playing").count()==(1 if genre=="horror" else 2)
+                if genre=="horror":
+                    page.locator("#play").click()
+                    before=page.locator("#scene-position").evaluate("(e)=>e.value")
+                    time.sleep(.4)
+                    after=page.locator("#scene-position").evaluate("(e)=>e.value")
+                    assert abs(after-before)<.15,(before,after)
+                    page.locator("#play").click()
+                    page.wait_for_function("document.getElementById('scene-now').textContent==='Narración retomada'",timeout=10000)
+                    assert page.locator(".host.audio-playing").count()==1
+                page.wait_for_function("document.querySelectorAll('.turn').length>=3",timeout=15000)
+                page.locator("#play").click()
+                page.wait_for_function("!document.getElementById('step').disabled",timeout=10000)
+                page.locator(".turn").nth(1).click()
+                assert kind in page.locator("#timeline").inner_text()
+                page.set_viewport_size({"width":390,"height":844})
+                assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"),"mobile overflow"
+                page.get_by_role("button",name="Personajes",exact=True).click()
+                page.locator("#profile-perlita input[name=interruptions]").wait_for()
+                page.locator("#profile-perlita input[name=interruptions]").fill("0.55")
+                page.locator("#profile-perlita button[type=submit]").click()
+                page.locator("#profile-perlita").get_by_text("Hermana menor · Ficha v2" if genre=="horror" else "Hermana menor · Ficha v3").wait_for()
+                assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
+                assert not errors,errors
+                print("Browser passed:",genre,"scene, prefetch, audio channels, pause/resume, timeline, profile, mobile",flush=True)
+                page.close()
+            browser.close()
+    finally:
+        proc.terminate();proc.wait(timeout=5)

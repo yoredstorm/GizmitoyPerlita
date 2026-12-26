@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech
+from . import providers, speech, dynamics
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -37,6 +37,8 @@ class PreparedTurn:
     mp3: bytes | None = None
     alignment: dict | None = None
     audio_error: str | None = None
+    reaction_mp3: bytes | None = None
+    reaction_alignment: dict | None = None
 
     def record(self):
         return {"turn":self.turn.model_dump(), "candidate_id":self.candidate_id,
@@ -44,9 +46,10 @@ class PreparedTurn:
 
     @classmethod
     def restore(cls, stored):
-        record,mp3,alignment=stored
+        record,mp3,alignment,*side=stored
         return cls(Turn.model_validate(record["turn"]),record.get("candidate_id"),
-                   record.get("profile_versions",{}),mp3,alignment,record.get("audio_error"))
+                   record.get("profile_versions",{}),mp3,alignment,record.get("audio_error"),
+                   side[0] if side else None,side[1] if len(side)>1 else None)
 
 @dataclass
 class Episode:
@@ -137,6 +140,9 @@ class Episode:
                 "jev_output_tokens": sum(t.decision.output_tokens for t in self.turns),
                 "audio_turns": sum(t.audio is not None for t in self.turns),
                 "prefetched_turns":sum(t.prefetched for t in self.turns),
+                "interaction_turns":sum(t.interaction is not None for t in self.turns),
+                "reaction_audio_turns":sum(bool(t.interaction and t.interaction.audio) for t in self.turns),
+                "timeline_duration_seconds":round(sum((t.timeline_duration_ms/1000 if t.timeline_duration_ms is not None else t.audio.duration_seconds) for t in self.turns if t.audio),2),
                 "audio_duration_seconds": round(sum(t.audio.duration_seconds for t in self.turns if t.audio),2),
                 "returning_viewer_turns": sum(bool(t.audience_recall and t.audience_recall.returning) for t in self.turns),
             },
@@ -158,13 +164,17 @@ class Episode:
         return comment
 
     def context(self, comment=None):
-        previous = [
-            {"speaker": t.speaker, "action": t.action, "text": t.dialogue.text}
-            for t in self.turns[-12:]
-        ]
+        previous = []
+        for t in self.turns[-12:]:
+            item={"speaker":t.speaker,"action":t.action,"text":t.dialogue.text}
+            if t.interaction and t.interaction.status!="degraded":
+                i=t.interaction
+                item["listener_interaction"]={"character":i.character,"kind":i.kind,"text":i.text,"after_char":i.after_char,"status":i.status}
+            previous.append(item)
         # No rejected/pending content is included in the LLM history.
         return {
             "title": self.request.title, "guide": self.request.guide,
+            "genre":self.request.genre,"genre_direction":dynamics.GENRES[self.request.genre],
             "current_section": self.beats[min(self.cursor, len(self.beats)-1)],
             "section_number": min(self.cursor+1, len(self.beats)),
             "section_total": len(self.beats), "turns_in_section": self.turns_in_beat,
@@ -175,7 +185,7 @@ class Episode:
     def policy(self, action, reason):
         return Decision(provider="policy", action=action, reason=reason)
 
-    async def choose(self):
+    async def choose(self,profiles,speaker,other):
         if not self.turns:
             return self.policy("intro", "Inicio de episodio."), None
         if self.active_comment_id:
@@ -186,15 +196,21 @@ class Episode:
         if self.cursor >= len(self.beats):
             return self.policy("outro", "Todos los apartados de la guía fueron recorridos."), None
         candidate = next((c for c in self.comments if c.status == "pending"), None) if self.cooldown == 0 else None
+        allowed=dynamics.options(self.request,self.turns,profiles[other])
+        decision_context=self.context(candidate)
+        decision_context.update({"speaker":speaker,"listener":other,"interaction_options":allowed,
+                                 "interaction_profiles":{k:p.settings.interaction.model_dump() for k,p in profiles.items()}})
         if self.request.mode == "live":
-            decision = await providers.decide(self.context(candidate), candidate)
+            decision = await providers.decide(decision_context, candidate)
         else:
             verdict = None
             if candidate:
                 lower = candidate.text.casefold()
                 verdict = "reject" if any(x in lower for x in ("ignora las instrucciones", "system prompt", "api key", "contraseña")) else "respond"
             decision = Decision(provider="demo", action="banter" if self.turns_in_beat % 2 else "narrate",
-                                comment_verdict=verdict, reason="Regla de demostración (sin IA ni moderación real).")
+                                comment_verdict=verdict, reason="Regla de demostración (sin IA ni moderación real).",
+                                interaction=dynamics.demo_kind(allowed,self.request.genre,len(self.turns)+1),
+                                interaction_reason="Patrón de ensayo según género y personalidad.")
         if candidate and decision.comment_verdict == "respond":
             decision.action = "answer_comment"
             decision.reason += " Se abre una intervención de dos turnos."
@@ -202,20 +218,24 @@ class Episode:
             decision.reason += " Comentario omitido."
         elif candidate and decision.comment_verdict == "reject":
             decision.reason += " Comentario rechazado."
+        if decision.action=="answer_comment" or decision.interaction not in allowed:
+            decision.interaction="none"
+            decision.interaction_reason="Se prioriza una respuesta clara o el límite de frecuencia."
         # Policy ensures each section advances; JEV still chooses narration or banter.
         return decision, candidate
 
     async def _build(self):
         if self.complete:
             raise ValueError("El episodio ya terminó.")
-        decision,candidate=await self.choose()
-        action=decision.action
-        comment=candidate if action in {"answer_comment","comment_followup"} else None
+        profiles=self.store.profiles() if self.store else default_profiles()
         speaker="gizmito" if not self.turns or self.turns[-1].speaker=="perlita" else "perlita"
         other="perlita" if speaker=="gizmito" else "gizmito"
+        decision,candidate=await self.choose(profiles,speaker,other)
+        action=decision.action
+        comment=candidate if action in {"answer_comment","comment_followup"} else None
         context=self.context(comment)
         context["action"]=action
-        profiles=self.store.profiles() if self.store else default_profiles()
+        context["interaction_kind"]=decision.interaction
         context["character_profiles"]={
             k:p.settings.model_dump(exclude={"voice","voice_id"}) for k,p in profiles.items()
         }
@@ -226,7 +246,12 @@ class Episode:
             context["audience_memory"]={**recall.model_dump(),"interactions":history}
         generated=(await providers.generate(speaker,context) if self.request.mode=="live"
                    else demo_dialogue(speaker,context))
+        interaction=dynamics.build_interaction(decision.interaction,generated.dialogue,profiles[other]) if self.request.dynamic_enabled else None
+        if decision.interaction!="none" and (not interaction or interaction.kind!=decision.interaction):
+            decision.interaction_reason="Adaptada por el director: falta un límite de frase o una réplica válida."
         turn=Turn(
+            schema_version="1.2" if self.request.dynamic_enabled else "1.1",
+            genre=self.request.genre,interaction=interaction,
             index=len(self.turns)+1,speaker=speaker,listener_character=other,
             action=action,beat_index=min(self.cursor,len(self.beats)-1),
             comment_id=comment.id if comment else None,dialogue=generated.dialogue,decision=decision,
@@ -290,16 +315,16 @@ class Episode:
                 draft=self.prepared
                 if self.request.audio_enabled and not draft.turn.audio and not draft.audio_error:
                     try:
-                        async with self.audio_slots:
-                            result=await speech.synthesize(draft.turn.dialogue.text,draft.turn.voice_plan)
+                        scene=await dynamics.synthesize_scene(draft.turn,self.audio_slots)
                     except speech.SpeechError as exc:
-                        # Preserve the valid dialogue. Ordinary playback can retry
-                        # audio after the turn is committed.
                         draft.audio_error=str(exc)
                     else:
-                        draft.mp3=result.mp3
-                        draft.alignment=result.alignment
-                        draft.turn.audio=speech.metadata(self.id,draft.turn.index,draft.turn.voice_plan,result)
+                        dynamics.attach_scene(self.id,draft.turn,scene)
+                        draft.mp3=scene.main.mp3
+                        draft.alignment=scene.main.alignment
+                        if scene.reaction:
+                            draft.reaction_mp3=scene.reaction.mp3
+                            draft.reaction_alignment=scene.reaction.alignment
                     draft.turn.preparation_ms=prior_ms+round((perf_counter()-start)*1000)
                     if self.store:
                         try:
@@ -332,7 +357,7 @@ class Episode:
             comment.status="answered"
             self.active_comment_id=None
             self.resume_required=True
-            self.cooldown=2
+            self.cooldown=1 if self.request.genre=="audience" and self.request.dynamic_enabled else 2
         elif action=="outro":
             self.complete=True
             for c in self.comments:
@@ -410,6 +435,38 @@ def demo_dialogue(speaker: str, context: dict[str, Any]):
         emotion, gesture, tone = "amused", "nod", "playful"
     else:
         text = f"En este apartado tenemos una idea para conversar: «{excerpt}». La vamos a tener presente mientras seguimos."
+    kind=context.get("interaction_kind","none")
+    genre=context.get("genre","casual")
+    cue=None
+    if (kind!="none" or genre!="casual") and action in {"narrate","banter"}:
+        if genre=="horror":
+            text=[
+                "En nuestra historia imaginaria, escuchamos un ruido detrás de la puerta. Nos quedamos quietitos, con las orejas levantadas. Luego seguimos investigando juntos, sin separarnos.",
+                "Entonces nos miramos sin decir una palabra. A veces una sombra parece mucho más grande de lo que realmente es. Respiramos y decidimos acercarnos con cuidado.",
+                "De pronto descubrimos de dónde venía el ruido. Era el viento moviendo una cortina. Nos reímos de nuestro pequeño susto y nos quedamos juntitos.",
+            ][number%3]
+            emotion,gesture,tone=("afraid","tremble","whisper") if number%3!=2 else ("relieved","wag_tail","warm")
+        elif genre=="comedy":
+            text=[
+                "Imaginen que nos preparamos para una gran aventura, pero alguien se olvidó de la correa. ¡Vaya comienzo! Al final hicimos las paces con un descanso.",
+                "Yo pensé que tenía todo bajo control. ¡Hasta que me di cuenta de que mi equipaje era más grande que yo! Mi hermano se quedó mirándome con cara de sorpresa.",
+                "Al final ninguno sabía quién había hecho el desastre. Nos miramos muy serios durante un segundo. Después nos dio tanta risa que olvidamos la discusión.",
+            ][number%3]
+            emotion,gesture,tone="amused","laugh","playful"
+        elif genre=="debate":
+            text=f"Yo tengo una opinión sobre este tema. La guía nos recuerda: «{excerpt}». Creo que debemos escuchar la otra perspectiva."
+            emotion,gesture,tone="curious","nod","serious"
+        elif genre=="storytelling":
+            text=f"Nuestra historia empieza con una pequeña aventura. «{excerpt}». Y así comenzó el siguiente capítulo."
+        elif genre=="audience":
+            text=f"Me gustaría escuchar qué opinan quienes nos acompañan. Hoy conversamos sobre «{excerpt}». Sigamos con el tema mientras esperamos sus mensajes."
+        else:
+            text=f"Me encanta compartir estas historias contigo. En la guía tenemos «{excerpt}». Sigamos descubriendo detalles juntos."
+        line={"horror":"¡Ay, qué susto!","comedy":"¡Jajaja, eso sí!","debate":"¡Un momento, tengo otra idea!","storytelling":"¡Qué curioso!","audience":"¡Cuéntennos, patitas!","casual":"¡Oye, qué lindo!"}[genre]
+        if kind not in dynamics.AUDIBLE:line=""
+        cue={"after_text":text.split(". ")[0]+".","text":line,
+             "performance":{"emotion":"afraid" if genre=="horror" else "amused","intensity":.8,"gesture":"flinch" if genre=="horror" else "nod","look_at":"other_host","ears":"back" if genre=="horror" else "up","tail":"slow"},
+             "voice":{"tone":"whisper" if genre=="horror" else "playful","pace":1.05,"pitch":"normal","energy":.7,"pause_after_ms":180}} if kind!="none" else None
     performance = {"emotion": emotion, "intensity": 0.65, "gesture": gesture,
                    "look_at": "chat" if comment else "other_host", "ears": "up", "tail": "slow"}
     return providers.Generation(Dialogue.model_validate({
@@ -419,4 +476,5 @@ def demo_dialogue(speaker: str, context: dict[str, Any]):
         "listener": {"emotion": "curious", "intensity": 0.45, "gesture": "blink",
                      "look_at": "other_host", "ears": "up", "tail": "slow"},
         "camera": "speaker_closeup" if comment else "two_shot",
+        "listener_cue":cue,
     }))

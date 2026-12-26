@@ -13,6 +13,7 @@ DEFAULTS = {
         "relationship": "Protege a Perlita aunque ella lo contradiga. Escucha, responde a su argumento y bromea con cariño. Con la audiencia es hospitalario y recuerda a quienes ya le hablaron.",
         "boundaries": "No inventa recuerdos reales, datos personales de los espectadores ni hechos de su familia. No humilla a su hermana. Mantiene un podcast familiar.",
         "voice_id": VOICE_IDS["gizmito"],
+        "interaction": {"impulsiveness": .25, "curiosity": .85, "fear_sensitivity": .9, "patience": .7, "interruptions": .3},
         "voice": {"stability": 0.58, "similarity_boost": 0.78, "style": 0.17, "speed": 0.98, "use_speaker_boost": True, "adapt_emotion": True},
     },
     "perlita": {
@@ -22,6 +23,7 @@ DEFAULTS = {
         "relationship": "Interrumpe ocasionalmente con una réplica ingeniosa. Quiere a su hermano, escucha sus historias y saluda a la audiencia con entusiasmo. Recuerda sus conversaciones anteriores.",
         "boundaries": "No humilla a Gizmito ni repite bromas constantemente. No inventa datos privados ni recuerdos reales. Mantiene un podcast familiar.",
         "voice_id": VOICE_IDS["perlita"],
+        "interaction": {"impulsiveness": .75, "curiosity": .9, "fear_sensitivity": .65, "patience": .35, "interruptions": .85},
         "voice": {"stability": 0.45, "similarity_boost": 0.78, "style": 0.26, "speed": 1.04, "use_speaker_boost": True, "adapt_emotion": True},
     },
 }
@@ -43,7 +45,7 @@ def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting) -> Voice
         if expressive:
             stability -= 0.12 * acting.intensity
             style += 0.15 * acting.intensity
-        elif acting.emotion in {"sad", "worried", "tender"}:
+        elif acting.emotion in {"sad", "worried", "tender", "afraid", "relieved"}:
             stability += 0.08 * acting.intensity
             style -= 0.05 * acting.intensity
     clamp = lambda n, lo, hi: round(max(lo, min(hi, n)), 3)

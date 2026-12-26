@@ -2,7 +2,7 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
-**Versión 0.3:** anticipación de diálogos y audio durante el programa, búfer persistente de una intervención y medición de silencios entre voces. Conserva las fichas, memoria de espectadores, archivo y sincronización de v0.2.
+**Versión 0.4:** dirección conversacional por género, interacción dinámica de los hermanos, audio multicanal con interrupción y reanudación, parámetros de personalidad y línea temporal JSON. Conserva la anticipación, voz, memoria y archivo de v0.3.
 
 ## Actualizar y arrancar
 
@@ -75,12 +75,31 @@ Activa **Voces** al preparar un episodio o durante el programa. La reproducción
 
 Las voces de biblioteca necesitan los permisos correspondientes en la cuenta de ElevenLabs. Las dos voces elegidas fueron verificadas mediante síntesis real con la suscripción Creator.
 
+## Conversación dinámica (v0.4)
+
+1. Prepara un episodio nuevo. Selecciona **Historias de terror**, **Comedia**, **Podcast casual**, **Debate**, **Cuentacuentos** o **Preguntas del público**.
+2. Mantén **Conversación dinámica** activada (valor inicial del formulario). Para probar sin IA real selecciona Demo local; el ensayo sigue patrones deterministas y no interpreta libremente la guía. Activa Voces si quieres escuchar la escena mediante ElevenLabs.
+3. Inicia **Automático** y deja **Anticipar** activado. En el género terror la demo contiene una interrupción en el segundo turno si no hay un comentario previamente aceptado. Comedia prueba la superposición.
+4. En la cabina verás qué personaje está hablando, si se interrumpen o si la narración se retoma. Cada escena dinámica tiene su propio control de pausa/reanudación.
+5. Selecciona una intervención en el registro para revisar las dos pistas, sus intervalos y el JSON. La línea temporal se completa al generar audio. Las fichas permiten editar impulsividad, curiosidad, sensibilidad al miedo, paciencia y tendencia a interrumpir.
+
+JEV elige el estilo y una interacción entre las opciones que permite el director según el género, la personalidad del oyente, el contexto y el límite de frecuencia. DeepSeek devuelve la narración completa y, cuando corresponde, una réplica breve del oyente con un ancla textual en una frase intermedia. El director valida el ancla y el tamaño de la réplica. Los turnos de bienvenida, chat, regreso a la guía y cierre se mantienen claros y no se fragmentan.
+
+- **Interrupción:** el narrador se corta al terminar una frase, el compañero habla y el narrador retoma exactamente el mismo archivo de audio en el punto de corte.
+- **Reacción simultánea / superposición:** dos pistas con reducción del volumen del narrador y límites de duración; la narración no pierde palabras.
+- **Reacción no verbal:** gesto sincronizado con la voz del narrador; por ahora se refleja en la cabina y en JSON.
+- **Pausa expresiva:** silencio intencional dentro de la narración, seguido de la continuación del mismo archivo.
+
+Las reacciones habladas usan una síntesis adicional corta (las dos voces configuradas en Personajes). El búfer conserva ambas pistas. Un fallo en la reacción o el alineamiento no elimina la narración principal; el director degrada la escena de forma segura. El reproductor usa un reloj Web Audio común, por lo que no requiere regenerar audio al pausar, reanudar o reproducir una escena guardada. La pausa inicial y la latencia ante proveedores lentos siguen existiendo. El tono de susurro, miedo y gestos son señales de actuación; el modelo de TTS no garantiza reproducir literalmente esas expresiones.
+
+Los nuevos campos son compatibles con las fichas y episodios existentes. Los episodios antiguos conservan el modo clásico. La API permite habilitar esta función en nuevos episodios con `dynamic_enabled: true` y `genre`; el formulario la activa por defecto. No se modifica la voz ni la personalidad previamente guardada.
+
 ## Anticipación y continuidad
 
 - **Anticipar** está activado por defecto para el modo automático. Se prepara una sola intervención futura, incluyendo su audio si las voces están activadas.
-- El estudio muestra el estado de preparación, las intervenciones anticipadas y la pausa real última/media entre audios. Esta pausa se mide en el navegador entre los eventos `ended` y `playing`; incluye la pausa expresiva y cualquier espera.
+- El estudio muestra el estado de preparación, las intervenciones anticipadas y la pausa real última/media entre audios. Esta pausa se mide en el navegador entre el fin de un turno o escena y el inicio del siguiente; incluye la pausa expresiva y cualquier espera.
 - La intervención preparada se guarda en SQLite, pero no se publica ni avanza la guía ni la memoria del espectador hasta que llega su turno. Puede reutilizarse tras recargar o reiniciar.
-- Si llegan comentarios después de comenzar la preparación, se mantienen en cola para la próxima oportunidad del director. La anticipación no interrumpe un audio en reproducción.
+- Si llegan comentarios después de comenzar la preparación, se mantienen en cola para la próxima oportunidad del director. La anticipación por sí sola no interrumpe un audio en reproducción; las interrupciones dentro de una escena son decididas y sincronizadas por el motor dinámico.
 - Si desactivas Anticipar o pausas, no se solicitan más intervenciones futuras; la que ya estaba en curso puede terminar y se conserva para reutilizarla. Editar las personalidades o borrar un recuerdo relevante puede invalidar la intervención preparada.
 - Para comparar el resultado, deja avanzar varios turnos con voces y Anticipar activados, revisa la pausa media y repite en un episodio nuevo con Anticipar desactivado.
 
@@ -121,13 +140,15 @@ flowchart TD
 
 Más detalles en [docs/diseno.md](docs/diseno.md).
 
-## Contrato de eventos 1.1
+## Contrato de eventos 1.2 (escenas dinámicas)
 
 Cada intervención contiene hablante, oyente, acción, apartado, referencia al comentario, actuación, voz, cámara, decisión, versión de personalidad, plan efectivo de voz, memoria y metadatos de audio cuando se ha generado.
 
 - Esquema: `GET /api/schema`.
 - API interactiva: [http://localhost:8000/docs](http://localhost:8000/docs).
-- Ejemplo: [docs/turn-example.json](docs/turn-example.json).
+- Ejemplos: [turno clásico 1.1](docs/turn-example.json) y [escena 1.2](docs/scene-example.json) (fixture ilustrativa de tiempos y audio, no archivos de una sesión real).
+- Escena completa: `GET /api/episodes/{id}/turns/{index}/scene`.
+- Pista del oyente y sus tiempos: `GET /api/episodes/{id}/turns/{index}/reaction` y `/reaction/alignment`.
 - Preparación anticipada e idempotente: `POST /api/episodes/{id}/prepare` con `expected_index`, y control `PATCH /api/episodes/{id}/prefetch-mode`.
 - Audio: `GET /api/episodes/{id}/turns/{index}/audio`.
 - Tiempos: `GET /api/episodes/{id}/turns/{index}/audio/alignment`.
@@ -139,7 +160,18 @@ Pruebas locales sin créditos:
 ```bash
 python -m unittest discover -s tests -v
 node --check app/static/app.js
+node --check app/static/scene-player.js
 ```
+
+Prueba opcional del navegador (requiere Playwright, FFmpeg y Chromium; usa pistas de prueba, no proveedores reales):
+
+```bash
+python -m pip install playwright
+python -m playwright install chromium
+python scripts/smoke_browser_scene.py
+```
+
+Si ya existe un binario Chromium, puedes establecer `CHROMIUM_PATH` con su ruta.
 
 Prueba opcional de los proveedores reales (consume créditos, necesita claves en `.env`):
 
@@ -155,6 +187,6 @@ python scripts/smoke_voice.py
 - La moderación de JEV es probabilística. La demo utiliza reglas deterministas para probar el flujo, sin moderación real.
 - El avance de la guía se controla por apartados y cantidad de turnos. La cobertura semántica requiere evaluación editorial.
 - La síntesis entrega audio por intervención completa. No es todavía un flujo incremental de audio ni una transmisión pública. Se registra la latencia de las llamadas y la pausa entre reproducciones.
-- No incluye visemas, personajes 3D, OBS ni conectores de chat real. Los tiempos por carácter son el insumo para la próxima fase de sincronización labial.
+- No incluye visemas, personajes 3D, ambientación sonora automática, OBS ni conectores de chat real. Los tiempos por carácter son el insumo para la próxima fase de sincronización labial.
 - La velocidad, estabilidad y expresividad son ajustes efectivos de ElevenLabs. La emoción, el tono y la altura descriptiva también viajan en el JSON para la futura actuación. La API no garantiza una emoción o altura exacta solo con estos metadatos.
 - Los tokens y duraciones corresponden a intervenciones confirmadas. No son una factura ni incluyen intentos fallidos.

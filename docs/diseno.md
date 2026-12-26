@@ -1,4 +1,4 @@
-# Diseño del estudio · v0.3
+# Diseño del estudio · v0.4
 
 ## Presentadores y versiones
 
@@ -29,7 +29,7 @@ La demo y el modo IA real tienen espacios de memoria separados. Se puede olvidar
 
 Se construye un `voice_plan` inmutable por turno a partir de la ficha del hablante y de sus señales de voz/actuación. La velocidad base se combina con `pace` y se limita a 0,7–1,2. Si la adaptación está activa, se ajustan suavemente estabilidad y estilo con la emoción y la intensidad. La similitud de voz y el refuerzo se conservan de la ficha.
 
-La API de ElevenLabs devuelve MP3 y dos alineamientos posibles (texto original y normalizado) con tiempos de inicio y fin de cada carácter. El backend valida y guarda el audio, expone los tiempos en un endpoint independiente y añade metadatos al turno. El reproductor espera el evento `ended` y la pausa prevista antes de iniciar otro turno, evitando superponer voces. En caso de error, detiene el modo automático y conserva el texto. La reproducción de un audio existente no llama al proveedor.
+La API de ElevenLabs devuelve MP3 y dos alineamientos posibles (texto original y normalizado) con tiempos de inicio y fin de cada carácter. El backend valida y guarda el audio, expone los tiempos en un endpoint independiente y añade metadatos al turno. El reproductor espera el fin del audio o de la escena y la pausa prevista antes de iniciar otro turno; la superposición solo ocurre dentro de una escena dinámica planificada. En caso de error, detiene el modo automático y conserva el texto. La reproducción de un audio existente no llama al proveedor.
 
 Las pruebas de voces consumen créditos. La ausencia de clave y los errores de plan o permisos de ElevenLabs se muestran al operador.
 
@@ -39,13 +39,25 @@ El cliente automático solicita `POST /api/episodes/{id}/prepare` después de co
 
 Preparar no publica el evento, no avanza el apartado ni confirma recuerdos. El siguiente `step` valida el borrador, promueve audio y texto y guarda el avance y la memoria en una única transacción. Una nueva ejecución puede recuperar el borrador. Si falla la síntesis futura, se conserva el texto y se reintenta al llegar al turno. Los cambios de ficha o la eliminación de memoria relacionada pueden invalidarlo.
 
-Los comentarios recibidos durante la preparación quedan en cola para el siguiente turno elegible. Pausar o desactivar anticipación no elimina lo ya preparado. El reproductor nunca superpone voces: reproduce al finalizar el turno actual y su pausa expresiva. Las métricas de pausa real se mantienen durante la sesión de reproducción y se incluyen al exportar JSON. La anticipación puede generar una intervención no emitida si el operador abandona un episodio.
+Los comentarios recibidos durante la preparación quedan en cola para el siguiente turno elegible. Pausar o desactivar anticipación no elimina lo ya preparado. La transición de un turno principal al siguiente no superpone voces: espera el final de la escena actual y su pausa expresiva. La superposición dentro de la escena se controla explícitamente. Las métricas de pausa real se mantienen durante la sesión de reproducción y se incluyen al exportar JSON. La anticipación puede generar una intervención no emitida si el operador abandona un episodio.
+
+## Escenas dinámicas y audio multicanal
+
+La unidad de decisión continúa siendo el turno principal, con una interacción opcional del oyente. No se crea un turno de guía adicional para cada exclamación. Las opciones disponibles se calculan a partir de los cinco controles de personalidad, el género y la interacción anterior; JEV elige entre ellas en la misma petición de decisión. El director excluye bienvenida, cierre y respuestas de chat, limita a un máximo de una intervención dinámica cada dos turnos y reduce el período de espera entre comentarios en el género audiencia. La demo ensaya una interacción cada tres turnos y alterna el oyente.
+
+DeepSeek propone `listener_cue` separado del texto principal y un ancla textual exacta. La reacción solo puede aludir a lo escuchado antes del ancla. El director valida que exista un límite de frase intermedio y que la reacción tenga una longitud acotada. Si falta una frase adecuada, no ejecuta la interrupción. Las marcas de tiempo se cotejan con el texto original; si no corresponden no se adivina un punto de corte audible.
+
+En una escena dinámica, los eventos temporales incluyen `kind`, `character`, `start_ms`, `end_ms`, `channel`, `source_start_ms`, `gain`, emoción y gesto. Todos los tiempos se expresan en milisegundos relativos al inicio de la escena. La pista principal y la del oyente tienen sus propios MP3 y alineamientos. El evento `resume` reutiliza un desplazamiento exacto sobre la pista principal, y los segmentos superpuestos reducen su ganancia en lugar de omitirla. Las pausas de suspenso duran 900 ms en terror y 550 ms en otros géneros habilitados. La escena no añade música ni ambiente automático.
+
+Web Audio agenda los segmentos sobre un reloj compartido y aplica breves fundidos de borde. Pausar conserva la posición lógica; reanudar reconstruye los segmentos restantes sin nueva síntesis. La UI representa ambos canales y las señales no verbales; el JSON contiene el plan completo para el futuro sistema 3D. La pausa real entre escenas incluye carga, preparación y pausa expresiva posterior.
+
+La síntesis de ambas pistas comparte el semáforo de dos solicitudes concurrentes por episodio, incluyendo prefetch. La reacción puede consumir créditos adicionales, y es posible pagar una reacción si el turno acaba descartado o su anclaje resulta inválido. Un fallo de la pista del oyente degrada a la voz principal y una señal no verbal disponible. La escena anticipada guarda ambas pistas y se promueve en una única transacción. Los comentarios tardíos se mantienen en cola y la memoria conserva su semántica previa.
 
 ## Estado persistente
 
 SQLite guarda las fichas, puntos de recuperación de episodios, respuestas de audiencia, el borrador anticipado y audio asociado a cada turno. La aplicación utiliza un solo proceso. El volumen Docker debe conservarse. No se utiliza infraestructura ni recursos de OMNIO o ZENT.
 
-## Eventos 1.1
+## Eventos 1.2
 
 - `speaker` / `listener_character`: hablante y oyente.
 - `dialogue.text`: texto hablado, sin acotaciones.
@@ -55,12 +67,13 @@ SQLite guarda las fichas, puntos de recuperación de episodios, respuestas de au
 - `voice_plan`: modelo e identificador de voz y los ajustes efectivos para ElevenLabs.
 - `audience_recall`: identidad simulada y conteos históricos por presentador.
 - `audio`: referencia, duración, marcas de tiempo, tamaño y latencia del MP3; `null` hasta que se sintetiza.
+- `genre`, `interaction`, `timeline` y `timeline_duration_ms`: escena dinámica, voz del oyente, estado de preparación/degradación y segmentos temporales. Se conserva el contrato 1.1 para episodios clásicos.
 
 Los eventos son abstractos y versionados. Los visemas y clips de movimiento se mapearán a las capacidades del rig cuadrúpedo de los modelos.
 
 ## Siguiente evolución
 
 1. Evaluación de naturalidad con 30 minutos de programa y pruebas de latencia de audio.
-2. Streaming incremental de audio y un motor de tiempos y visemas; evaluar modelos de voz de baja latencia.
+2. Streaming incremental de audio, visemas alineados a ambas pistas y evaluación de modelos de voz de baja latencia. Afinar frecuencia, género y controles de dirección con sesiones prolongadas.
 3. Modelos de ForgeGUI/Blender, rigging cuadrúpedo y render Three.js.
 4. Cámaras, OBS, chat real, identidad verificada por plataforma, moderación y controles de gastos.
