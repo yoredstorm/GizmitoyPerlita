@@ -198,7 +198,9 @@ class VocalBeat(StrictModel):
     start_char: int = Field(ge=1,le=599)
     tone: Tone
 
-SoundCategory = Literal["applause","laughter","rain","wind","creak","footsteps","thunder","heartbeat","knock","chime","room_tone","rustle"]
+SoundCategory = Literal["applause","laughter","rain","wind","creak","footsteps","thunder","heartbeat","knock","chime","room_tone","rustle",
+    "door_open","door_close","scratch","dog_bark","dog_whine","toy_squeak","collar","bowl","clock","object_drop",
+    "switch","water","forest","night","traffic","motor","phone","suspense"]
 SoundPlacement = Literal["before","during","after"]
 
 class SoundDirection(StrictModel):
@@ -209,7 +211,7 @@ class SoundDirection(StrictModel):
     reason: clean(0,240) = ""
 
 class SoundReport(StrictModel):
-    source: Literal["off","novita_dialogue","novita_script","novita_director","local_fallback","demo"] = "off"
+    source: Literal["off","novita_dialogue","novita_script","novita_director","local_fallback","hybrid","demo"] = "off"
     status: Literal["off","planned","silence","ready","partial","omitted"] = "off"
     reason: str = ""
     latency_ms: int = Field(default=0,ge=0)
@@ -353,7 +355,7 @@ class SoundCue(StrictModel):
     placement: SoundPlacement = "during"
     intensity: Literal["subtle","normal","accent"] = "normal"
     reason: str = ""
-    timing: Literal["planned","exact","boundary","legacy"] = "legacy"
+    timing: Literal["planned","exact","normalized","boundary","legacy"] = "legacy"
     hold_ms: int = Field(default=0,ge=0,le=2000)
 
 

@@ -150,7 +150,7 @@ class SoundDirector(unittest.IsolatedAsyncioTestCase):
             print("SFX real:",cue.category,"gain",cue.gain,"start",cue.start_ms,"duration",cue.duration_ms,"peak",max(abs(x) for x in a[start:end]))
 
     def test_all_assets_have_measurements_and_safe_calibrated_peaks(self):
-        self.assertEqual(len(soundstage.catalog()),48)
+        self.assertEqual(len(soundstage.catalog()),120)
         for a in soundstage.catalog().values():
             self.assertIn("loudness_lufs",a)
             self.assertIn("peak_dbfs",a)

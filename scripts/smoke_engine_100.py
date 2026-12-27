@@ -32,7 +32,7 @@ uvicorn.run(app,host="127.0.0.1",port=8766,log_level="error")
             page=browser.new_page(viewport={"width":1350,"height":950})
             errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
             page.goto(url)
-            page.wait_for_function("document.querySelector('#sfx-count').textContent.includes('48')")
+            page.wait_for_function("document.querySelector('#sfx-count').textContent.includes('120')")
             page.locator("#audio-create").check()
             page.locator("#create").click()
             page.wait_for_function("!document.querySelector('#server-start').disabled")
@@ -59,6 +59,6 @@ uvicorn.run(app,host="127.0.0.1",port=8766,log_level="error")
             assert page.request.post(path+"/broadcast/pause").json()["state"]=="paused"
             assert not errors,errors
             browser.close()
-        print("Browser: biblioteca 48, 4 variantes, estación autónoma, escucha y bloqueo del transporte validados.")
+        print("Browser: biblioteca 120, 4 variantes, estación autónoma, escucha y bloqueo del transporte validados.")
     finally:
         proc.terminate();proc.wait(timeout=5)

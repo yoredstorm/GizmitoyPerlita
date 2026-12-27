@@ -201,11 +201,14 @@ def dialog_from_line(line,genre,kind):
 
 
 async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=None):
-    from . import providers, progress
+    from . import providers, progress, soundstage
     progress.report("source","Organizando el material de referencia")
     blocks=source_blocks(request)
     if request.mode=="live":
         draft,model,i,o=await providers.generate_podcast_plan(request,blocks,profiles,instruction,**({"sound_feedback":sound_feedback} if sound_feedback else {}))
+        if request.sound_enabled:
+            progress.report("sound","Equilibrando la dirección sonora en el guion")
+            soundstage.enrich_script(draft,request)
         review,note,ri,ro=await providers.review_editorial(request,blocks,draft)
         provider="novita"
     else:
@@ -214,18 +217,20 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
         review="demo";note="ENSAYO TÉCNICO SIN IA: usa extractos y respuestas predefinidas. Para interpretar el material y producir un diálogo natural, prepara el episodio con DeepSeek + JEV.";provider="demo"
         if instruction:
             draft=draft.model_copy(update={"summary":(draft.summary+" Ajuste de ensayo: "+instruction)[:1600]})
+        if request.sound_enabled:soundstage.enrich_script(draft,request)
     progress.report("validate","Comprobando el guion final")
     validate_draft(draft,request,blocks)
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,provider=provider,model=model,
         revision=revision,planning_input_tokens=i,planning_output_tokens=o,review_input_tokens=ri,review_output_tokens=ro)
 
 async def update_plan(request,previous,draft):
-    from . import providers, progress
+    from . import providers, progress, soundstage
     progress.report("validate","Comprobando los cambios del guion")
     blocks=source_blocks(request)
     validate_draft(draft,request,blocks)
     for note in caveats(request):
         if note not in draft.caveats:draft.caveats=[note,*draft.caveats][:8]
+    if request.sound_enabled:soundstage.enrich_script(draft,request,fill=False)
     if request.mode=="live":
         review,note,ri,ro=await providers.review_editorial(request,blocks,draft)
     else:review,note,ri,ro="demo","Ensayo técnico editado; sin generación ni revisión real de IA.",0,0

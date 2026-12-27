@@ -1,11 +1,11 @@
-import {ScenePlayer} from "./scene-player.js?v=1.0.2";
-import {turnPauseMs} from "./pauses.js?v=1.0.2";
-import {OperationProgress} from "./operation-progress.js?v=1.0.2";
+import {ScenePlayer} from "./scene-player.js?v=1.0.3";
+import {turnPauseMs} from "./pauses.js?v=1.0.3";
+import {OperationProgress} from "./operation-progress.js?v=1.0.3";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
-const soundNames={applause:"Aplausos",laughter:"Risas",rain:"Lluvia",wind:"Viento",creak:"Crujido",footsteps:"Pasos",thunder:"Truenos",heartbeat:"Latidos",knock:"Golpe en la puerta",chime:"Campanilla",room_tone:"Ambiente de cabina",rustle:"Papel y tela"};
-const soundSources={novita_dialogue:"DeepSeek · diálogo",novita_script:"DeepSeek · guion",novita_director:"DeepSeek · director",local_fallback:"Respaldo local",demo:"Demostración",off:"Sin dirección"};
+const soundNames={applause:"Aplausos",laughter:"Risas",rain:"Lluvia",wind:"Viento",creak:"Crujido",footsteps:"Pasos",thunder:"Truenos",heartbeat:"Latidos",knock:"Golpe en la puerta",chime:"Campanilla",room_tone:"Ambiente de cabina",rustle:"Papel y tela",door_open:"Puerta abriéndose",door_close:"Puerta cerrándose",scratch:"Arañazos",dog_bark:"Ladridos",dog_whine:"Gemidos caninos",toy_squeak:"Juguete chillón",collar:"Collar y placas",bowl:"Plato y croquetas",clock:"Reloj",object_drop:"Objeto cayendo",switch:"Interruptor",water:"Agua",forest:"Bosque y aves",night:"Noche e insectos",traffic:"Calle y tráfico",motor:"Motor de moto",phone:"Teléfono vibrando",suspense:"Tensión ambiental"};
+const soundSources={novita_dialogue:"DeepSeek · diálogo",novita_script:"DeepSeek · guion",novita_director:"DeepSeek · director",local_fallback:"Respaldo local",hybrid:"DeepSeek + refuerzo local",demo:"Demostración",off:"Sin dirección"};
 const actions = {intro:"Bienvenida",narrate:"Narración",banter:"Réplica",answer_comment:"Chat",comment_followup:"Réplica al chat",resume_guide:"Retorno a la pauta",outro:"Despedida"};
 const emotions = {neutral:"Neutral",happy:"Feliz",curious:"Curioso",surprised:"Sorpresa",amused:"Divertido",sad:"Triste",worried:"Preocupado",annoyed:"Molesto",tender:"Tierno",afraid:"Asustado",relieved:"Aliviado"};
 const tones = {warm:"Cálido",playful:"Juguetón",sarcastic:"Sarcástico",serious:"Serio",excited:"Emocionado",soft:"Suave",curious:"Curioso",reassuring:"Tranquilizador",whisper:"Susurro",tense:"Tenso"};
@@ -306,6 +306,15 @@ function renderPlan(){
   const warning=el("div",isDemo?"ENSAYO SIN IA. Estas líneas son extractos y plantillas; no representan la capacidad de DeepSeek. "+(config?.live_available?"Usa «Rehacer esta pauta con IA» para obtener un guion interpretado.":"Configura Novita y JEV para preparar un guion real."):plan.review_note,
     "plan-review "+(isDemo||plan.review==="needs_revision"||plan.review==="unavailable"?"warning":""));
   root.append(warning);
+  if(episode.config.sound_enabled){
+    const body=planDraft.segments.filter(s=>s.phase==="body").flatMap(s=>s.lines);
+    const all=planDraft.segments.flatMap(s=>s.lines);
+    const cues=all.reduce((sum,l)=>sum+(l.sound_design?.length||0),0);
+    const bodyCues=body.reduce((sum,l)=>sum+(l.sound_design?.length||0),0);
+    const soundSummary=el("div",undefined,"plan-sonic-summary");
+    soundSummary.append(el("strong","Dirección sonora prevista"),el("p",cues+" efectos · "+bodyCues+" durante el desarrollo · "+all.filter(l=>!l.sound_design?.length).length+" intervenciones limpias","hint"));
+    root.append(soundSummary);
+  }
   if(autonomous)root.append(el("p","La pauta fija los puntos y el orden. En IA real, la intención y la respuesta se deciden durante el episodio; cada punto sirve de respaldo si la adaptación no se valida.","hint"));
   const dirty=()=>{planDirty=true;updatePlanButtons();$("plan-status").textContent="Cambios sin guardar · v"+plan.revision;};
   const field=(label,text,change,rows=2,max=600)=>{
@@ -344,7 +353,11 @@ function renderPlan(){
         const sound=el("div",undefined,"plan-sound");
         sound.append(el("strong","Dirección sonora"));
         if(!l.sound_design.length)sound.append(el("p","Silencio intencional","hint"));
-        else for(const c of l.sound_design)sound.append(el("p",(soundNames[c.category]||c.category)+" · "+({after:"después",before:"antes",during:"durante"}[c.placement])+" de «"+c.anchor+"»","hint"));
+        else for(const c of l.sound_design){
+          const item=el("p",(soundNames[c.category]||c.category)+" · "+({after:"después",before:"antes",during:"durante"}[c.placement])+" de «"+c.anchor+"» · "+({subtle:"Suave",normal:"Normal",accent:"Acento"}[c.intensity]||"Normal"),"hint");
+          if(c.reason)item.title=c.reason;
+          sound.append(item);
+        }
         row.append(sound);
       }
       block.append(row);

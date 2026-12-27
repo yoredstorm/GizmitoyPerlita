@@ -498,6 +498,8 @@ class Episode:
                                 "punto_aprobado":line.text,"guide":line.text,"current_section":line.text,
                                 "intention":decision.intent,"phase":self.plan.draft.segments[self.cursor].phase,
                                 "character_states":self.emotional_state()})
+                if self.request.sound_enabled and line.sound_design:
+                    context["sound_plan"]=[p.model_dump() for p in line.sound_design]
                 generated,actual_provider=await self.autonomous_dialogue(line,context,decision,script_ref)
             else:
                 generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,decision.interaction),self.plan.model)
@@ -586,7 +588,9 @@ class Episode:
             origin="novita_script" if actual_provider=="script" else "novita_dialogue"
             ms=ti=to=0
             if self.request.mode=="demo":
-                origin="demo";design=None
+                origin="demo"
+                # A prepared demo script has the same local editorial cues.
+                if not self.is_podcast:design=None
             elif design is None and not force_script and allow_sound_lookup and not buffered_chat:
                 import asyncio
                 try:
@@ -597,8 +601,21 @@ class Episode:
                 origin="novita_director" if design is not None else "local_fallback"
             elif design is None:
                 origin="local_fallback"
+            # An autonomous rewrite can preserve an approved cue only if
+            # its literal anchor survived. Otherwise evaluate final dialogue.
+            if self.request.mode=="live" and action in {"narrate","banter","resume_guide"} and not comment:
+                if not design and context.get("sound_plan"):
+                    carried=sound_prompt.decode(context["sound_plan"],turn.dialogue.text)
+                    if carried:design=carried;origin="hybrid"
+                # Only concrete narrative actions get a conservative rescue;
+                # do not turn deliberate silence into generic laughter/music.
+                if design==[] and actual_provider!="script" and self.request.source_kind!="factual":
+                    rescue=soundstage.balance(turn,self.turns,[],self.request.source_kind,fill=True)
+                    if rescue:design=rescue;origin="hybrid"
+                if design and any(p.reason.startswith("Refuerzo local:") for p in design):
+                    origin="hybrid"
             turn.sound_report=SoundReport(source=origin,status="planned" if design!=[] else "silence",
-                reason="Decisión explícita de silencio" if design==[] else "Respaldo conservador sin una anotación semántica válida" if origin=="local_fallback" else "Dirección semántica por intervención" if origin!="demo" else "Ensayo local sin proveedor",
+                reason="Decisión explícita de silencio" if design==[] else "Respaldo conservador sin una anotación semántica válida" if origin=="local_fallback" else "Decisión semántica con respaldo de acciones del texto final" if origin=="hybrid" else "Dirección semántica por intervención" if origin!="demo" else "Ensayo local sin proveedor",
                 latency_ms=ms,input_tokens=ti,output_tokens=to)
             turn.sound_cues=soundstage.choose(turn,self.turns,self.id,self.request.sound_level,
                 self.store.recent_sound_ids(self.id,self.request.mode) if self.store else (),
