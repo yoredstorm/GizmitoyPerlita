@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 
 from .models import AudienceRecall, CharacterProfile, ProfileSettings
 from .profiles import default_profile, LEGACY_VOICE_IDS, VOICE_IDS, LEGACY_PERSONALITIES
-from . import program_memory
+from . import program_memory, showrunner
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -43,6 +43,11 @@ class Store:
               terms TEXT NOT NULL, title_terms TEXT NOT NULL, reference TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS program_memory_episode ON program_memories(episode_id);
             CREATE INDEX IF NOT EXISTS program_memory_mode ON program_memories(mode,completed_at DESC);
+            CREATE TABLE IF NOT EXISTS editorial_feedback(
+              episode_id TEXT NOT NULL, turn_index INTEGER NOT NULL, mode TEXT NOT NULL, genre TEXT NOT NULL,
+              speaker TEXT NOT NULL, rating TEXT NOT NULL, updated_at TEXT NOT NULL,
+              PRIMARY KEY(episode_id,turn_index));
+            CREATE INDEX IF NOT EXISTS feedback_mode_genre ON editorial_feedback(mode,genre,updated_at DESC);
             CREATE TABLE IF NOT EXISTS profiles(
               character TEXT PRIMARY KEY, version INTEGER NOT NULL, settings TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS episodes(
@@ -99,6 +104,11 @@ class Store:
                     settings["voice_id"]=VOICE_IDS[character];changed=True
                 if settings.get("personality")==LEGACY_PERSONALITIES[character]:
                     settings["personality"]=p.settings.personality;changed=True
+                # New fields only. A customized personality is never overwritten.
+                for field in ("cognition","preferences","positions"):
+                    if field not in settings:
+                        settings[field]=p.settings.model_dump()[field] if field=="cognition" or settings.get("personality")==p.settings.personality else ""
+                        changed=True
                 if changed:
                     conn.execute("UPDATE profiles SET settings=?,version=version+1 WHERE character=?",
                                  (dumps(settings),character))
@@ -125,6 +135,11 @@ class Store:
 
     def update_profile(self, character, expected_version, settings):
         with self.connect() as conn:
+            row=conn.execute("SELECT settings FROM profiles WHERE character=?",(character,)).fetchone()
+            if row:
+                old=json.loads(row["settings"])
+                updates={k:old[k] for k in ("cognition","preferences","positions") if k not in settings.model_fields_set and k in old}
+                if updates:settings=ProfileSettings.model_validate({**settings.model_dump(),**updates})
             result = conn.execute("UPDATE profiles SET settings=?,version=version+1 WHERE character=? AND version=?",
                                   (settings.model_dump_json(), character, expected_version))
             if result.rowcount != 1:
@@ -323,11 +338,37 @@ class Store:
             if len(refs)>=limit:break
         return refs
 
+    def save_editorial_feedback(self,episode,turn,rating):
+        with self.connect() as conn:
+            self._save_episode(conn,episode)
+            if rating is None:
+                conn.execute("DELETE FROM editorial_feedback WHERE episode_id=? AND turn_index=?",(episode.id,turn.index))
+            else:
+                conn.execute("""INSERT INTO editorial_feedback VALUES(?,?,?,?,?,?,?)
+                  ON CONFLICT(episode_id,turn_index) DO UPDATE SET rating=excluded.rating,updated_at=excluded.updated_at""",
+                  (episode.id,turn.index,episode.request.mode,episode.request.genre,turn.speaker,rating,now()))
+
+    def editorial_learning(self,mode,genre,exclude_episode=""):
+        # Count explicit feedback alone, never private chat or raw instructions.
+        with self.connect() as conn:
+            rows=conn.execute("""SELECT f.speaker,f.rating FROM editorial_feedback f JOIN program_insights p ON p.episode_id=f.episode_id
+                 WHERE f.mode=? AND f.genre=? AND f.episode_id<>? ORDER BY f.updated_at DESC LIMIT 48""",
+                 (mode,genre,exclude_episode)).fetchall()
+        counts={}
+        for row in rows:
+            key=(row["speaker"],row["rating"])
+            counts[key]=counts.get(key,0)+1
+        return [{"speaker":a,"rating":b,"count":n,"direction":showrunner.FEEDBACK[b]}
+                for (a,b),n in sorted(counts.items(),key=lambda x:-x[1]) if b in showrunner.FEEDBACK][:8]
+
     def program_learning(self,mode,genre,exclude_episode=""):
         self.index_completed_programs(mode)
         with self.connect() as conn:
             rows=conn.execute("SELECT evaluation FROM program_insights WHERE mode=? AND genre=? AND episode_id<>? ORDER BY completed_at DESC LIMIT 8",(mode,genre,exclude_episode)).fetchall()
-        return program_memory.evolution([json.loads(r["evaluation"]) for r in rows])
+        result=program_memory.evolution([json.loads(r["evaluation"]) for r in rows])
+        feedback=self.editorial_learning(mode,genre,exclude_episode)
+        if feedback:result["operator_feedback"]=feedback
+        return result
 
     def program_library(self,mode,query=""):
         self.index_completed_programs(mode)
@@ -368,6 +409,7 @@ class Store:
             if self.fts:conn.execute("DELETE FROM program_memory_fts WHERE id IN (SELECT id FROM program_memories WHERE episode_id=?)",(episode_id,))
             conn.execute("DELETE FROM program_memories WHERE episode_id=?",(episode_id,))
             conn.execute("DELETE FROM program_insights WHERE episode_id=?",(episode_id,))
+            conn.execute("DELETE FROM editorial_feedback WHERE episode_id=?",(episode_id,))
             conn.execute("DELETE FROM episodes WHERE id=?", (episode_id,))
             conn.execute("DELETE FROM broadcast_jobs WHERE episode_id=?",(episode_id,))
 

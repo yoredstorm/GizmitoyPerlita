@@ -6,6 +6,7 @@ are evidence of what was said, not independently verified facts.
 import re
 import unicodedata
 from collections import Counter
+from . import showrunner
 from datetime import datetime
 
 HOSTS=("gizmito","perlita")
@@ -132,6 +133,7 @@ def evaluate(checkpoint):
     return {"version":1,"program_turns":len(ts),"hosts":hosts,"repetitions":repeat,"planned_pause_ms":average(pauses),
             "observed_gap_ms":average(gaps),"observed_gap_samples":len(gaps),"longest_gap_ms":max(gaps) if gaps else None,
             "spoken_reactions":reactions,"autonomous_turns":adapted,"contrast_intentions":contrast,"warm_exchanges":warm_exchanges,"suggestions":suggestions[:5],
+            "relationship_state":checkpoint.get("relationship_state") or showrunner.relationship_state(ts),
             "measurement":"Se evalúa el diálogo del programa sin apertura, cierre ni respuestas/puentes de chat. Pausas planificadas y esperas observadas se distinguen; las esperas incluyen pausas manuales. Emociones e intenciones son señales de actuación, no rasgos reales."}
 
 def evolution(evaluations):
@@ -140,6 +142,10 @@ def evolution(evaluations):
     if not evaluations:return {}
     state={"episodes":len(evaluations),"hosts":{},"suggestions":[],
            "relationship_signals":{"contrast_intentions":sum(e.get("contrast_intentions",0) for e in evaluations),"warm_exchanges":sum(e.get("warm_exchanges",0) for e in evaluations)}}
+    samples=[e["relationship_state"] for e in evaluations if e.get("relationship_state")]
+    if samples:
+        state["relationship_baseline"]={k:average([r[k] for r in samples if isinstance(r.get(k),(int,float))]) for k in ("trust","complicity","rivalry")}
+        state["relationship_baseline"]={k:v for k,v in state["relationship_baseline"].items() if v is not None}
     for host in HOSTS:
         emotions=Counter();intents=Counter();shares=[]
         for i,e in enumerate(evaluations):

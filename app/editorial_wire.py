@@ -8,7 +8,7 @@ when a response is incomplete. Diagnostic messages contain no raw model data.
 import json
 import math
 from typing import get_args
-from .models import Tone, Emotion, Gesture, ScriptLine, ScriptSegment, PlanDraft
+from .models import Tone, Emotion, Gesture, ScriptLine, ScriptSegment, PlanDraft, ConversationIntent
 
 
 class EditorialResponseError(ValueError):
@@ -112,7 +112,7 @@ def decode_line(raw,speaker,slot,genre,agile=False,sound_enabled=False):
     if not reaction or not anchor or anchor not in text or len(reaction.split())>12:
         reaction=anchor=""
     from . import sound_prompt
-    return ScriptLine(speaker=speaker,text=text,tone=tone,emotion=emotion,gesture=gesture,
+    return ScriptLine(speaker=speaker,text=text,intent=_enum(raw.get("intent"),get_args(ConversationIntent),None),tone=tone,emotion=emotion,gesture=gesture,
                       sound_design=sound_prompt.decode(raw.get("sound_design"),text) if sound_enabled else None,
                       pace=pace,pause_after_ms=pause,reaction_text=reaction,reaction_anchor=anchor,
                       memory_ref=optional_text(raw.get("memory_ref"),None,100))
@@ -165,7 +165,8 @@ def assemble(summary,caveats,segments):
 def wire_contract():
     # Compact schema designed to reduce generated output. IDs and indices
     # are already specified in requested_slots, not duplicated in the response.
-    direction={"tone":" | ".join(get_args(Tone)),
+    direction={"intent":"Opcional: "+" | ".join(get_args(ConversationIntent)),
+               "tone":" | ".join(get_args(Tone)),
                "emotion":" | ".join(get_args(Emotion)),
                "pace":"0.75–1.25, opcional","gesture":" | ".join(get_args(Gesture)),
                "pause_after_ms":"100–2000, opcional",

@@ -20,12 +20,12 @@ from .live_buffer import ProgramBuffer
 from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
-                     IdeaRequest, StoryRequest, SoundDirection)
+                     IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
 from . import providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.3.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.4.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -110,6 +110,25 @@ class PlaybackReport(StrictModel):
 class SoundRating(StrictModel):
     asset_id: str
     rating: Literal["correct","too_quiet","too_loud","wrong_effect","wrong_timing"]
+
+class EditorialFeedback(StrictModel):
+    rating: EditorialRating | None
+
+@app.post("/api/episodes/{episode_id}/turns/{index}/editorial-feedback")
+async def rate_editorial_turn(episode_id:str,index:int,req:EditorialFeedback):
+    ep=get_episode(episode_id)
+    async with ep.lock:
+        turn=get_turn(ep,index)
+        if turn.comment_id or turn.action not in {"narrate","banter"}:
+            raise HTTPException(422,"Valora una intervención del programa, no una respuesta al chat.")
+        if ep.request.track_playback and ep.request.audio_enabled and not turn.airing_completed_at:
+            raise HTTPException(409,"Espera a que esta intervención termine de emitirse.")
+        previous=turn.editorial_feedback
+        turn.editorial_feedback=req.rating
+        try:ep.store.save_editorial_feedback(ep,turn,req.rating)
+        except Exception:
+            turn.editorial_feedback=previous;raise
+    return {"index":index,"rating":req.rating}
 
 @app.post("/api/episodes/{episode_id}/turns/{index}/sound-feedback")
 async def rate_sound(episode_id:str,index:int,req:SoundRating):
@@ -473,8 +492,10 @@ async def report_playback(episode_id:str,index:int,req:PlaybackReport):
     async with ep.lock:
         try:turn=ep.mark_playback(index,req.event,req.media_id)
         except ValueError as e:raise HTTPException(409,str(e)) from None
+        snapshot=ep.snapshot()
         return {"index":index,"started_at":turn.airing_started_at,"completed_at":turn.airing_completed_at,
-                "post_evaluation":ep.snapshot().get("post_evaluation") if ep.complete else None}
+                "relationship_state":snapshot.get("relationship_state"),
+                "post_evaluation":snapshot.get("post_evaluation") if ep.complete else None}
 
 @app.get("/api/episodes/{episode_id}/buffer/audio")
 async def read_buffer_audio(episode_id:str):

@@ -1,7 +1,7 @@
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.3.0";
-import {turnPauseMs} from "./pauses.js?v=1.3.0";
-import {OperationProgress} from "./operation-progress.js?v=1.3.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.3.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.4.0";
+import {turnPauseMs} from "./pauses.js?v=1.4.0";
+import {OperationProgress} from "./operation-progress.js?v=1.4.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.4.0";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
@@ -342,6 +342,16 @@ function renderPlan(){
     }
     root.append(detail);
   }
+  if(plan.preflight?.body_turns){
+    const rehearsal=el("section",undefined,"plan-sonic-summary");
+    rehearsal.append(el("strong","Ensayo estructural · sin generar voces"));
+    for(const [who,stats] of Object.entries(plan.preflight.hosts||{}))
+      rehearsal.append(el("p",hostName(who)+": "+Math.round((stats.word_share||0)*100)+" % de las palabras · "+stats.turns+" intervenciones · "+stats.questions+" preguntas","hint"));
+    rehearsal.append(el("p",plan.preflight.intent_coverage+" intenciones anotadas · "+plan.preflight.consecutive_questions+" preguntas consecutivas como máximo","hint"));
+    for(const warning of plan.preflight.advisories||[])rehearsal.append(el("p",warning,"hint"));
+    rehearsal.append(el("p","Indicadores orientativos del borrador guardado; no simulan la conversación ni certifican su calidad.","hint"));
+    root.append(rehearsal);
+  }
   if(episode.config.cross_episode_memory){
     const memory=el("details",undefined,"program-reference-panel");memory.open=!!plan.memory_context?.length;
     memory.append(el("summary","Memoria recuperada · "+(plan.memory_context?.length||0)+" fragmentos disponibles para el guion"));
@@ -353,6 +363,7 @@ function renderPlan(){
       for(const [who,observed] of Object.entries(learning.hosts||{})){
         memory.append(el("p",hostName(who)+": "+observed.frequent_acting_emotions.map(e=>emotions[e]||e).join(", ")+" · participación media "+Math.round((observed.average_word_share||0)*100)+" % de las palabras","hint"));
       }
+      for(const item of learning.operator_feedback||[])memory.append(el("p",hostName(item.speaker)+" · "+(item.direction||item.rating)+" ("+item.count+")","hint"));
       for(const advice of learning.suggestions||[])memory.append(el("p",advice,"hint"));
     }
     root.append(memory);
@@ -382,6 +393,8 @@ function renderPlan(){
   for(const [index,seg] of planDraft.segments.entries()){
     const block=el("section",undefined,"plan-segment");block.id="editorial-block-"+(index+1);
     const heading=el("div",undefined,"plan-segment-head");heading.append(el("strong",String(index+1).padStart(2,"0")+" · "+seg.title),el("span",seg.phase==="opening"?"Apertura":seg.phase==="closing"?"Cierre":"Desarrollo","badge"));block.append(heading);
+    const arc=plan.narrative_map?.find(a=>a.block===index+1);
+    if(arc)block.append(el("p","Dirección narrativa · "+arc.moment+" · intensidad objetivo "+Math.round(arc.intensity*100)+" % — "+arc.direction,"hint"));
     if(edit)block.append(field("Título del bloque",seg.title,v=>seg.title=v,1,120),field("Objetivo",seg.objective,v=>seg.objective=v,2,400));
     else block.append(el("p",seg.objective,"hint"));
     if(seg.source_index){
@@ -396,6 +409,12 @@ function renderPlan(){
         const g=el("label",label),select=el("select");for(const [value,display] of Object.entries(map)){const o=el("option",display);o.value=value;select.append(o);}
         select.value=l[key];select.disabled=!edit;select.addEventListener("change",()=>{l[key]=select.value;dirty();});g.append(select);controls.append(g);
       }
+      const intention=el("label","Intención"),intentSelect=el("select");
+      const none=el("option","Sin anotación");none.value="";intentSelect.append(none);
+      for(const [value,display] of Object.entries(intentNames)){const o=el("option",display);o.value=value;intentSelect.append(o);}
+      intentSelect.value=l.intent||"";intentSelect.disabled=!edit;
+      intentSelect.addEventListener("change",()=>{l.intent=intentSelect.value||null;dirty();});
+      intention.append(intentSelect);controls.append(intention);
       row.append(controls);
       const acting=el("details",undefined,"plan-source");
       acting.append(el("summary",l.reaction_text?"Interrupción prevista: "+l.reaction_text:"Ritmo y reacción opcional"));
@@ -560,7 +579,7 @@ function renderStage(){
   }
   else line.append(el("span",episode?"Pauta preparada":"La cabina está lista."),el("p",episode?"Inicia el modo automático o avanza turno a turno.":"Prepara el episodio para escuchar o leer la conversación."));
 }
-const intentNames={introduce:"Presentar",advance:"Avanzar",question:"Preguntar",challenge:"Cuestionar",interpret:"Interpretar",reassure:"Tranquilizar",humor:"Bromear",conclude:"Cerrar"};
+const intentNames={introduce:"Presentar",advance:"Avanzar",question:"Preguntar",challenge:"Cuestionar",interpret:"Interpretar",reassure:"Tranquilizar",humor:"Bromear",conclude:"Cerrar",answer:"Responder",clarify:"Aclarar",concede:"Conceder",reconcile:"Reconciliar",recall:"Recordar",transition:"Transición"};
 const scriptDeliveryNames={approved:"Guion",autonomous:"Autónomo",fallback:"Respaldo"};
 function renderTranscript(scroll=false){
   const parent=$("transcript"),old=parent.scrollTop;parent.replaceChildren();
@@ -592,8 +611,42 @@ function renderTranscript(scroll=false){
   parent.scrollTop=scroll?parent.scrollHeight:old;
 }
 function signal(label,value){const d=el("div",undefined,"signal");d.append(el("span",label),el("strong",String(value)));return d;}
+const editorialLabels={excellent:"Intervención lograda",mechanical:"Suena mecánico",out_of_character:"Fuera de personalidad",repetitive:"Repite sin aportar",good_humor:"Humor oportuno",poor_interrupt:"Interrupción poco natural",good_contrast:"Buen desacuerdo",clear_answer:"Buena respuesta"};
+let editorialSaving=false;
+function renderEditorialFeedback(turn){
+  const root=$("editorial-turn-feedback");root.replaceChildren();
+  root.hidden=!turn||!!turn.comment_id||!["narrate","banter"].includes(turn.action);
+  if(root.hidden)return;
+  root.append(el("strong","Retroalimentación editorial"),el("p","Se aprovecha en futuros episodios terminados del mismo género cuando la memoria está activada.","hint"));
+  const select=el("select");select.setAttribute("aria-label","Valorar intervención");
+  const first=el("option","Sin valoración");first.value="";select.append(first);
+  for(const [key,label] of Object.entries(editorialLabels)){const o=el("option",label);o.value=key;select.append(o);}
+  select.value=turn.editorial_feedback||"";
+  select.disabled=editorialSaving||!!(episode.config.track_playback&&episode.config.audio_enabled&&!turn.airing_completed_at);
+  if(select.disabled&&!editorialSaving)root.append(el("p","Disponible después de emitir este turno.","hint"));
+  select.addEventListener("change",async()=>{
+    const id=episode.id,index=turn.index;editorialSaving=true;select.disabled=true;
+    try{
+      const result=await api("/episodes/"+id+"/turns/"+index+"/editorial-feedback","POST",{rating:select.value||null});
+      if(episode?.id===id){const target=episode.turns.find(t=>t.index===index);if(target)target.editorial_feedback=result.rating;}
+      toast("Valoración guardada");
+    }catch(error){showError(error);}finally{editorialSaving=false;renderInspector();}
+  });
+  root.append(select);
+}
+function renderRelationship(){
+  const root=$("relationship-state"),state=episode?.relationship_state;
+  root.hidden=!state;root.replaceChildren();if(!state)return;
+  root.append(el("h3","Dinámica entre hermanos"),el("p","Estado de actuación ficticia · "+state.observed_turns+" intervenciones del programa "+(state.basis==="confirmed"?"confirmadas":"publicadas"),"hint"));
+  const grid=el("div",undefined,"relationship-grid");
+  for(const [key,label] of [["complicity","Complicidad"],["trust","Confianza"],["rivalry","Rivalidad"],["tension","Tensión"]]){
+    const row=el("div",undefined,"relationship-meter"),head=el("div",undefined,"slider-label"),meter=el("progress");
+    const value=Math.round((state[key]||0)*100);head.append(el("span",label),el("strong",value+" %"));meter.max=100;meter.value=value;meter.setAttribute("aria-label",label);row.append(head,meter);grid.append(row);
+  }
+  root.append(grid);
+}
 function renderInspector(){
-  const turn=currentTurn(),select=$("turn-select");select.replaceChildren();
+  const turn=currentTurn(),select=$("turn-select");select.replaceChildren();renderEditorialFeedback(turn);
   if(!episode?.turns.length) select.append(el("option","Sin intervenciones"));
   else for(const t of episode.turns){const o=el("option","#"+t.index+" · "+hostName(t.speaker)+" · "+actions[t.action]);o.value=t.index;select.append(o);}
   if(turn)select.value=String(turn.index);
@@ -704,7 +757,7 @@ function render(scroll=false){
   $("metric-turns").textContent=m?.turns||0;$("metric-answered").textContent=m?.answered||0;$("metric-recall").textContent=m?.returning_viewer_turns||0;$("metric-audio").textContent=m?.audio_turns||0;
   $("metric-novita").textContent=(m?.novita_input_tokens||0)+(m?.novita_output_tokens||0);$("metric-jev").textContent=(m?.jev_input_tokens||0)+(m?.jev_output_tokens||0);
   $("setup-caption").textContent=episode?episode.config.title:"Define qué se conversará hoy";
-  renderGuide();renderPlan();renderStage();renderTranscript(scroll);renderInspector();renderComments();refreshControls();
+  renderGuide();renderPlan();renderStage();renderRelationship();renderTranscript(scroll);renderInspector();renderComments();refreshControls();
 }
 function mergeSnapshot(next,scroll=true){
   if(episode?.id===next.id){
@@ -839,6 +892,8 @@ function reportPlayback(event){
       const v=episode.turns.find(x=>x.index===t.index);
       if(v){v.airing_started_at=data.started_at;v.airing_completed_at=data.completed_at;}
       if($("metric-airing"))$("metric-airing").textContent=episode.turns.filter(x=>x.airing_completed_at).length;
+      if(data.relationship_state){episode.relationship_state=data.relationship_state;renderRelationship();}
+      if(currentTurn()?.index===t.index)renderEditorialFeedback(v);
       if(data.post_evaluation){episode.post_evaluation=data.post_evaluation;renderEvaluation();}
     }
   }).catch(()=>{});
@@ -1080,13 +1135,15 @@ $("export").addEventListener("click",()=>{
 });
 
 // Character editor
-const profileFields=[["identity","Biografía e identidad"],["personality","Personalidad y comportamiento"],["speaking_style","Forma de hablar"],["relationship","Relación entre hermanos y audiencia"],["boundaries","Límites y reglas"]];
+const profileFields=[["identity","Biografía e identidad"],["personality","Personalidad y comportamiento"],["speaking_style","Forma de hablar"],["relationship","Relación entre hermanos y audiencia"],["boundaries","Límites y reglas"],["preferences","Gustos y preferencias"],["positions","Opiniones y posturas habituales"]];
 const interactionFields=[["impulsiveness","Impulsividad"],["curiosity","Curiosidad"],["fear_sensitivity","Sensibilidad al miedo"],["patience","Paciencia"],["interruptions","Tendencia a interrumpir"]];
+const cognitiveFields=[["assertiveness","Firmeza"],["empathy","Empatía"],["playfulness","Espíritu juguetón"],["openness","Apertura a otras ideas"],["competitiveness","Competitividad"],["initiative","Iniciativa propia"]];
 const voiceFields=[["stability","Estabilidad",0,1,.01],["similarity_boost","Similitud de voz",0,1,.01],["style","Expresividad",0,1,.01],["speed","Velocidad base",.7,1.2,.01],["dramatic_intensity","Intensidad dramática",0,1,.05]];
 function loadDraft(form,settings){
-  for(const [key] of profileFields)form.elements[key].value=settings[key];
+  for(const [key] of profileFields)form.elements[key].value=settings[key]??"";
   form.elements.voice_id.value=settings.voice_id;
   for(const [key] of interactionFields){form.elements[key].value=settings.interaction[key];form.querySelector("output[data-key='"+key+"']").textContent=Math.round(settings.interaction[key]*100)+" %";}
+  for(const [key] of cognitiveFields){form.elements[key].value=settings.cognition?.[key]??.5;form.querySelector("output[data-key='"+key+"']").textContent=Math.round(Number(form.elements[key].value)*100)+" %";}
   for(const [key] of voiceFields){form.elements[key].value=settings.voice[key];form.querySelector("output[data-key='"+key+"']").textContent=Number(settings.voice[key]).toFixed(2);}
   form.elements.use_speaker_boost.checked=settings.voice.use_speaker_boost;
   form.elements.adapt_emotion.checked=settings.voice.adapt_emotion;
@@ -1096,6 +1153,7 @@ function readDraft(form){
   for(const [key] of profileFields)settings[key]=form.elements[key].value;
   settings.voice_id=form.elements.voice_id.value;
   settings.interaction={};for(const [key] of interactionFields)settings.interaction[key]=Number(form.elements[key].value);
+  settings.cognition={};for(const [key] of cognitiveFields)settings.cognition[key]=Number(form.elements[key].value);
   settings.voice={};for(const [key] of voiceFields)settings.voice[key]=Number(form.elements[key].value);
   settings.voice.use_speaker_boost=form.elements.use_speaker_boost.checked;settings.voice.adapt_emotion=form.elements.adapt_emotion.checked;
   return settings;
@@ -1112,7 +1170,7 @@ function profileCard(character){
   const form=el("form",undefined,"profile-form");form.dataset.character=character;
   const state=el("span","Perfil guardado","profile-state");
   for(const [key,label] of profileFields){
-    const group=el("label",label),input=el("textarea");input.name=key;input.rows=3;input.required=true;input.maxLength=1500;group.append(input);form.append(group);
+    const group=el("label",label),input=el("textarea");input.name=key;input.rows=3;input.required=!["preferences","positions"].includes(key);input.maxLength=1500;group.append(input);form.append(group);
   }
   const dynamicSection=el("section",undefined,"interaction-section");
   dynamicSection.append(el("h3","Dinámica conversacional"));
@@ -1124,6 +1182,16 @@ function profileCard(character){
     group.append(head,input);dynamicSliders.append(group);
   }
   dynamicSection.append(dynamicSliders);form.append(dynamicSection);
+  const cognitionSection=el("section",undefined,"interaction-section");
+  cognitionSection.append(el("h3","Personalidad cognitiva"),el("p","Rasgos creativos estables; la actuación puede variar según la escena.","hint"));
+  const cognitionSliders=el("div",undefined,"slider-grid");
+  for(const [key,label] of cognitiveFields){
+    const group=el("label"),head=el("span",label,"slider-label"),out=el("output");out.dataset.key=key;head.append(out);
+    const input=el("input");input.type="range";input.name=key;input.min=0;input.max=1;input.step=.05;
+    input.addEventListener("input",()=>out.textContent=Math.round(Number(input.value)*100)+" %");
+    group.append(head,input);cognitionSliders.append(group);
+  }
+  cognitionSection.append(cognitionSliders);form.append(cognitionSection);
   const voiceSection=el("section",undefined,"voice-section");voiceSection.append(el("h3","Voz de ElevenLabs"));
   const voiceId=el("label","Identificador de voz"),voiceInput=el("input");voiceInput.name="voice_id";voiceInput.required=true;voiceInput.pattern="[A-Za-z0-9_\\-]{10,100}";voiceId.append(voiceInput);
   const voiceLink=el("a","Abrir la voz en ElevenLabs","profile-voice-link");voiceLink.href="https://elevenlabs.io/voices/"+encodeURIComponent(profile.settings.voice_id);voiceLink.target="_blank";voiceLink.rel="noreferrer";

@@ -1,6 +1,7 @@
 """Stateful turn-taking policies. The editorial cursor always remains authoritative."""
 import re
 from .models import Acting
+from . import showrunner
 
 BASE={"happiness":.5,"curiosity":.55,"fear":.1,"annoyance":.1,"tenderness":.4}
 EMOTIONS={"happy":"happiness","amused":"happiness","relieved":"happiness","curious":"curiosity",
@@ -42,38 +43,54 @@ def repetition(text,turns):
     return False
 
 
-def scene_direction(request,turns,profile,speaker):
-    """A local subdirector: suggest a moment to JEV without a network call.
-
-    The decision stays within allowed intents/interactions and never moves the
-    approved script cursor or invents a spoken contribution.
-    """
+def scene_direction(request,turns,profile,speaker,relationship=None,has_memory=False,at_boundary=False):
+    """Bounded local direction; JEV can choose among relevant acts, not move the cursor."""
     options=["advance","question","challenge","interpret","reassure","humor"]
     recent=[t for t in turns[-8:] if not t.comment_id and t.action in {"narrate","banter"}]
     last=recent[-1] if recent else None
-    traits=profile.settings.interaction
+    # A question or contrast should never be carried over a chat interruption.
+    immediate=last if last is not None and turns and last is turns[-1] else None
+    traits=profile.settings.interaction;cognition=profile.settings.cognition
     state=emotional_state(recent)
-    last_emotion=last.dialogue.performance.emotion if last else "neutral"
-    # Avoid levity during fear or grief; preserve room for a serious silence.
-    if request.genre=="horror" or last_emotion in {"sad","afraid","worried"}:
+    relation=relationship or showrunner.relationship_state(recent)
+    last_emotion=immediate.dialogue.performance.emotion if immediate else "neutral"
+    prior_intent=immediate.decision.intent if immediate else None
+    if request.genre=="horror" or last_emotion in {"sad","afraid","worried"} or relation["tension"]>=.38:
         options.remove("humor")
+    if has_memory and request.source_kind!="factual":options.append("recall")
+    if at_boundary:options.append("transition")
     mine=[t.decision.intent for t in recent if t.speaker==speaker and t.decision.intent]
-    if last and last.dialogue.text.rstrip().endswith("?"):
-        recommended="interpret";moment="reply";why="Hay una pregunta pendiente; responder antes de abrir otra."
+    if immediate and immediate.speaker!=speaker and immediate.dialogue.text.rstrip().endswith("?"):
+        options=[k for k in options if k not in {"question","challenge","humor","recall","transition"}]
+        options.extend(["answer","clarify"])
+        recommended="answer";moment="reply";why="Pregunta pendiente del otro; responderla o aclarar el punto sin inventar una respuesta."
+    elif relation["tension"]>=.38:
+        options=[k for k in options if k not in {"challenge","humor","question","recall"}]
+        options.append("reconcile")
+        recommended="reconcile";moment="quiet";why="Tensión de actuación acumulada: escuchar y buscar un puente concreto, manteniendo una postura propia."
     elif last_emotion in {"afraid","worried","sad"}:
-        recommended="reassure" if traits.patience>=.5 else "interpret";moment="quiet";why="La emoción requiere escucha, una reacción específica o silencio intencional."
+        options=[k for k in options if k not in {"challenge","humor","question"}]
+        recommended="reassure" if cognition.empathy>=.65 else "interpret";moment="quiet";why="La emoción requiere escucha, una reacción específica o silencio intencional."
+    elif prior_intent=="challenge" and immediate.speaker!=speaker:
+        options.extend(["concede","clarify"])
+        recommended="concede" if cognition.openness>=.7 else "clarify"
+        moment="consider";why="Responder al argumento y reconocer un punto válido si corresponde; no fingir que ambos coinciden."
     elif request.genre=="horror":
         recommended="interpret";moment="suspense";why="Conservar la tensión sin anticipar la siguiente pista."
-    elif request.genre=="debate" or (traits.impulsiveness>=.6 and last and last.speaker!=speaker):
+    elif request.genre=="comedy" and cognition.playfulness>=.55:
+        recommended="humor";moment="playful";why="Cabe complicidad breve vinculada a lo que se acaba de decir."
+    elif request.genre=="debate" or (cognition.assertiveness>=.7 and traits.impulsiveness>=.6 and immediate and immediate.speaker!=speaker):
         recommended="challenge";moment="contrast";why="Ofrecer una perspectiva propia si hay un argumento concreto, no un desacuerdo artificial."
-    elif request.genre=="comedy" or (traits.impulsiveness>=.6 and last_emotion in {"happy","amused"}):
+    elif at_boundary:
+        recommended="transition";moment="transition";why="Conectar lo que se acaba de conversar con el punto vigente sin anunciar un cambio técnico."
+    elif cognition.playfulness>=.7 and last_emotion in {"happy","amused"}:
         recommended="humor";moment="playful";why="Cabe complicidad breve vinculada a lo que se acaba de decir."
     else:
-        recommended="advance";moment="develop";why="Avanzar una idea concreta y variar quién inicia."
+        recommended="advance" if cognition.initiative>=.5 else "interpret";moment="develop";why="Avanzar una idea concreta y variar quién inicia."
     if recommended not in options:recommended="interpret"
-    if len(mine)>=2 and mine[-1]==mine[-2]==recommended:
+    if moment not in {"reply","quiet","consider"} and len(mine)>=2 and mine[-1]==mine[-2]==recommended:
         recommended="advance" if recommended!="advance" else "interpret"
         moment="variety";why="Evitar repetir la misma intención en las últimas intervenciones del personaje."
     return {"moment":moment,"recommended_intent":recommended,"reason":why,
             "recent_intents":mine[-3:],"character_emotion":state[speaker]["emotion"],
-            "intent_options":options}
+            "intent_options":list(dict.fromkeys(options))}

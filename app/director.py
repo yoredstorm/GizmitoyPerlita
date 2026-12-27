@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -218,6 +218,11 @@ class Episode:
                 "returning_viewer_turns": sum(bool(t.audience_recall and t.audience_recall.returning) for t in self.turns),
             },
         }
+        # UI and archive state exclude unheard audio. Context below may use a
+        # projected sequence for prefetch but never commits it as actual.
+        seed=self.plan.learning_context.get("relationship_baseline") if self.plan and self.request.cross_episode_memory else None
+        result["relationship_state"]=showrunner.relationship_state(self.turns,seed,
+                    confirmed=self.request.track_playback and self.request.audio_enabled)
         result["post_evaluation"]=program_memory.evaluate(result) if self.complete else None
         return result
 
@@ -295,6 +300,12 @@ class Episode:
                     if refs:context["program_memories"]=refs
                 learning=self.store.program_learning(self.request.mode,self.request.genre,self.id)
                 if learning:context["program_learning"]=learning
+        if not comment and not self.is_story:
+            learning=context.get("program_learning",{})
+            context["relationship_state"]=showrunner.relationship_state(self.turns,learning.get("relationship_baseline"))
+            context["cognitive_state"]=showrunner.cognitive_state(self.turns)
+            if self.plan and self.cursor<len(self.plan.narrative_map):
+                context["scene_target"]=self.plan.narrative_map[self.cursor]
         return context
 
     def last_heard_reaction(self):
@@ -361,6 +372,7 @@ class Episode:
                 kind=next((k for k in preferred if k in allowed and (k!="reaction" or len(line.reaction_text.split())<=5)),"none")
             decision=self.policy(self.scripted_action(),"Réplica del guion aprobado; sin espera de una nueva inferencia.")
             decision.interaction=kind
+            decision.intent=line.intent
             decision.interaction_reason="Reacción prevista y revisada en el guion." if kind!="none" else "Intercambio directo entre presentadores."
             return decision,None
         decision_context=self.context(candidate,reveal_story=not bool(candidate))
@@ -368,7 +380,8 @@ class Episode:
                                  "interaction_profiles":{k:p.settings.interaction.model_dump() for k,p in profiles.items()}})
         direction={}
         if not candidate and (self.is_autonomous or (self.request.fluid_dialogue and not self.is_podcast and not self.is_story)):
-            direction=conversation.scene_direction(self.request,self.turns,profiles[speaker],speaker)
+            direction=conversation.scene_direction(self.request,self.turns,profiles[speaker],speaker,decision_context.get("relationship_state"),
+                bool(decision_context.get("program_memories")),self.turns_in_beat==0 and self.cursor>0)
             # Quiet/suspense moments can still use a timed dramatic pause, but
             # cannot be filled with spoken interruptions solely for variety.
             if direction["moment"]=="quiet":
@@ -476,6 +489,11 @@ class Episode:
             speaker=self.turns[-1].speaker;other="perlita" if speaker=="gizmito" else "gizmito"
             # Interaction was selected for the opposite listener; recalculate eligibility.
             if decision.interaction not in dynamics.options(self.request,self.turns,profiles[other]):decision.interaction="none"
+            # Floor was chosen for the previous speaker, so the other
+            # character's intention is not attributed to them.
+            decision.direction=conversation.scene_direction(self.request,self.turns,profiles[speaker],speaker)
+            decision.intent=decision.direction["recommended_intent"];decision.intent_confidence=None;decision.intent_probabilities={}
+            decision.reason+=" Intención ajustada a quien conserva la palabra."
         if (self.is_story or self.is_podcast or buffered_chat) and action in {"answer_comment","comment_followup"}:
             if action=="answer_comment":
                 speaker=self.request.narrator if buffered_chat and self.is_podcast else "gizmito" if buffered_chat and not self.is_story else other
@@ -512,12 +530,14 @@ class Episode:
         script_ref=None
         if self.is_podcast and comment is None:
             line=self.script_line()
+            if not self.is_autonomous and line.intent:decision.intent=line.intent
             script_ref=ScriptReference(revision=self.plan.revision,segment_index=self.cursor+1,line_index=self.turns_in_beat+1,
                                        source_index=self.plan.draft.segments[self.cursor].source_index)
             actual_provider="script"
             if self.is_autonomous and force_script:
                 script_ref.delivery="fallback"
                 script_ref.adaptation_note="Reserva de emisión baja; se conserva el punto aprobado para mantener continuidad."
+                decision.intent=line.intent
                 generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,"none"),self.plan.model)
             elif self.is_autonomous:
                 # Supply only this approved point, not the entire story or
@@ -529,6 +549,8 @@ class Episode:
                 if self.request.sound_enabled and line.sound_design:
                     context["sound_plan"]=[p.model_dump() for p in line.sound_design]
                 generated,actual_provider=await self.autonomous_dialogue(line,context,decision,script_ref)
+                if script_ref.delivery!="autonomous":
+                    decision.intent=line.intent;decision.intent_confidence=None;decision.intent_probabilities={}
             else:
                 generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,decision.interaction),self.plan.model)
         else:

@@ -146,7 +146,7 @@ class Memory130(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(opts["moment"],"quiet")
         self.assertNotIn("humor",opts["intent_options"])
         last.dialogue.text="¿Qué piensas?"
-        self.assertEqual(conversation.scene_direction(ep.request,[last],profiles["perlita"],"perlita")["recommended_intent"],"interpret")
+        self.assertEqual(conversation.scene_direction(ep.request,[last],profiles["perlita"],"perlita")["recommended_intent"],"answer")
         stored=self.store.profiles()
         self.store.update_profile("gizmito",stored["gizmito"].version,stored["gizmito"].settings.model_copy(update={"personality":"Personalidad personalizada"}))
         self.store.update_profile("perlita",stored["perlita"].version,stored["perlita"].settings.model_copy(update={"personality":LEGACY_PERSONALITIES["perlita"]}))

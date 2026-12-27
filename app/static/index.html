@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c0d11">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=1.3.0">
+  <link rel="stylesheet" href="/styles.css?v=1.4.0">
 </head>
 <body>
 <header class="masthead">
@@ -171,6 +171,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <section class="stat-strip" aria-label="Métricas de sesión">
       <div><span>Intervenciones</span><strong id="metric-turns">0</strong></div><div><span>Chat atendido</span><strong id="metric-answered">0</strong></div><div><span>Recuerdos usados</span><strong id="metric-recall">0</strong></div><div><span>Audios</span><strong id="metric-audio">0</strong></div><div><span>Reproducidos</span><strong id="metric-airing">0</strong></div><div><span>Tokens Novita</span><strong id="metric-novita">0</strong></div><div><span>Tokens JEV</span><strong id="metric-jev">0</strong></div>
     </section>
+    <section id="relationship-state" class="paper relationship-panel" hidden aria-label="Dinámica entre hermanos"></section>
     <section id="episode-delivery" class="paper episode-delivery" hidden aria-label="Episodio terminado">
       <div class="section-head"><div><p class="kicker">PRODUCCIÓN</p><h2>Episodio terminado</h2><p class="hint" id="delivery-status"></p></div></div>
       <div class="delivery-actions">
@@ -193,6 +194,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
       <section class="paper inspector"><div class="section-head"><div><p class="kicker">DIRECCIÓN</p><h2>Inspector de actuación</h2></div><button id="copy" class="button outline small-button" disabled>Copiar JSON</button></div>
         <label for="turn-select">Intervención</label><select id="turn-select" disabled><option>Sin intervenciones</option></select>
         <div id="signal-cards" class="signals"><p class="empty">Selecciona un turno para ver sus señales.</p></div>
+        <div id="editorial-turn-feedback" class="editorial-turn-feedback" hidden></div>
         <div id="story-source" class="story-source" hidden></div>
         <div id="timeline" class="timeline-panel" hidden></div>
         <div class="inspector-actions"><button id="play-turn" class="button outline" disabled>▶ Audio del turno</button><button id="alignment" class="button outline" disabled>Ver tiempos</button></div>
@@ -239,7 +241,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <ol data-op="history-list"></ol>
   </details>
 </aside>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.3.0</span></footer>
-<script type="module" src="/app.js?v=1.3.0"></script>
+<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.4.0</span></footer>
+<script type="module" src="/app.js?v=1.4.0"></script>
 </body>
 </html>

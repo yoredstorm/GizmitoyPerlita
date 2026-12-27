@@ -214,7 +214,7 @@ def dialog_from_line(line,genre,kind):
 
 
 async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=None,store=None,episode_id=""):
-    from . import providers, progress, soundstage
+    from . import providers, progress, soundstage, showrunner
     progress.report("source","Organizando el material de referencia")
     blocks=source_blocks(request)
     checks=[];attempted=applied=False
@@ -225,7 +225,9 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
         if request.source_kind!="factual":
             memories=store.retrieve_program(request.mode,request.title+" "+request.guide[:2500],episode_id)
         learning=store.program_learning(request.mode,request.genre,episode_id)
-    review_kwargs={"memories":memories} if memories else {}
+    bible={k:p.settings.model_dump(exclude={"voice","voice_id"}) for k,p in profiles.items()}
+    review_kwargs={"profiles":bible}
+    if memories:review_kwargs["memories"]=memories
     if request.mode=="live":
         kwargs={"sound_feedback":sound_feedback} if sound_feedback else {}
         if memories:kwargs["memories"]=memories
@@ -276,7 +278,8 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
     progress.report("validate","Comprobando el guion final")
     validate_draft(draft,request,blocks)
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,
-        repair_attempted=attempted,repair_applied=applied,memory_context=memories,learning_context=learning,provider=provider,model=model,revision=revision,
+        repair_attempted=attempted,repair_applied=applied,memory_context=memories,learning_context=learning,character_bible=bible,
+        narrative_map=showrunner.narrative_map(request.genre,len(blocks) or 3),preflight=showrunner.preflight(draft),provider=provider,model=model,revision=revision,
         planning_input_tokens=i,planning_output_tokens=o,review_input_tokens=ri,review_output_tokens=ro)
 
 
@@ -286,7 +289,7 @@ async def recheck_plan(request,previous):
     if request.mode!="live":raise ValueError("La revisión con JEV solo está disponible en el modo IA real.")
     validate_draft(previous.draft.model_copy(deep=True),request,previous.source_blocks)
     progress.report("review","Reintentando solo la revisión JEV")
-    result=await providers.review_editorial(request,previous.source_blocks,previous.draft,**({"memories":previous.memory_context} if previous.memory_context else {}))
+    result=await providers.review_editorial(request,previous.source_blocks,previous.draft,**({"memories":previous.memory_context} if previous.memory_context else {}),**({"profiles":previous.character_bible} if previous.character_bible else {}))
     review,note,ri,ro=result
     return previous.model_copy(update={"review":review,"review_note":note,"review_checks":getattr(result,"checks",[]),
         "revision":previous.revision+1,"review_input_tokens":previous.review_input_tokens+ri,
@@ -294,7 +297,7 @@ async def recheck_plan(request,previous):
 
 
 async def update_plan(request,previous,draft):
-    from . import providers, progress, soundstage
+    from . import providers, progress, soundstage, showrunner
     progress.report("validate","Comprobando los cambios del guion")
     blocks=source_blocks(request)
     for segment in draft.segments:
@@ -310,9 +313,10 @@ async def update_plan(request,previous,draft):
     if request.sound_enabled:soundstage.enrich_script(draft,request,fill=False)
     checks=[]
     if request.mode=="live":
-        result=await providers.review_editorial(request,blocks,draft,**({"memories":previous.memory_context} if previous.memory_context else {}))
+        result=await providers.review_editorial(request,blocks,draft,**({"memories":previous.memory_context} if previous.memory_context else {}),**({"profiles":previous.character_bible} if previous.character_bible else {}))
         review,note,ri,ro=result;checks=getattr(result,"checks",[])
     else:review,note,ri,ro="demo","Ensayo técnico editado; sin generación ni revisión real de IA.",0,0
-    return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,memory_context=previous.memory_context,learning_context=previous.learning_context,provider=previous.provider,model=previous.model,
+    return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,memory_context=previous.memory_context,learning_context=previous.learning_context,character_bible=previous.character_bible,
+        narrative_map=previous.narrative_map or showrunner.narrative_map(request.genre,len(blocks) or 3),preflight=showrunner.preflight(draft),provider=previous.provider,model=previous.model,
         revision=previous.revision+1,planning_input_tokens=previous.planning_input_tokens,planning_output_tokens=previous.planning_output_tokens,
         review_input_tokens=previous.review_input_tokens+ri,review_output_tokens=previous.review_output_tokens+ro)

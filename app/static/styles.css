@@ -512,3 +512,6 @@ body:has(.operation-progress:not([hidden])) .toast{bottom:auto;top:86px}
 .evaluation-host p{margin:0}
 .evaluation-host progress{width:100%;accent-color:#ab8152;height:10px}
 @media(max-width:600px){.program-memory-form{grid-template-columns:1fr}}
+
+/* Creative direction */
+.relationship-panel{margin:16px 0;padding:20px}.relationship-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:18px}.relationship-meter progress{width:100%;height:9px;accent-color:#a66d53}.relationship-meter .slider-label{display:flex;justify-content:space-between;gap:8px}.editorial-turn-feedback{padding:12px 0;display:grid;gap:7px}.editorial-turn-feedback[hidden],.relationship-panel[hidden]{display:none}

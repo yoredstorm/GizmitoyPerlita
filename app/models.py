@@ -15,7 +15,8 @@ SourceKind = Literal["story","topic","factual"]
 VoiceDirection = Literal["classic","expressive"]
 PodcastRhythm = Literal["classic","dynamic","extended"]
 PodcastExecution = Literal["scripted","autonomous"]
-ConversationIntent = Literal["introduce","advance","question","challenge","interpret","reassure","humor","conclude"]
+ConversationIntent = Literal["introduce","advance","question","challenge","interpret","reassure","humor","conclude","answer","clarify","concede","reconcile","recall","transition"]
+EditorialRating = Literal["excellent","mechanical","out_of_character","repetitive","good_humor","poor_interrupt","good_contrast","clear_answer"]
 Genre = Literal["casual", "horror", "comedy", "debate", "storytelling", "audience"]
 InteractionKind = Literal["none", "interrupt", "reaction", "overlap", "nonverbal", "suspense_pause"]
 
@@ -113,6 +114,14 @@ class InteractionSettings(StrictModel):
     patience: float = Field(default=.5, ge=0, le=1)
     interruptions: float = Field(default=.5, ge=0, le=1)
 
+class CognitiveSettings(StrictModel):
+    assertiveness: float = Field(default=.5, ge=0, le=1)
+    empathy: float = Field(default=.7, ge=0, le=1)
+    playfulness: float = Field(default=.5, ge=0, le=1)
+    openness: float = Field(default=.6, ge=0, le=1)
+    competitiveness: float = Field(default=.4, ge=0, le=1)
+    initiative: float = Field(default=.5, ge=0, le=1)
+
 class ProfileSettings(StrictModel):
     identity: clean(1, 1500)
     personality: clean(1, 1500)
@@ -122,6 +131,9 @@ class ProfileSettings(StrictModel):
     voice_id: Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9_-]{10,100}$")]
     voice: VoiceSettings
     interaction: InteractionSettings = Field(default_factory=InteractionSettings)
+    cognition: CognitiveSettings = Field(default_factory=CognitiveSettings)
+    preferences: clean(0,1500) = ""
+    positions: clean(0,1500) = ""
 
 class CharacterProfile(StrictModel):
     character: Character
@@ -304,6 +316,7 @@ class StoryReference(StrictModel):
 
 class ScriptLine(StrictModel):
     speaker: Character
+    intent: ConversationIntent | None = None
     text: clean(1, 600)
     tone: Tone = "warm"
     emotion: Emotion = "neutral"
@@ -343,6 +356,9 @@ class EditorialPlan(StrictModel):
     repair_applied: bool = False
     memory_context: list[dict] = Field(default_factory=list,max_length=4)
     learning_context: dict = Field(default_factory=dict)
+    character_bible: dict = Field(default_factory=dict)
+    narrative_map: list[dict] = Field(default_factory=list,max_length=8)
+    preflight: dict = Field(default_factory=dict)
     provider: Literal["novita","demo"]
     model: str | None = None
     revision: int = Field(default=1,ge=1)
@@ -441,4 +457,5 @@ class Turn(StrictModel):
     studio_audience: Literal["off","bookends","live"] = "off"
     character_state: dict = Field(default_factory=dict)
     memory_references: list[dict] = Field(default_factory=list,max_length=4)
+    editorial_feedback: EditorialRating | None = None
     created_at: str
