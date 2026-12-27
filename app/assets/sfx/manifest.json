@@ -9960,8 +9960,1149 @@
           -3.16
         ]
       ]
+    },
+    {
+      "category": "rain",
+      "variant": 5,
+      "id": "rain_05",
+      "file": "rain_05.mp3",
+      "duration_ms": 12000,
+      "sha256": "ac5a42628b5f7fe989157e86df7ef0b0e3dc7019033e3d48116c2d1de36d2a57",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "rain_01",
+        "rain_02",
+        "rain_03",
+        "rain_04"
+      ],
+      "loudness_lufs": -31.2,
+      "peak_dbfs": -12.9,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -35.95,
+          -21.88
+        ],
+        [
+          250,
+          -32.17,
+          -14.63
+        ],
+        [
+          500,
+          -31.01,
+          -13.59
+        ],
+        [
+          750,
+          -30.78,
+          -13.59
+        ],
+        [
+          1000,
+          -30.58,
+          -13.59
+        ],
+        [
+          1250,
+          -30.46,
+          -13.59
+        ],
+        [
+          1500,
+          -30.17,
+          -13.1
+        ],
+        [
+          1800,
+          -30.17,
+          -12.43
+        ],
+        [
+          2000,
+          -30.43,
+          -12.43
+        ],
+        [
+          2500,
+          -30.47,
+          -12.43
+        ],
+        [
+          3000,
+          -30.57,
+          -12.43
+        ],
+        [
+          4000,
+          -30.19,
+          -11.86
+        ],
+        [
+          6500,
+          -31.0,
+          -11.86
+        ],
+        [
+          12000,
+          -32.32,
+          -11.86
+        ]
+      ]
+    },
+    {
+      "category": "rain",
+      "variant": 6,
+      "id": "rain_06",
+      "file": "rain_06.mp3",
+      "duration_ms": 12000,
+      "sha256": "9b744f1c55b4dcbdca110905a13db92a4f70c70131b9e34610bf29ab36da840a",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "rain_01",
+        "rain_02",
+        "rain_03",
+        "rain_04"
+      ],
+      "loudness_lufs": -31.8,
+      "peak_dbfs": -13.7,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -34.63,
+          -17.02
+        ],
+        [
+          250,
+          -32.62,
+          -17.02
+        ],
+        [
+          500,
+          -30.63,
+          -14.16
+        ],
+        [
+          750,
+          -30.38,
+          -12.8
+        ],
+        [
+          1000,
+          -30.1,
+          -12.8
+        ],
+        [
+          1250,
+          -30.34,
+          -12.8
+        ],
+        [
+          1500,
+          -30.21,
+          -12.8
+        ],
+        [
+          1800,
+          -30.19,
+          -12.8
+        ],
+        [
+          2000,
+          -30.4,
+          -12.8
+        ],
+        [
+          2500,
+          -30.19,
+          -12.8
+        ],
+        [
+          3000,
+          -30.41,
+          -12.8
+        ],
+        [
+          4000,
+          -31.04,
+          -12.8
+        ],
+        [
+          6500,
+          -32.05,
+          -12.8
+        ],
+        [
+          12000,
+          -32.98,
+          -12.8
+        ]
+      ]
+    },
+    {
+      "category": "wind",
+      "variant": 5,
+      "id": "wind_05",
+      "file": "wind_05.mp3",
+      "duration_ms": 12000,
+      "sha256": "28c0f1f8acbbc6f577c65b63c02338c6aed72cb7059c707521fd3d71a1642700",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "wind_01",
+        "wind_02",
+        "wind_03",
+        "wind_04"
+      ],
+      "loudness_lufs": -33.2,
+      "peak_dbfs": -17.2,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -30.91,
+          -21.53
+        ],
+        [
+          250,
+          -27.15,
+          -16.94
+        ],
+        [
+          500,
+          -28.13,
+          -16.94
+        ],
+        [
+          750,
+          -29.85,
+          -16.94
+        ],
+        [
+          1000,
+          -30.95,
+          -16.94
+        ],
+        [
+          1250,
+          -30.49,
+          -16.94
+        ],
+        [
+          1500,
+          -30.46,
+          -16.94
+        ],
+        [
+          1800,
+          -30.71,
+          -16.94
+        ],
+        [
+          2000,
+          -30.75,
+          -16.94
+        ],
+        [
+          2500,
+          -30.75,
+          -16.94
+        ],
+        [
+          3000,
+          -30.85,
+          -16.94
+        ],
+        [
+          4000,
+          -30.76,
+          -16.94
+        ],
+        [
+          6500,
+          -30.71,
+          -16.94
+        ],
+        [
+          12000,
+          -30.65,
+          -16.24
+        ]
+      ]
+    },
+    {
+      "category": "wind",
+      "variant": 6,
+      "id": "wind_06",
+      "file": "wind_06.mp3",
+      "duration_ms": 12000,
+      "sha256": "193ed6da12237dafbfdb7c1b526c3c8578189089fbb47c8c6156d26c6f2c2def",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "wind_01",
+        "wind_02",
+        "wind_03",
+        "wind_04"
+      ],
+      "loudness_lufs": -33.8,
+      "peak_dbfs": -17.1,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -34.96,
+          -23.43
+        ],
+        [
+          250,
+          -31.11,
+          -19.82
+        ],
+        [
+          500,
+          -32.63,
+          -19.82
+        ],
+        [
+          750,
+          -30.08,
+          -17.94
+        ],
+        [
+          1000,
+          -29.67,
+          -17.94
+        ],
+        [
+          1250,
+          -30.03,
+          -17.94
+        ],
+        [
+          1500,
+          -30.49,
+          -17.94
+        ],
+        [
+          1800,
+          -29.59,
+          -17.1
+        ],
+        [
+          2000,
+          -29.95,
+          -17.1
+        ],
+        [
+          2500,
+          -30.81,
+          -17.1
+        ],
+        [
+          3000,
+          -30.49,
+          -17.1
+        ],
+        [
+          4000,
+          -30.58,
+          -17.06
+        ],
+        [
+          6500,
+          -30.68,
+          -16.49
+        ],
+        [
+          12000,
+          -30.91,
+          -16.06
+        ]
+      ]
+    },
+    {
+      "category": "room_tone",
+      "variant": 5,
+      "id": "room_tone_05",
+      "file": "room_tone_05.mp3",
+      "duration_ms": 12000,
+      "sha256": "c906ae33ec18d1211166d7014ec36f8e095ec2698f2a3640fc1fda29caf1df53",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "room_tone_01",
+        "room_tone_02",
+        "room_tone_03",
+        "room_tone_04"
+      ],
+      "loudness_lufs": -36.5,
+      "peak_dbfs": -18.4,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -33.19,
+          -23.58
+        ],
+        [
+          250,
+          -29.9,
+          -19.14
+        ],
+        [
+          500,
+          -30.03,
+          -19.14
+        ],
+        [
+          750,
+          -30.69,
+          -19.14
+        ],
+        [
+          1000,
+          -30.83,
+          -18.84
+        ],
+        [
+          1250,
+          -30.27,
+          -18.84
+        ],
+        [
+          1500,
+          -30.58,
+          -18.84
+        ],
+        [
+          1800,
+          -30.86,
+          -18.84
+        ],
+        [
+          2000,
+          -30.9,
+          -18.84
+        ],
+        [
+          2500,
+          -30.93,
+          -18.84
+        ],
+        [
+          3000,
+          -30.94,
+          -18.84
+        ],
+        [
+          4000,
+          -30.53,
+          -17.5
+        ],
+        [
+          6500,
+          -30.66,
+          -17.5
+        ],
+        [
+          12000,
+          -30.5,
+          -17.37
+        ]
+      ]
+    },
+    {
+      "category": "room_tone",
+      "variant": 6,
+      "id": "room_tone_06",
+      "file": "room_tone_06.mp3",
+      "duration_ms": 12000,
+      "sha256": "ab79c5cd6d50940e57d316173c3d13fb7c3a7c5bb26d184bcf5add77b0565526",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "room_tone_01",
+        "room_tone_02",
+        "room_tone_03",
+        "room_tone_04"
+      ],
+      "loudness_lufs": -36.5,
+      "peak_dbfs": -17.9,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -33.31,
+          -23.37
+        ],
+        [
+          250,
+          -31.04,
+          -20.91
+        ],
+        [
+          500,
+          -28.42,
+          -16.89
+        ],
+        [
+          750,
+          -29.57,
+          -16.89
+        ],
+        [
+          1000,
+          -30.2,
+          -16.89
+        ],
+        [
+          1250,
+          -29.86,
+          -16.89
+        ],
+        [
+          1500,
+          -30.24,
+          -16.89
+        ],
+        [
+          1800,
+          -30.45,
+          -16.89
+        ],
+        [
+          2000,
+          -30.26,
+          -16.89
+        ],
+        [
+          2500,
+          -30.51,
+          -16.89
+        ],
+        [
+          3000,
+          -30.61,
+          -16.89
+        ],
+        [
+          4000,
+          -30.61,
+          -16.89
+        ],
+        [
+          6500,
+          -30.6,
+          -16.89
+        ],
+        [
+          12000,
+          -30.62,
+          -16.89
+        ]
+      ]
+    },
+    {
+      "category": "forest",
+      "variant": 5,
+      "id": "forest_05",
+      "file": "forest_05.mp3",
+      "duration_ms": 12000,
+      "sha256": "19bd9f4f7143481a646c6279df0229a65c29f8d87aaca0cd3db6679f68162c0d",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "forest_01",
+        "forest_02",
+        "forest_03",
+        "forest_04"
+      ],
+      "loudness_lufs": -28.1,
+      "peak_dbfs": -11.2,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -31.2,
+          -19.23
+        ],
+        [
+          250,
+          -29.07,
+          -12.58
+        ],
+        [
+          500,
+          -28.53,
+          -12.58
+        ],
+        [
+          750,
+          -29.98,
+          -12.58
+        ],
+        [
+          1000,
+          -30.96,
+          -12.58
+        ],
+        [
+          1250,
+          -30.24,
+          -10.85
+        ],
+        [
+          1500,
+          -30.67,
+          -10.85
+        ],
+        [
+          1800,
+          -31.24,
+          -10.85
+        ],
+        [
+          2000,
+          -31.02,
+          -10.85
+        ],
+        [
+          2500,
+          -30.87,
+          -10.85
+        ],
+        [
+          3000,
+          -30.72,
+          -10.85
+        ],
+        [
+          4000,
+          -30.57,
+          -10.85
+        ],
+        [
+          6500,
+          -31.04,
+          -10.85
+        ],
+        [
+          12000,
+          -30.81,
+          -10.85
+        ]
+      ]
+    },
+    {
+      "category": "forest",
+      "variant": 6,
+      "id": "forest_06",
+      "file": "forest_06.mp3",
+      "duration_ms": 12000,
+      "sha256": "f73081668a40ce0bdf03a7afc6b31e233814a1848b8b8500651784143538de50",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "forest_01",
+        "forest_02",
+        "forest_03",
+        "forest_04"
+      ],
+      "loudness_lufs": -27.7,
+      "peak_dbfs": -11.7,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -33.36,
+          -20.33
+        ],
+        [
+          250,
+          -33.58,
+          -16.94
+        ],
+        [
+          500,
+          -29.06,
+          -12.09
+        ],
+        [
+          750,
+          -29.07,
+          -11.24
+        ],
+        [
+          1000,
+          -30.1,
+          -11.24
+        ],
+        [
+          1250,
+          -29.65,
+          -11.24
+        ],
+        [
+          1500,
+          -30.12,
+          -11.24
+        ],
+        [
+          1800,
+          -30.82,
+          -11.24
+        ],
+        [
+          2000,
+          -30.64,
+          -11.24
+        ],
+        [
+          2500,
+          -30.48,
+          -11.24
+        ],
+        [
+          3000,
+          -30.21,
+          -11.24
+        ],
+        [
+          4000,
+          -30.91,
+          -11.24
+        ],
+        [
+          6500,
+          -30.51,
+          -10.87
+        ],
+        [
+          12000,
+          -30.65,
+          -10.87
+        ]
+      ]
+    },
+    {
+      "category": "night",
+      "variant": 5,
+      "id": "night_05",
+      "file": "night_05.mp3",
+      "duration_ms": 12000,
+      "sha256": "4a786700668d7880e091b7b111d80a9be78520fd5f5be9ddc6481d6eebd3d72b",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "night_01",
+        "night_02",
+        "night_03",
+        "night_04"
+      ],
+      "loudness_lufs": -28.1,
+      "peak_dbfs": -11.0,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -34.69,
+          -22.07
+        ],
+        [
+          250,
+          -33.5,
+          -22.07
+        ],
+        [
+          500,
+          -32.2,
+          -19.32
+        ],
+        [
+          750,
+          -31.17,
+          -16.8
+        ],
+        [
+          1000,
+          -31.64,
+          -16.8
+        ],
+        [
+          1250,
+          -31.46,
+          -16.8
+        ],
+        [
+          1500,
+          -31.42,
+          -16.8
+        ],
+        [
+          1800,
+          -31.49,
+          -16.8
+        ],
+        [
+          2000,
+          -31.55,
+          -16.8
+        ],
+        [
+          2500,
+          -31.33,
+          -16.8
+        ],
+        [
+          3000,
+          -31.57,
+          -16.8
+        ],
+        [
+          4000,
+          -30.93,
+          -14.81
+        ],
+        [
+          6500,
+          -30.37,
+          -10.02
+        ],
+        [
+          12000,
+          -30.48,
+          -10.02
+        ]
+      ]
+    },
+    {
+      "category": "night",
+      "variant": 6,
+      "id": "night_06",
+      "file": "night_06.mp3",
+      "duration_ms": 12000,
+      "sha256": "bf230b19a1c2aade9d0d6956039663fcd267ff4aa6accfe3fe0daed0e76d99c3",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "night_01",
+        "night_02",
+        "night_03",
+        "night_04"
+      ],
+      "loudness_lufs": -27.9,
+      "peak_dbfs": -11.6,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -37.63,
+          -23.98
+        ],
+        [
+          250,
+          -35.68,
+          -22.18
+        ],
+        [
+          500,
+          -31.46,
+          -15.52
+        ],
+        [
+          750,
+          -31.48,
+          -15.52
+        ],
+        [
+          1000,
+          -31.17,
+          -15.52
+        ],
+        [
+          1250,
+          -30.93,
+          -15.52
+        ],
+        [
+          1500,
+          -31.07,
+          -15.52
+        ],
+        [
+          1800,
+          -30.55,
+          -15.52
+        ],
+        [
+          2000,
+          -30.73,
+          -15.52
+        ],
+        [
+          2500,
+          -30.33,
+          -15.52
+        ],
+        [
+          3000,
+          -30.26,
+          -15.52
+        ],
+        [
+          4000,
+          -30.13,
+          -15.52
+        ],
+        [
+          6500,
+          -30.23,
+          -10.62
+        ],
+        [
+          12000,
+          -30.3,
+          -10.62
+        ]
+      ]
+    },
+    {
+      "category": "traffic",
+      "variant": 5,
+      "id": "traffic_05",
+      "file": "traffic_05.mp3",
+      "duration_ms": 12000,
+      "sha256": "8d075b94fa4819829fa79ae6ccd8db6104204e229960aee651b071bbe6e66c91",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "traffic_01",
+        "traffic_02",
+        "traffic_03",
+        "traffic_04"
+      ],
+      "loudness_lufs": -34.3,
+      "peak_dbfs": -17.1,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -33.35,
+          -22.0
+        ],
+        [
+          250,
+          -31.33,
+          -20.76
+        ],
+        [
+          500,
+          -30.23,
+          -17.87
+        ],
+        [
+          750,
+          -29.9,
+          -17.39
+        ],
+        [
+          1000,
+          -29.85,
+          -17.39
+        ],
+        [
+          1250,
+          -29.79,
+          -17.39
+        ],
+        [
+          1500,
+          -29.83,
+          -17.39
+        ],
+        [
+          1800,
+          -30.13,
+          -17.39
+        ],
+        [
+          2000,
+          -30.42,
+          -17.39
+        ],
+        [
+          2500,
+          -30.69,
+          -17.39
+        ],
+        [
+          3000,
+          -30.62,
+          -17.39
+        ],
+        [
+          4000,
+          -30.88,
+          -16.32
+        ],
+        [
+          6500,
+          -31.7,
+          -16.32
+        ],
+        [
+          12000,
+          -31.35,
+          -16.06
+        ]
+      ]
+    },
+    {
+      "category": "traffic",
+      "variant": 6,
+      "id": "traffic_06",
+      "file": "traffic_06.mp3",
+      "duration_ms": 12000,
+      "sha256": "47a44b3e7beef8896e73e4489af835e74b89c01902cfd7be56f90cc34ce7d253",
+      "bytes": 96591,
+      "provider": "ElevenLabs",
+      "model": "local_crossfade",
+      "generation_id": null,
+      "prompt": "Montaje local de variantes existentes; ambiente continuo no musical",
+      "scene_loop": true,
+      "derived_from": [
+        "traffic_01",
+        "traffic_02",
+        "traffic_03",
+        "traffic_04"
+      ],
+      "loudness_lufs": -33.7,
+      "peak_dbfs": -16.9,
+      "playback_start_ms": 0,
+      "clip_levels_dbfs": [
+        [
+          100,
+          -37.89,
+          -26.47
+        ],
+        [
+          250,
+          -33.26,
+          -19.7
+        ],
+        [
+          500,
+          -31.99,
+          -19.7
+        ],
+        [
+          750,
+          -31.57,
+          -19.7
+        ],
+        [
+          1000,
+          -31.29,
+          -19.7
+        ],
+        [
+          1250,
+          -30.72,
+          -18.25
+        ],
+        [
+          1500,
+          -30.5,
+          -18.25
+        ],
+        [
+          1800,
+          -30.59,
+          -18.25
+        ],
+        [
+          2000,
+          -30.67,
+          -15.9
+        ],
+        [
+          2500,
+          -31.43,
+          -15.9
+        ],
+        [
+          3000,
+          -31.33,
+          -15.9
+        ],
+        [
+          4000,
+          -30.93,
+          -15.9
+        ],
+        [
+          6500,
+          -31.07,
+          -15.9
+        ],
+        [
+          12000,
+          -30.86,
+          -15.9
+        ]
+      ]
     }
   ],
   "calibration": "FFmpeg ebur128, integrated LUFS and sample peak; local gain computed at scheduling; audio bytes unchanged.",
-  "clip_calibration": "Mono PCM 44.1 kHz, useful onset with 40 ms pre-roll; prefix RMS and sample peak with 1 dB headroom; unchanged audio assets."
+  "clip_calibration": "Mono PCM 44.1 kHz, useful onset with 40 ms pre-roll; prefix RMS and sample peak with 1 dB headroom; unchanged audio assets.",
+  "scene_beds": "12 local non-musical circular 12-second montage beds, two per environmental category; original audio bytes preserved."
 }

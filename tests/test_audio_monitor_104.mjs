@@ -88,3 +88,24 @@ assert.match(fields.mode.textContent,/mezcla única/);
 assert.match(fields.counts.textContent,/Cargados: —/);
 player.reset();
 console.log("Interfaz del monitor: contadores, aviso de ausencia, medición, historial y modo servidor OK.");
+// Scene director: continuous ambience uses the same real audio clock,
+// repeats actual decoded samples, preserves phase and covers the pause.
+const looped={...derived,timeline_duration_ms:1800,sound_tail_ms:400,sound_cues:[{
+  category:"rain",asset_id:"rain_05",start_ms:0,duration_ms:2200,source_start_ms:0,
+  loop_length_ms:1000,loop_phase_ms:500,gain:.5,bed:true,continuation:true,fade_in_ms:180,fade_out_ms:240
+}]};
+const loopWave=waveform([{buffer:sound,start_ms:0,end_ms:2200,source_start_ms:0,loop_length_ms:1000,loop_phase_ms:500,gain:.5}],2200,22);
+assert.equal(loopWave.highs[0],.25);
+assert.equal(loopWave.highs[4],0);
+assert.equal(loopWave.highs[10],.25);
+player.effectBuffer=async id=>id==="rain_05"?sound:null;
+assert.ok(await player.load(looped,{main:voice}));
+assert.equal(player.length,2.2);
+await player.play();
+const bedSource=player.sources.at(-1);
+assert.equal(bedSource.loop,true);assert.equal(bedSource.loopStart,0);assert.equal(bedSource.loopEnd,1);
+assert.equal(Math.round(starts.at(-1)[1]*1000),500);
+assert.equal(Math.round(starts.at(-1)[2]*1000),2200);
+assert.equal(player.waveTracks().find(t=>t.lane==="ambience").loop_phase_ms,500);
+player.reset();
+console.log("Director de escena: bucle, fase, forma de onda repetida y cobertura de pausa OK.");

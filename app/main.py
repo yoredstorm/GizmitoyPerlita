@@ -25,7 +25,7 @@ from . import providers, speech, dynamics, planner, exporter, story_idea, sounds
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.0.4")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.0.5")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -559,7 +559,7 @@ async def generate_audio(episode_id: str,index: int):
         turn.voice_plan=turn.voice_plan or voice_plan(episode.store.profiles()[turn.speaker],turn.dialogue.voice,turn.dialogue.performance,episode.request.genre,episode.request.voice_direction=="expressive")
         try:
             scene=await dynamics.synthesize_scene(turn,episode.audio_slots)
-            dynamics.attach_scene(episode.id,turn,scene)
+            dynamics.attach_scene(episode.id,turn,scene,episode.turns[:index-1])
             episode.store.save_audio(episode,turn,scene.main.mp3,scene.main.alignment,scene.reaction)
         except Exception as e:
             # Preserve the previous object identity for concurrent callers.

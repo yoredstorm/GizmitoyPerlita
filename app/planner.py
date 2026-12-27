@@ -227,6 +227,12 @@ async def update_plan(request,previous,draft):
     from . import providers, progress, soundstage
     progress.report("validate","Comprobando los cambios del guion")
     blocks=source_blocks(request)
+    for segment in draft.segments:
+        for line in segment.lines:
+            clean,design=soundstage.parse_script_markers(line.text)
+            if design is not None:
+                if not request.sound_enabled:raise ValueError("Activa los efectos para usar marcas sonoras.")
+                line.text=clean;line.sound_design=design
     validate_draft(draft,request,blocks)
     for note in caveats(request):
         if note not in draft.caveats:draft.caveats=[note,*draft.caveats][:8]

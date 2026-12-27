@@ -13,12 +13,12 @@ from test_live_buffer import result
 
 class Calibration104(unittest.IsolatedAsyncioTestCase):
     def test_catalog_and_peak_bounds(self):
-        self.assertEqual(len(soundstage.catalog()),120)
+        self.assertEqual(len(soundstage.catalog()),132)
         for a in soundstage.catalog().values():
             offset=a["playback_start_ms"]
             self.assertGreaterEqual(offset,0)
             self.assertLess(offset,a["duration_ms"])
-            self.assertEqual(len(a["clip_levels_dbfs"]),13)
+            self.assertEqual(len(a["clip_levels_dbfs"]),14 if a.get("scene_loop") else 13)
             for overlap in [True,False]:
                 c=SoundCue(asset_id=a["id"],category=a["category"],bed=a["category"] in soundstage.AMBIENT,
                            duration_ms=500,gain=1,source_start_ms=offset,calibration_level=1)

@@ -1,3 +1,4 @@
+import re
 """Translate a compact LLM response into the strict, server-owned script.
 
 A provider may be creative about prose, not about cursor positions, speaker
@@ -92,6 +93,7 @@ def decode_line(raw,speaker,slot,genre,agile=False,sound_enabled=False):
     if not isinstance(raw,dict):
         raise EditorialResponseError(f"bloque {slot}, {speaker.capitalize()}: falta intervención")
     text=required_text(raw.get("text"),f"bloque {slot}, {speaker.capitalize()}, intervención",600)
+    if re.search(r"\[(?:amb|sfx):",text,re.I):raise EditorialResponseError("las marcas sonoras deben estar en sound_design, no en el texto hablado")
     horror=genre=="horror"
     tone=_enum(raw.get("tone"),get_args(Tone),"tense" if horror else "warm",{
         "whispering":"whisper","whispers":"whisper","susurro":"whisper","susurrando":"whisper",

@@ -209,6 +209,8 @@ class SoundDirection(StrictModel):
     placement: SoundPlacement = "during"
     intensity: Literal["subtle","normal","accent"] = "normal"
     reason: clean(0,240) = ""
+    scope: Literal["auto","moment","scene","stop"] = "auto"
+    asset_id: str | None = Field(default=None,pattern=r"^[a-z_]+_[0-9]{2}$")
 
 class SoundReport(StrictModel):
     source: Literal["off","novita_dialogue","novita_script","novita_director","local_fallback","hybrid","demo"] = "off"
@@ -221,6 +223,9 @@ class SoundReport(StrictModel):
     requested: int | None = Field(default=None,ge=0)
     selected: int | None = Field(default=None,ge=0)
     placed: int | None = Field(default=None,ge=0)
+    policy_notes: list[str] = Field(default_factory=list,max_length=8)
+    ambient_continued: bool = False
+    finalized: bool = False
 
 class Dialogue(StrictModel):
     text: clean(1, 600)
@@ -365,6 +370,12 @@ class SoundCue(StrictModel):
     calibration_adjust_db: float = Field(default=0,ge=-4,le=4)
     estimated_rms_dbfs: float | None = None
     estimated_peak_dbfs: float | None = None
+    loop_length_ms: int = Field(default=0,ge=0)
+    loop_phase_ms: int = Field(default=0,ge=0)
+    elapsed_bed_ms: int = Field(default=0,ge=0)
+    continuation: bool = False
+    fade_in_ms: int | None = Field(default=None,ge=0,le=3000)
+    fade_out_ms: int | None = Field(default=None,ge=0,le=3000)
 
 
 class Turn(StrictModel):
@@ -400,6 +411,11 @@ class Turn(StrictModel):
     airing_completed_at: str | None = None
     sound_cues: list[SoundCue] = Field(default_factory=list,max_length=2)
     sound_report: SoundReport = Field(default_factory=SoundReport)
+    sound_policy_version: Literal["scene_v1"] | None = None
+    sound_candidates: list[SoundCue] | None = Field(default=None,max_length=2)
+    sound_plan_warnings: list[str] = Field(default_factory=list,max_length=8)
+    ambient_stop: SoundDirection | None = None
+    sound_tail_ms: int = Field(default=0,ge=0,le=2000)
     sound_feedback: dict[str,Literal["correct","too_quiet","too_loud","wrong_effect","wrong_timing"]] = Field(default_factory=dict)
     sound_missing_feedback: SoundDirection | None = None
     studio_mix: bool = False

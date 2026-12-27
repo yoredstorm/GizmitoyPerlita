@@ -26,9 +26,10 @@ def measure(asset):
     threshold=max(10**(-65/20),max(frames)*10**(-27/20))
     onset=next((i for i,x in enumerate(frames) if x>=threshold),0)
     offset=min(max(0,onset*20-40),max(0,int(len(samples)/RATE*1000)-250))
+    if asset.get("scene_loop"):offset=0
     trimmed=samples[round(RATE*offset/1000):]
     profiles=[]
-    for ms in WINDOWS:
+    for ms in WINDOWS+([asset["duration_ms"]] if asset.get("scene_loop") else []):
         clip=trimmed[:max(1,round(RATE*ms/1000))]
         profiles.append([ms,db(rms(clip)),round(db(max(map(abs,clip),default=0))+1,2)])
     return {**asset,"playback_start_ms":offset,"clip_levels_dbfs":profiles}

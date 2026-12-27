@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.0.5 · Director de escena:** ambiente continuo entre intervenciones, 12 bases ambientales derivadas de las 120 variantes originales (132 archivos locales), dos capas sonoras, cooldown de 8 s y 30 s, fundidos y fase de bucle sincronizados en Web Audio y FFmpeg. Marcas manuales de guion y diagnóstico en el monitor. [Guía del director de escena](docs/director-escena-1.0.5.md).
+
 **Versión 1.0.4 · Monitor multipista y audibilidad:** ondas de audio decodificado, medición de señal por canal, diagnóstico de efectos planificados/cargados/ejecutados, calibración del fragmento realmente utilizado de los 120 sonidos y espera editorial Novita configurable (240 s por lectura). [Guía del monitor](docs/monitor-audio-1.0.4.md).
 
 **Versión 1.0.3 · Sonorización narrativa:** 120 efectos de ElevenLabs precargados (30 familias × cuatro variantes), dirección sonora durante el desarrollo del guion, equilibrio por género, refuerzo de acciones explícitas, alineación segura de palabras y mezcla con prioridad a las voces. [Dirección sonora ampliada](docs/sonorizacion-narrativa-1.0.3.md).

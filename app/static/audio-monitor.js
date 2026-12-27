@@ -20,11 +20,15 @@ export function waveform(tracks,durationMs,width){
     for(let x=start;x<end;x++){
       const a=Math.max(t.start_ms,x/width*durationMs);
       const z=Math.min(t.end_ms,(x+1)/width*durationMs);
-      const from=Math.max(0,Math.floor((t.source_start_ms+a-t.start_ms)*b.sampleRate/1000));
-      const to=Math.min(b.length,Math.ceil((t.source_start_ms+z-t.start_ms)*b.sampleRate/1000));
+      const region=Math.round((t.source_start_ms||0)*b.sampleRate/1000);
+      const loop=Math.max(0,Math.min(b.length-region,Math.round((t.loop_length_ms||0)*b.sampleRate/1000)));
+      const phase=Math.round((t.loop_phase_ms||0)*b.sampleRate/1000);
+      const from=Math.max(0,Math.floor((a-t.start_ms)*b.sampleRate/1000));
+      const to=Math.ceil((z-t.start_ms)*b.sampleRate/1000);
       let low=0,high=0;
       for(let j=from;j<to;j++){
-        let v=0;for(const ch of channels)v+=ch[j];v=v/channels.length*t.gain;
+        const at=region+(loop?(phase+j)%loop:j);if(at>=b.length)continue;
+        let v=0;for(const ch of channels)v+=ch[at];v=v/channels.length*t.gain;
         low=Math.min(low,v);high=Math.max(high,v);
       }
       lows[x]+=low;highs[x]+=high;
@@ -87,16 +91,16 @@ export class AudioMonitor{
     const cues=turn?.sound_cues||[];
     const telemetry=active?scene.cueTelemetry:[];
     const loaded=telemetry.filter(t=>t.status!=="missing").length,observed=telemetry.filter(t=>t.observed).length;
-    this.set("counts",turn?("Propuestos: "+(report?.requested??"—")+" · Elegidos: "+(report?.selected??cues.length)+" · Ubicados: "+(report?.placed??(turn.audio?cues.length:"—"))+" · Cargados: "+(active?loaded:"—")+" · Con señal: "+(active?observed:"—")):"Sin guion de sonido");
+    this.set("counts",turn?("Propuestos: "+(report?.requested??"—")+" · Elegidos: "+(report?.selected??cues.length)+" · Ubicados: "+(report?.placed??(turn.audio?cues.length:"—"))+(report?.ambient_continued?" · Ambiente continuo":"")+" · Cargados: "+(active?loaded:"—")+" · Con señal: "+(active?observed:"—")):"Sin guion de sonido");
     const items=active?telemetry.map(t=>({c:t.cue,status:scene.cueState(t),peak:t.peak,rms:t.rms})):cues.map(c=>({c,status:null,peak:-100,rms:-100}));
-    const detail=JSON.stringify([turn?.index,items.map(t=>[t.c.asset_id,t.status,Math.round(t.peak),Math.round(t.rms)]),report?.reason,report?.warnings,active,server]);
+    const detail=JSON.stringify([turn?.index,items.map(t=>[t.c.asset_id,t.status,Math.round(t.peak),Math.round(t.rms)]),report?.reason,report?.warnings,report?.policy_notes,active,server]);
     if(detail!==this.detailSignature){
       this.detailSignature=detail;
       const list=this.fields.cues;list.replaceChildren();
       for(const {c,status,peak,rms} of items){
         const title=this.names[c.category]||c.category;
         const row=node("div",null,"audio-cue");
-        row.append(node("strong",title+" · "+c.asset_id),node("span",status?STATES[status]:"Previsto · no medido","audio-cue-state"));
+        row.append(node("strong",title+" · "+c.asset_id+(c.continuation?" · continuo":c.loop_length_ms?" · bucle de escena":"")),node("span",status?STATES[status]:"Previsto · no medido","audio-cue-state"));
         const info="+"+seconds(c.start_ms)+" · "+seconds(c.duration_ms)+" · ganancia "+(c.gain>0?(20*Math.log10(c.gain)).toFixed(1)+" dB":"silencio")+
           (c.estimated_rms_dbfs!=null?" · RMS estimado "+db(c.estimated_rms_dbfs):"")+
           (peak>-99?" · pico medido "+db(peak)+" · RMS máx. "+db(rms):"");
@@ -106,6 +110,7 @@ export class AudioMonitor{
       }
       if(!items.length)list.append(node("p",report?.reason||"No hay efectos en este turno.","audio-muted"));
       for(const w of report?.warnings||[])list.append(node("p",w,"audio-warn"));
+      for(const w of report?.policy_notes||[])list.append(node("p",w,"audio-warn"));
     }
     if(active){
       this.history.set(turn.index,{index:turn.index,planned:report?.requested??cues.length,placed:cues.length,loaded,observed});

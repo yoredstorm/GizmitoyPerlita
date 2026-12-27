@@ -128,7 +128,7 @@ export class ScenePlayer {
     this.effectBuffers=effects;
     this.buffers=buffers;
     this.events=turn.timeline;
-    this.length=turn.timeline_duration_ms/1000;
+    this.length=(turn.timeline_duration_ms+(turn.sound_tail_ms||0))/1000;
     this.turn=turn;this.offset=0;
     this.cueTelemetry=(turn.sound_cues||[]).map(c=>({cue:c,status:effects[c.asset_id]?"ready":"missing",observed:false,wasMuted:false,peak:-100,rms:-100}));
     this.update();
@@ -201,10 +201,16 @@ export class ScenePlayer {
       const buffer=this.effectBuffers[cue.asset_id];if(!buffer)continue;
       const start=cue.start_ms/1000,end=(cue.start_ms+cue.duration_ms)/1000;
       const from=Math.max(start,this.offset);if(end<=from)continue;
-      const offset=(cue.source_start_ms||0)/1000+from-start,span=Math.min(end-from,buffer.duration-offset);if(span<=0){telemetry.status="empty";continue;}
+      const region=(cue.source_start_ms||0)/1000;
+      const loop=Math.min((cue.loop_length_ms||0)/1000,buffer.duration-region);
+      const looping=loop>0;
+      const offset=region+(looping?(((cue.loop_phase_ms||0)/1000+from-start)%loop):from-start);
+      const span=looping?end-from:Math.min(end-from,buffer.duration-offset);if(span<=0){telemetry.status="empty";continue;}
       const when=this.startedAt+from-this.offset,source=this.clock.createBufferSource(),gain=this.clock.createGain();
-      source.buffer=buffer;source.connect(gain);gain.connect(this.buses[cue.bed?"ambience":"effects"]);
-      const fadeIn=Math.min(cue.bed ? .12 : .025,span/3),fadeOut=Math.min(cue.bed ? .12 : .065,span/3);
+      source.buffer=buffer;
+      if(looping){source.loop=true;source.loopStart=region;source.loopEnd=region+loop;}
+      source.connect(gain);gain.connect(this.buses[cue.bed?"ambience":"effects"]);
+      const fadeIn=Math.min(from>start+.001 ? .05 : (cue.fade_in_ms??(cue.bed?120:25))/1000,span/3),fadeOut=Math.min((cue.fade_out_ms??(cue.bed?120:65))/1000,span/3);
       gain.gain.setValueAtTime(0,when);gain.gain.linearRampToValueAtTime(cue.gain,when+fadeIn);
       gain.gain.setValueAtTime(cue.gain,when+span-fadeOut);gain.gain.linearRampToValueAtTime(0,when+span);
       source.onended=()=>{source.disconnect();gain.disconnect();};
@@ -239,7 +245,7 @@ export class ScenePlayer {
     return speech.concat((this.turn?.sound_cues||[]).filter(c=>this.effectBuffers[c.asset_id]).map(c=>({
       lane:c.bed?"ambience":"effects",bus:c.bed?"ambience":"effects",buffer:this.effectBuffers[c.asset_id],
       start_ms:c.start_ms,end_ms:c.start_ms+c.duration_ms,source_start_ms:c.source_start_ms||0,
-      gain:c.gain*this.mix[c.bed?"ambience":"effects"],cue:c
+      gain:c.gain*this.mix[c.bed?"ambience":"effects"],loop_length_ms:c.loop_length_ms||0,loop_phase_ms:c.loop_phase_ms||0,cue:c
     })));
   }
   sampleMeters(){

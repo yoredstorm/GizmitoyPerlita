@@ -213,7 +213,7 @@ class Episode:
                 "prefetched_turns":sum(t.prefetched for t in self.turns),
                 "interaction_turns":sum(t.interaction is not None for t in self.turns),
                 "reaction_audio_turns":sum(bool(t.interaction and t.interaction.audio) for t in self.turns),
-                "timeline_duration_seconds":round(sum((t.timeline_duration_ms/1000 if t.timeline_duration_ms is not None else t.audio.duration_seconds) for t in self.turns if t.audio),2),
+                "timeline_duration_seconds":round(sum(((t.timeline_duration_ms+t.sound_tail_ms)/1000 if t.timeline_duration_ms is not None else t.audio.duration_seconds) for t in self.turns if t.audio),2),
                 "audio_duration_seconds": round(sum(t.audio.duration_seconds for t in self.turns if t.audio),2),
                 "returning_viewer_turns": sum(bool(t.audience_recall and t.audience_recall.returning) for t in self.turns),
             },
@@ -578,6 +578,7 @@ class Episode:
                 turn.voice_plan.phrase_tags=phrase_tags(generated.dialogue.vocal_beats)
         turn.studio_mix=self.request.sound_enabled
         if self.request.sound_enabled:
+            turn.sound_policy_version="scene_v1"
             # Inline annotations from the actual dialogue/approved line cost
             # no additional round trip. A legacy line or a literal fallback
             # receives a bounded semantic pass if reserve permits.
@@ -610,7 +611,7 @@ class Episode:
                 # Only concrete narrative actions get a conservative rescue;
                 # do not turn deliberate silence into generic laughter/music.
                 if design==[] and actual_provider!="script" and self.request.source_kind!="factual":
-                    rescue=soundstage.balance(turn,self.turns,[],self.request.source_kind,fill=True)
+                    rescue=soundstage.runtime_design(turn,soundstage.local_design(turn,self.request.source_kind,body_only=True),self.request.source_kind)
                     if rescue:design=rescue;origin="hybrid"
                 if design and any(p.reason.startswith("Refuerzo local:") for p in design):
                     origin="hybrid"
@@ -620,9 +621,11 @@ class Episode:
             turn.sound_cues=soundstage.choose(turn,self.turns,self.id,self.request.sound_level,
                 self.store.recent_sound_ids(self.id,self.request.mode) if self.store else (),
                 design=design,source_kind=self.request.source_kind,feedback=context.get("sound_feedback",[]))
+            turn.sound_candidates=[c.model_copy(deep=True) for c in turn.sound_cues]
+            turn.sound_plan_warnings=list(turn.sound_report.warnings)
             if not turn.sound_cues:
                 turn.sound_report.status="silence" if not turn.sound_report.warnings else "omitted"
-                if design!=[] and self.request.sound_level>0:turn.sound_report.reason="No se encontró un efecto adecuado o se omitió para evitar repetición/ruido."
+                if design!=[] and self.request.sound_level>0 and not turn.ambient_stop:turn.sound_report.reason="No se encontró un efecto adecuado o se omitió para evitar repetición/ruido."
             log_sound=__import__("logging").getLogger(__name__)
             log_sound.info("Sonido planificado turno=%s fuente=%s estado=%s efectos=%s",turn.index,origin,turn.sound_report.status,[c.category for c in turn.sound_cues])
         return PreparedTurn(turn,candidate.id if candidate else None,{k:p.version for k,p in profiles.items()})
@@ -721,6 +724,11 @@ class Episode:
                     raise ValueError("La intervención autónoma no tiene una revisión válida.")
             elif turn.dialogue.text!=self.script_line().text:
                 raise ValueError("La intervención de respaldo no coincide con el guion aprobado.")
+        # Audio may have been prepared against a speculative sequence. Reconcile
+        # the actual editorial order, including any intervening chat, before
+        # the turn is committed. Reuses alignment and audio; no provider calls.
+        if turn.audio and turn.sound_policy_version=="scene_v1":
+            dynamics.finalize_cached_sound(turn,draft.alignment,self.turns)
         before=self.checkpoint() if self.store else None
         if candidate and candidate.status=="pending":
             if turn.decision.comment_verdict=="reject":

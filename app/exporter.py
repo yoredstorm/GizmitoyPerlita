@@ -94,6 +94,7 @@ def _render_scene(turn,main,reaction,pcm,mix="clean"):
         _ffmpeg(["-i",str(main),"-af",f"volume={gain}","-ac","1","-ar",str(RATE),"-f","s16le",str(pcm)])
         return
     events,duration=clean_timeline(turn) if mix=="clean" else ([e for e in turn.timeline if e.channel and e.end_ms>e.start_ms],turn.timeline_duration_ms)
+    if mix=="live":duration=(duration or 0)+getattr(turn,"sound_tail_ms",0)
     if not duration or not events:raise ExportError("La escena no tiene una línea temporal de audio válida.")
     if not any(e.channel=="main" for e in events):raise ExportError("Falta la pista principal de la escena.")
     inputs=["-i",str(main)]
@@ -130,10 +131,15 @@ def _render_scene(turn,main,reaction,pcm,mix="clean"):
             start=_samples(cue.start_ms);span=min(_samples(cue.duration_ms),_samples(duration)-start)
             total=_samples(duration)
             offset=_samples(cue.source_start_ms)
-            fade_in=min(span//3,_samples(120 if cue.bed else 25))
-            fade_out=min(span//3,_samples(120 if cue.bed else 65))
+            fade_in=min(span//3,_samples(cue.fade_in_ms if cue.fade_in_ms is not None else 120 if cue.bed else 25))
+            fade_out=min(span//3,_samples(cue.fade_out_ms if cue.fade_out_ms is not None else 120 if cue.bed else 65))
+            if cue.loop_length_ms:
+                loop=max(1,_samples(cue.loop_length_ms));phase=_samples(cue.loop_phase_ms)%loop
+                clip=(f"atrim=start_sample={offset}:end_sample={offset+loop},asetpts=N/SR/TB,"
+                      f"apad=whole_len={loop},aloop=loop=-1:size={loop},atrim=start_sample={phase}:end_sample={phase+span}")
+            else:clip=f"atrim=start_sample={offset}:end_sample={offset+span}"
             graph.append(f"[{source}:a]aformat=sample_fmts=fltp:sample_rates={RATE}:channel_layouts=mono,"
-                         f"atrim=start_sample={offset}:end_sample={offset+span},asetpts=N/SR/TB,volume={cue.gain},afade=t=in:ss=0:ns={fade_in},afade=t=out:ss={span-fade_out}:ns={fade_out},adelay={start}S,apad=whole_len={total},"
+                         f"{clip},asetpts=N/SR/TB,volume={cue.gain},afade=t=in:ss=0:ns={fade_in},afade=t=out:ss={span-fade_out}:ns={fade_out},adelay={start}S,apad=whole_len={total},"
                          f"atrim=end_sample={total},asetpts=N/SR/TB[sfx{j}]")
             parts.append(f"[sfx{j}]")
     joined="".join(parts)
@@ -162,7 +168,7 @@ def render_mp3(episode,directory,mix="clean"):
             if index<len(episode.turns)-1:
                 # Preserve editorial pauses but not network or operator delays.
                 pause=turn_pause_ms(turn.action,turn.genre,turn.interaction.kind if turn.interaction else None,turn.dialogue.voice.pause_after_ms) if episode.request.track_playback or turn.studio_mix else turn.dialogue.voice.pause_after_ms
-                samples=round(RATE*pause/1000)
+                samples=round(RATE*max(0,pause-(getattr(turn,"sound_tail_ms",0) if mix=="live" else 0))/1000)
                 output.write(b"\x00\x00"*samples)
     if not joined.stat().st_size:raise ExportError("El episodio no tiene audio para exportar.")
     _ffmpeg(["-f","s16le","-ar",str(RATE),"-ac","1","-i",str(joined),
@@ -184,7 +190,7 @@ def render_broadcast_segment(episode,turn):
         pcm=root/"scene.pcm";_render_scene(turn,main,reaction,pcm,"live")
         pause=turn_pause_ms(turn.action,turn.genre,turn.interaction.kind if turn.interaction else None,turn.dialogue.voice.pause_after_ms)
         with pcm.open("ab") as f:
-            f.write(b"\0\0"*round(RATE*pause/1000))
+            f.write(b"\0\0"*round(RATE*max(0,pause-getattr(turn,"sound_tail_ms",0))/1000))
         target=root/"stream.mp3"
         _ffmpeg(["-f","s16le","-ar",str(RATE),"-ac","1","-i",str(pcm),"-c:a","libmp3lame","-b:a","128k",
                  "-write_xing","0","-id3v2_version","0",str(target)])

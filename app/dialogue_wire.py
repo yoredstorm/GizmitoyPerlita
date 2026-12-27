@@ -60,6 +60,7 @@ def decode(data,speaker,context):
         raise EditorialResponseError("se alcanzó el límite de tokens (finish_reason=length)",truncated=True)
     raw=mapping(payload.get("dialogue")) if "text" not in payload and "dialogue" in payload else payload
     text=required_text(raw.get("text"),"intervención",600)
+    if re.search(r"\[(?:amb|sfx):",text,re.I):raise EditorialResponseError("las marcas sonoras deben estar en sound_design, no en el texto hablado")
     genre=context.get("genre","casual");comment=bool(context.get("audience_comment"))
     other="perlita" if speaker=="gizmito" else "gizmito"
     performance=acting({**raw,**mapping(raw.get("performance"))},genre,comment)
