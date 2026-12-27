@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 0.7.0:** MP3 limpio por defecto (sin superposición de voces), mezcla en vivo opcional y sincronización de FFmpeg corregida a nivel de muestras. Nuevo modo **Podcast autónomo**: los presentadores toman decisiones de intención según su personalidad y lo que escucharon, DeepSeek adapta cada punto aprobado y JEV revisa la adaptación antes de emitir. El guion fijo sigue disponible y los episodios anteriores se conservan.
+
 **Versión 0.6.0:** preparación adaptativa del guion por tamaño y número de réplicas, con presupuesto de tokens ajustable por lote y subdivisión si se alcanza el límite. Nuevo ritmo ágil (4 réplicas por bloque) o extendido (6), con interacciones breves y pausas variables. Al finalizar, transcripción del diálogo realmente emitido y MP3 continuo a partir de las pistas guardadas, sin volver a sintetizarlas.
 
 **Versión 0.5.2:** preparación de guiones más tolerante a respuestas del modelo: contrato compacto, índices y hablantes asignados por el servidor, corrección de parámetros opcionales y recuperación por bloques si el JSON llega incompleto. Los fallos distinguen errores HTTP de validación de contenido e indican el bloque/campo afectado cuando es posible.
@@ -62,10 +64,19 @@ Omite `--env-file .env` si deseas usar la demo sin claves. La base local se crea
 
 ## Entrega del episodio terminado
 
-Al llegar al final, el estudio muestra la transcripción cronológica de las intervenciones emitidas, incluidos comentarios respondidos y reacciones habladas efectivamente incorporadas. Puedes copiarla, guardar un TXT con nombres o uno sin etiquetas de hablante, o descargar un MP3 continuo. El MP3 mezcla las voces de los dos personajes, sus reacciones audibles y las pausas intencionales; excluye el tiempo que tardaron las APIs. Usa las pistas existentes, no solicita voces nuevas. Si faltan audios, la opción **Completar voces faltantes** requiere confirmación porque puede consumir créditos de ElevenLabs. FFmpeg es necesario para el MP3 y ya está instalado en la imagen Docker. No se mezcla música de fondo.
+Al llegar al final, el estudio muestra la transcripción cronológica de las intervenciones emitidas, incluidos comentarios respondidos y reacciones habladas efectivamente incorporadas. Puedes copiarla, guardar un TXT con nombres o uno sin etiquetas de hablante, o descargar un MP3 continuo. El **MP3 limpio** (predeterminado) serializa las reacciones simultáneas sin eliminar la narración principal; conserva pausas e interrupciones en el orden en que se produjeron. La opción **MP3 mezcla en vivo** mantiene el solapamiento expresivo original. Ambos usan sincronización por muestras, excluyen el tiempo que tardaron las APIs y pueden volver a descargarse de episodios ya terminados. Usa las pistas existentes, no solicita voces nuevas. Si faltan audios, la opción **Completar voces faltantes** requiere confirmación porque puede consumir créditos de ElevenLabs. FFmpeg es necesario para el MP3 y ya está instalado en la imagen Docker. No se mezcla música de fondo.
 
 - `GET /api/episodes/{id}/transcript?style=dialogue|plain`
-- `GET /api/episodes/{id}/audio-completo`
+- `GET /api/episodes/{id}/audio-completo?mix=clean|live` (predeterminado: `clean`)
+
+## Podcast autónomo (v0.7)
+ 
+En **Podcast dialogado · guion previo**, selecciona **Libertad de la conversación → Podcast autónomo · decisiones en directo** y usa IA real. El material puede ser una historia, apuntes o un título. El resumen y la pauta sirven de escaleta: se revisan y aprueban como antes, pero las palabras definitivas se producen en emisión.
+
+- JEV decide la intención de cada presentador en los bloques de desarrollo (avanzar, preguntar, cuestionar, interpretar, tranquilizar o bromear) considerando las fichas editables, el género, el estado emocional reciente y los turnos realmente publicados. Puede también elegir una reacción del oyente si está habilitada.
+- DeepSeek redacta una intervención nueva sobre el punto aprobado. Solo conoce el punto vigente y el diálogo anterior, no el final ni los bloques pendientes. Los dos mantienen sus turnos alternados y el recorrido de la pauta. Pueden interpretar y contrastar, sin inventar sucesos del relato ni datos factuales no sustentados.
+- JEV revisa esa réplica de forma probabilística. Si la rechaza, no está disponible o falla la generación, el motor reproduce el punto/texto aprobado, claramente identificado como **Respaldo**. Los comentarios moderados no consumen puntos y la anticipación sigue funcionando. El inspector y JSON registran la intención, la entrega y la revisión.
+- El modo autónomo realiza más inferencias de Novita y JEV que el guion fijo; puede aumentar el coste y la latencia. El ensayo sin IA usa el respaldo sin simular decisiones reales. Los episodios antiguos conservan el guion fijo por defecto.
 
 ## Las cuatro secciones
 
@@ -103,7 +114,7 @@ Para diagnóstico local:
 docker compose logs --tail=100 podcast
 ```
  Si advierte de un problema o no está disponible, la aprobación requiere confirmación manual.
-5. **Aprobar guion** habilita Automático, Siguiente y comentarios. Los bloques de desarrollo incluyen 2, 4 o 6 intervenciones alternadas, según el ritmo (1–5 bloques según material o tres para titular sin soporte). Las líneas se reproducen tal como se aprobaron, no se regeneran durante la emisión. El editor incluye pausas y réplicas opcionales con ancla textual. En ritmo ágil/extendido el director ejecuta las reacciones planificadas, ya revisadas editorialmente, sin consultar JEV en cada réplica; JEV mantiene la revisión del guion y la moderación del público; estas no consumen líneas del guion. El progreso y versión quedan registrados incluso tras reiniciar.
+5. **Aprobar guion** habilita Automático, Siguiente y comentarios. Los bloques de desarrollo incluyen 2, 4 o 6 intervenciones alternadas, según el ritmo (1–5 bloques según material o tres para titular sin soporte). En **Guion fijo** las líneas se reproducen tal como se aprobaron, sin regenerarlas. En **Podcast autónomo** se adaptan en emisión con intención y revisión independientes. El editor incluye pausas y réplicas opcionales con ancla textual. En guion fijo con ritmo ágil/extendido el director ejecuta las reacciones planificadas, ya revisadas editorialmente, sin consultar JEV en cada réplica; JEV mantiene la revisión del guion y la moderación del público; estas no consumen líneas del guion. El progreso y versión quedan registrados incluso tras reiniciar.
 
 Ejemplos: para un cuento de terror, usa Historia o relato de ficción + género Historias de terror; para «El Niño y el calor en Perú», usa Actualidad / tema factual, material vacío o fuentes. Sin fuentes no hay investigación automática: el guion puede explicar conceptos de fondo, formular preguntas y discutir hipótesis, pero no debe afirmar temperaturas, alertas, fechas ni hechos actuales sin respaldo. El resumen puede revelar el final al operador; no es una línea del programa.
 

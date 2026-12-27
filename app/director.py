@@ -86,6 +86,10 @@ class Episode:
     def is_podcast(self):
         return self.request.source_mode=="podcast"
 
+    @property
+    def is_autonomous(self):
+        return self.is_podcast and self.request.podcast_execution=="autonomous"
+
     def set_plan(self,plan):
         self.plan=plan
         self.beats=[f"{s.title} · {s.objective}" for s in plan.draft.segments] if plan else ["Guion pendiente"]
@@ -171,7 +175,9 @@ class Episode:
             "plan_progress":({"lines_delivered":sum(bool(t.script) for t in self.turns),"lines_total":sum(len(s.lines) for s in self.plan.draft.segments),
                               "segments_delivered":self.cursor,"segments_total":len(self.beats),
                               "gizmito_lines":sum(bool(t.script and t.speaker=="gizmito") for t in self.turns),
-                              "perlita_lines":sum(bool(t.script and t.speaker=="perlita") for t in self.turns)}
+                              "perlita_lines":sum(bool(t.script and t.speaker=="perlita") for t in self.turns),
+                              "autonomous_lines":sum(bool(t.script and t.script.delivery=="autonomous") for t in self.turns),
+                              "fallback_lines":sum(bool(t.script and t.script.delivery=="fallback") for t in self.turns)}
                              if self.is_podcast and self.plan else None),
             "buffer":self.buffer_status(),
             "turns": [t.model_dump() for t in self.turns],
@@ -181,8 +187,8 @@ class Episode:
                 "answered": sum(c.status == "answered" for c in self.comments),
                 "novita_input_tokens": sum(t.dialogue_input_tokens for t in self.turns)+(self.plan.planning_input_tokens if self.plan else 0),
                 "novita_output_tokens": sum(t.dialogue_output_tokens for t in self.turns)+(self.plan.planning_output_tokens if self.plan else 0),
-                "jev_input_tokens": sum(t.decision.input_tokens+(t.story.review_input_tokens if t.story else 0) for t in self.turns)+(self.plan.review_input_tokens if self.plan else 0),
-                "jev_output_tokens": sum(t.decision.output_tokens+(t.story.review_output_tokens if t.story else 0) for t in self.turns)+(self.plan.review_output_tokens if self.plan else 0),
+                "jev_input_tokens": sum(t.decision.input_tokens+(t.story.review_input_tokens if t.story else 0)+(t.script.review_input_tokens if t.script else 0) for t in self.turns)+(self.plan.review_input_tokens if self.plan else 0),
+                "jev_output_tokens": sum(t.decision.output_tokens+(t.story.review_output_tokens if t.story else 0)+(t.script.review_output_tokens if t.script else 0) for t in self.turns)+(self.plan.review_output_tokens if self.plan else 0),
                 "audio_turns": sum(t.audio is not None for t in self.turns),
                 "prefetched_turns":sum(t.prefetched for t in self.turns),
                 "interaction_turns":sum(t.interaction is not None for t in self.turns),
@@ -213,6 +219,9 @@ class Episode:
         previous = []
         for t in self.turns[-12:]:
             item={"speaker":t.speaker,"action":t.action,"text":t.dialogue.text}
+            if self.is_autonomous:
+                item.update(emotion=t.dialogue.performance.emotion,tone=t.dialogue.voice.tone,
+                            intensity=t.dialogue.performance.intensity,intention=t.decision.intent)
             if t.interaction and t.interaction.status!="degraded":
                 i=t.interaction
                 item["listener_interaction"]={"character":i.character,"kind":i.kind,"text":i.text,"after_char":i.after_char,"status":i.status}
@@ -237,12 +246,27 @@ class Episode:
             "audience_comment": {"name": comment.name, "text": comment.text} if comment else None,
         }
 
+    def emotional_state(self):
+        # Derive only from published turns. No uncommitted/prefetched feelings
+        # are persisted as if they had happened.
+        state={}
+        for t in self.turns[-12:]:
+            state[t.speaker]={"emotion":t.dialogue.performance.emotion,"tone":t.dialogue.voice.tone,
+                              "intensity":t.dialogue.performance.intensity}
+            state[t.listener_character]={"emotion":(t.interaction.performance if t.interaction and t.interaction.status=="ready" else t.dialogue.listener).emotion}
+        return state
+
+    def autonomy_profiles(self,profiles):
+        return {k:p.settings.model_dump(exclude={"voice","voice_id"}) for k,p in profiles.items()}
+
     def policy(self, action, reason):
         return Decision(provider="policy", action=action, reason=reason)
 
     async def choose(self,profiles,speaker,other):
         if not self.turns:
-            return self.policy("intro", "Inicio de episodio."), None
+            decision=self.policy("intro", "Inicio de episodio.")
+            if self.is_autonomous:decision.intent="introduce"
+            return decision,None
         if self.active_comment_id:
             active = next(c for c in self.comments if c.id == self.active_comment_id)
             return self.policy("comment_followup", "El otro personaje aporta su perspectiva."), active
@@ -253,12 +277,18 @@ class Episode:
         candidate = next((c for c in self.comments if c.status == "pending"), None) if self.cooldown == 0 else None
         if self.is_podcast and self.cursor==len(self.beats)-1:
             candidate=None
-            return self.policy(self.scripted_action(),"Cierre del guion aprobado."),None
+            decision=self.policy(self.scripted_action(),"Cierre del guion aprobado.")
+            if self.is_autonomous:decision.intent="conclude"
+            return decision,None
         allowed=dynamics.options(self.request,self.turns,profiles[other])
         if self.is_story and self.cursor==len(self.beats)-1:
             # Preserve the final reveal without overlapping spoken reactions.
             allowed=[x for x in allowed if x in {"none","suspense_pause","nonverbal"}]
-        if self.is_podcast and self.request.podcast_rhythm!="classic" and not candidate:
+        if self.is_autonomous and self.cursor==0 and not candidate:
+            decision=self.policy(self.scripted_action(),"Presentación conforme a la pauta.")
+            decision.intent="introduce"
+            return decision,None
+        if self.is_podcast and not self.is_autonomous and self.request.podcast_rhythm!="classic" and not candidate:
             # The approved script is the conversation. Avoid an additional
             # network round-trip for each short reply. A reviewed cue can fire
             # if the personality, frequency and anchor permit it.
@@ -275,6 +305,10 @@ class Episode:
         decision_context=self.context(candidate,reveal_story=not bool(candidate))
         decision_context.update({"speaker":speaker,"listener":other,"interaction_options":allowed,
                                  "interaction_profiles":{k:p.settings.interaction.model_dump() for k,p in profiles.items()}})
+        if self.is_autonomous:
+            decision_context.update({"intent_options":["advance","question","challenge","interpret","reassure","humor"],
+                                     "character_profiles":self.autonomy_profiles(profiles),"character_states":self.emotional_state(),
+                                     "podcast_execution":"autonomous"})
         if self.request.mode == "live":
             try:
                 decision = await providers.decide(decision_context, candidate)
@@ -303,13 +337,56 @@ class Episode:
             decision.action="narrate"
             decision.reason+=" El director mantiene la narración secuencial del relato."
         if self.is_podcast and decision.action!="answer_comment":
-            decision.action=self.scripted_action()
-            decision.reason+=" Se conserva la siguiente línea del guion aprobado."
+            if self.is_autonomous and decision.intent and self.cursor>0:
+                decision.action="narrate" if decision.intent=="advance" else "banter"
+                decision.reason+=" El personaje elige su intención sobre el siguiente punto editorial."
+            else:
+                decision.action=self.scripted_action()
+                decision.reason+=" Se conserva el siguiente punto del guion aprobado."
+        if decision.action=="answer_comment":
+            decision.intent=None;decision.intent_confidence=None;decision.intent_probabilities={}
         if decision.action=="answer_comment" or decision.interaction not in allowed:
             decision.interaction="none"
             decision.interaction_reason="Se prioriza una respuesta clara o el límite de frecuencia."
         # Policy ensures each section advances; JEV still chooses narration or banter.
         return decision, candidate
+
+    async def autonomous_dialogue(self,line,context,decision,script_ref):
+        # Approved text is a safety net, not the target wording. For each
+        # scheduled host, let JEV choose an intent, then write a new reply
+        # with DeepSeek and independently check it. The next approved point
+        # remains hidden, even from the reviewer.
+        generated=None
+        if self.request.mode=="live" and decision.intent:
+            try:
+                generated=await providers.generate(context["speaker"],context)
+                from .planner import normalized_words
+                words=normalized_words(generated.dialogue.text)
+                if any(words==normalized_words(t.dialogue.text) for t in self.turns):
+                    script_ref.adaptation_review="rejected"
+                    script_ref.adaptation_note="Intervención repetida; se conserva el punto aprobado."
+                else:
+                    review=await providers.review_autonomous(line.text,generated.dialogue,context)
+                    for k,v in review.items():setattr(script_ref,k,v)
+                    if script_ref.adaptation_review=="accepted":
+                        script_ref.delivery="autonomous"
+                        script_ref.adaptation_note="Intervención espontánea revisada."
+                        return generated,"novita"
+                    script_ref.adaptation_note="La revisión no aceptó la adaptación; se conserva el punto aprobado."
+            except providers.ProviderError:
+                script_ref.adaptation_review="unavailable"
+                script_ref.adaptation_note="No se pudo generar la intervención; se conserva el punto aprobado."
+        else:
+            script_ref.adaptation_note="Ensayo sin IA; utiliza el guion." if self.request.mode=="demo" else "No hubo una decisión de intención válida; se conserva el punto aprobado."
+        script_ref.delivery="fallback"
+        decision.interaction="none"
+        decision.interaction_reason="Se priorizó la claridad del punto editorial de respaldo."
+        fallback=providers.Generation(planner.dialog_from_line(line,self.request.genre,"none"),self.plan.model)
+        if generated:
+            fallback.latency_ms=generated.latency_ms
+            fallback.input_tokens=generated.input_tokens
+            fallback.output_tokens=generated.output_tokens
+        return fallback,"script"
 
     async def _build(self):
         if self.complete:
@@ -345,7 +422,16 @@ class Episode:
             script_ref=ScriptReference(revision=self.plan.revision,segment_index=self.cursor+1,line_index=self.turns_in_beat+1,
                                        source_index=self.plan.draft.segments[self.cursor].source_index)
             actual_provider="script"
-            generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,decision.interaction),self.plan.model)
+            if self.is_autonomous:
+                # Supply only this approved point, not the entire story or
+                # the plan summary; prior turns are already in context.
+                context.update({"autonomous_turn":True,"speaker":speaker,"listener":other,
+                                "punto_aprobado":line.text,"guide":line.text,"current_section":line.text,
+                                "intention":decision.intent,"phase":self.plan.draft.segments[self.cursor].phase,
+                                "character_states":self.emotional_state()})
+                generated,actual_provider=await self.autonomous_dialogue(line,context,decision,script_ref)
+            else:
+                generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,decision.interaction),self.plan.model)
         else:
             try:
                 generated=(await providers.generate(speaker,context) if self.request.mode=="live"
@@ -376,6 +462,13 @@ class Episode:
                 generated.dialogue.text=fragment.text
             source_ref=StoryReference(fragment_index=self.cursor+1,fragment_total=len(self.beats),
                 start_char=fragment.start,end_char=fragment.end,source_text=fragment.text,delivery=delivery,**review)
+        if self.is_autonomous and script_ref and generated.dialogue.listener_cue:
+            cue=generated.dialogue.listener_cue
+            anchor=dynamics.anchor_char(generated.dialogue.text,cue.after_text)
+            if anchor is None or not generated.dialogue.text[:anchor].endswith(cue.after_text):
+                generated.dialogue.listener_cue=None
+                decision.interaction="none"
+                decision.interaction_reason="Se omitió una reacción sin ancla literal válida."
         interaction=dynamics.build_interaction(decision.interaction,generated.dialogue,profiles[other],self.request.genre,self.request.voice_direction=="expressive") if self.request.dynamic_enabled else None
         if decision.interaction!="none" and (not interaction or interaction.kind!=decision.interaction):
             decision.interaction_reason="Adaptada por el director: falta un límite de frase o una réplica válida."
@@ -480,8 +573,13 @@ class Episode:
             if not turn.story or self.cursor>=len(self.story_fragments) or turn.story.fragment_index!=self.cursor+1 or turn.story.source_text!=self.story_fragments[self.cursor].text:
                 raise ValueError("El fragmento preparado no coincide con la posición del relato.")
         if self.is_podcast and turn.script:
-            if not self.plan or turn.script.revision!=self.plan.revision or turn.script.segment_index!=self.cursor+1 or turn.script.line_index!=self.turns_in_beat+1 or turn.dialogue.text!=self.script_line().text or turn.speaker!=self.script_line().speaker:
-                raise ValueError("La intervención no coincide con el guion aprobado.")
+            if not self.plan or turn.script.revision!=self.plan.revision or turn.script.segment_index!=self.cursor+1 or turn.script.line_index!=self.turns_in_beat+1 or turn.speaker!=self.script_line().speaker:
+                raise ValueError("La intervención no coincide con la posición del guion aprobado.")
+            if turn.script.delivery=="autonomous":
+                if not self.is_autonomous or turn.script.adaptation_review!="accepted" or turn.dialogue_provider!="novita":
+                    raise ValueError("La intervención autónoma no tiene una revisión válida.")
+            elif turn.dialogue.text!=self.script_line().text:
+                raise ValueError("La intervención de respaldo no coincide con el guion aprobado.")
         before=self.checkpoint() if self.store else None
         if candidate and candidate.status=="pending":
             if turn.decision.comment_verdict=="reject":

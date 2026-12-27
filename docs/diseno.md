@@ -1,4 +1,4 @@
-# Diseño del estudio · v0.6.0
+# Diseño del estudio · v0.7.0
 
 ## Presentadores y versiones
 
@@ -93,7 +93,7 @@ Los eventos son abstractos y versionados. Los visemas y clips de movimiento se m
 
 `planner` construye bloques cronológicos del soporte (o tres ejes para un tema sin soporte), solicita a Novita un `PlanDraft` estructurado y valida localmente cantidad, orden y participación de ambos. JEV revisa fidelidad y afirmaciones no respaldadas. El operador puede editar, regenerar y aprobar la revisión persistida de `EditorialPlan`; una advertencia requiere confirmación explícita. No existe búsqueda de fuentes actualizadas: para temas de actualidad el guion diferencia contexto estable de hechos que requieren respaldo. La revisión del LLM no garantiza exactitud factual.
 
-Durante la emisión, el cursor compuesto (bloque, línea) identifica cada intervención aprobada. El director crea `Dialogue` a partir de la línea, preserva texto y hablante, y confirma el progreso únicamente al publicarla. El seguimiento de chat no modifica el cursor; los turnos de chat se generan en vivo. La preparación anticipada utiliza el mismo mecanismo de persistencia, validando la revisión, posición, texto y hablante antes de publicar. El contrato 1.4 añade la referencia del guion y los metadatos vocales. El productor no adelanta las futuras líneas a las respuestas del público.
+Durante la emisión en guion fijo, el cursor compuesto (bloque, línea) identifica cada intervención aprobada. El director crea `Dialogue` a partir de la línea, preserva texto y hablante, y confirma el progreso únicamente al publicarla. El seguimiento de chat no modifica el cursor; los turnos de chat se generan en vivo. La preparación anticipada utiliza el mismo mecanismo de persistencia, validando la revisión, posición, texto y hablante antes de publicar. El contrato 1.4 añade la referencia del guion y los metadatos vocales. El productor no adelanta las futuras líneas a las respuestas del público.
 
 `VoicePlan` incorpora etiqueta segura de dirección vocal y ganancia. La actuación expresiva elige Eleven v4 en estados vocales apropiados, reduce la velocidad en terror y adapta el volumen de reproducción; los parámetros excluidos por el modelo no se envían. `speech` antepone la etiqueta al texto solo en modelos compatibles y elimina ese prefijo de las marcas de tiempo cuando coincide exactamente, manteniendo los tiempos absolutos. Las fichas conservan sus propios IDs; la migración de los IDs de fábrica anteriores no altera otras configuraciones ni los audios guardados.
 
@@ -118,3 +118,12 @@ El estimador fija un presupuesto entre 10.000 y 16.000 tokens y agrupa material 
 ### Entrega final
 
 Los endpoints de entrega operan sobre turnos publicados, no sobre líneas previstas. La transcripción incluye reacciones audibles en el orden de sus anclas. El MP3 utiliza FFmpeg para mezclar pistas cacheadas según los canales y posiciones de cada escena, normalizar su formato, agregar las pausas previstas y concatenarlas sin latencia de proveedores. Solo se habilita si todas las voces principales están guardadas; completar voces faltantes es una operación explícita. Las rutas no sintetizan audio y eliminan archivos temporales al completar la respuesta.
+
+
+### Entrega autónoma con pauta aprobada (v0.7.0)
+
+`EpisodeRequest.podcast_execution` distingue `scripted` (compatibilidad) y `autonomous`. En este último, las líneas aprobadas son anclas de contenido y respaldo, no palabras obligatorias de la nueva intervención. El director conserva el orden y la alternancia para evitar perder pistas. Una decisión JEV por turno de desarrollo incorpora fichas sin datos de voz, historial emitido, estado emocional e intención específica del hablante. La generación de una réplica por DeepSeek recibe solo el punto vigente, sin resumen ni futuras pistas. JEV revisa la propuesta completa; si acepta, se publica como `ScriptReference.delivery=autonomous`, si no, se publica el texto aprobado marcado `fallback`. El servidor valida revisión, revisión aprobada, cursor y hablante antes de comprometer un turno. La decisión, revisión y tokens se mantienen en JSON y SQLite, incluido el turno anticipado; no se avanza un punto por chat. La revisión probabilística no sustituye la aprobación humana del plan ni constituye verificación independiente de fuentes.
+
+### MP3 limpio y mezcla en vivo
+
+`mix=clean` (predeterminado) convierte las reacciones habladas que coincidían con el narrador en secuencias sin superposición; mantiene todos los segmentos fuente, el ancla de la reacción y breves pausas alrededor. `mix=live` conserva la línea temporal original. La mezcla de cada evento usa cortes, retardo y relleno en muestras a 44,1 kHz. Se regeneran las marcas PTS antes y después del retardo para impedir que el recorte de FFmpeg mueva segmentos al comienzo. Las pruebas con dos frecuencias de señal verifican energía separada en la exportación limpia y superpuesta solo en la mezcla en vivo. Las pistas cacheadas y la escena original no se alteran.

@@ -128,6 +128,7 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             page.locator("#plan-panel").wait_for()
             assert page.locator("#play").is_disabled()
             assert page.locator("#podcast-rhythm").input_value()=="dynamic"
+            assert page.locator("#podcast-execution").input_value()=="scripted"
             assert page.locator(".script-line").count()==16
             page.locator(".script-line textarea").first.fill("Hoy conversaremos con calma sobre este tema.")
             assert page.locator("#plan-approve").is_disabled()
@@ -147,9 +148,20 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             assert "Hoy conversaremos con calma sobre este tema." in page.locator("#final-transcript").input_value()
             assert not page.locator("#download-txt").is_disabled()
             assert page.locator("#download-mp3").is_disabled()
+            assert page.locator("#download-live-mix").is_disabled()
             with page.expect_download() as saved:
                 page.locator("#download-txt").click()
             assert "Hoy conversaremos con calma sobre este tema." in saved.value.path().read_text(encoding="utf-8-sig")
+            page.on("dialog",lambda dialog:dialog.accept())
+            page.locator("#complete-voices").click()
+            page.wait_for_function("!document.getElementById('download-mp3').disabled",timeout=30000)
+            for button,suffix in (("download-mp3","-limpio.mp3"),("download-live-mix","-en-vivo.mp3")):
+                with page.expect_download(timeout=30000) as audio:
+                    page.locator("#"+button).click()
+                assert audio.value.suggested_filename.endswith(suffix)
+                assert audio.value.path().stat().st_size>1000
+                page.wait_for_function("!document.getElementById('download-mp3').disabled")
+            print("Browser passed: cached voices and both MP3 downloads",flush=True)
             page.set_viewport_size({"width":390,"height":844})
             page.locator("#plan-panel summary").first.click()
             assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"),"podcast mobile overflow"
@@ -176,8 +188,11 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             page.locator("#genre").select_option("horror")
             page.locator("#title").fill("Tres pares de patas")
             page.locator("#guide").fill(source)
+            page.locator("#podcast-execution").select_option("autonomous")
+            assert "sin IA" in page.locator("#execution-hint").inner_text()
             page.locator("#create").click()
             page.locator("#plan-use-ai").wait_for()
+            assert "conversación autónoma" in page.locator("#plan-heading").inner_text()
             assert "ENSAYO SIN IA" in page.locator(".plan-review").inner_text()
             old=page.evaluate("sessionStorage.getItem('gp-episode')")
             page.locator("#plan-use-ai").click()
@@ -188,6 +203,7 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             assert page.locator("#genre").input_value()=="horror"
             assert page.locator("#voice-direction").input_value()=="expressive"
             assert page.locator("#podcast-rhythm").input_value()=="dynamic"
+            assert page.locator("#podcast-execution").input_value()=="autonomous"
             assert page.evaluate("sessionStorage.getItem('gp-episode')") is None
             assert page.request.get("http://127.0.0.1:8765/api/episodes/"+old).status==200
             assert not errors,errors

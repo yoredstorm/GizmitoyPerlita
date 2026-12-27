@@ -18,7 +18,7 @@ from . import providers, speech, dynamics, planner, exporter
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.6.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.7.0")
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
 
@@ -340,7 +340,7 @@ async def export_transcript(episode_id:str,style:Literal["dialogue","plain"]="di
 
 
 @app.get("/api/episodes/{episode_id}/audio-completo")
-async def export_audio(episode_id:str):
+async def export_audio(episode_id:str,mix:Literal["clean","live"]="clean"):
     episode=get_episode(episode_id)
     if not episode.complete:raise HTTPException(409,"Termina el episodio antes de exportar el audio.")
     if episode.audio_busy:raise HTTPException(409,"Espera a que termine la generación de voces.")
@@ -351,14 +351,14 @@ async def export_audio(episode_id:str):
     directory=tempfile.mkdtemp(prefix="gp-export-")
     try:
         async with export_lock,episode.lock:
-            path=await asyncio.to_thread(exporter.render_mp3,episode,directory)
+            path=await asyncio.to_thread(exporter.render_mp3,episode,directory,mix)
     except exporter.ExportError as e:
         shutil.rmtree(directory,ignore_errors=True)
         raise HTTPException(422,str(e)) from None
     except BaseException:
         shutil.rmtree(directory,ignore_errors=True)
         raise
-    return FileResponse(path,media_type="audio/mpeg",filename=f"episodio-{episode.id}.mp3",
+    return FileResponse(path,media_type="audio/mpeg",filename=f"episodio-{episode.id}-{'limpio' if mix=='clean' else 'en-vivo'}.mp3",
                         headers={"Cache-Control":"no-store"},background=BackgroundTask(shutil.rmtree,directory,ignore_errors=True))
 
 @app.delete("/api/episodes/{episode_id}", status_code=204)

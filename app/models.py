@@ -14,6 +14,8 @@ SourceMode = Literal["guide", "story_read", "story_adapt", "podcast"]
 SourceKind = Literal["story","topic","factual"]
 VoiceDirection = Literal["classic","expressive"]
 PodcastRhythm = Literal["classic","dynamic","extended"]
+PodcastExecution = Literal["scripted","autonomous"]
+ConversationIntent = Literal["introduce","advance","question","challenge","interpret","reassure","humor","conclude"]
 Genre = Literal["casual", "horror", "comedy", "debate", "storytelling", "audience"]
 InteractionKind = Literal["none", "interrupt", "reaction", "overlap", "nonverbal", "suspense_pause"]
 
@@ -37,6 +39,7 @@ class EpisodeRequest(StrictModel):
     source_kind: SourceKind = "topic"
     voice_direction: VoiceDirection = "classic"
     podcast_rhythm: PodcastRhythm = "classic"  # preserve stored v0.5 plans
+    podcast_execution: PodcastExecution = "scripted"  # preserve previously approved exact delivery
 
     @model_validator(mode="after")
     def validate_source(self):
@@ -165,6 +168,9 @@ class Decision(StrictModel):
     action: Action
     interaction: InteractionKind = "none"
     interaction_reason: str | None = None
+    intent: ConversationIntent | None = None
+    intent_confidence: float | None = Field(default=None,ge=0,le=1)
+    intent_probabilities: dict[str,float] = Field(default_factory=dict)
     comment_verdict: Literal["respond", "skip", "reject"] | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
     probabilities: dict[str, float] = Field(default_factory=dict)
@@ -250,6 +256,12 @@ class ScriptReference(StrictModel):
     segment_index: int = Field(ge=1)
     line_index: int = Field(ge=1,le=6)
     source_index: int | None = None
+    delivery: Literal["approved","autonomous","fallback"] = "approved"
+    adaptation_review: Literal["accepted","rejected","unavailable","not_run"] = "not_run"
+    adaptation_note: str = ""
+    review_latency_ms: int = Field(default=0,ge=0)
+    review_input_tokens: int = Field(default=0,ge=0)
+    review_output_tokens: int = Field(default=0,ge=0)
 
 class Turn(StrictModel):
     schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"] = "1.1"

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f0e8">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=0.6.0">
+  <link rel="stylesheet" href="/styles.css?v=0.7.0">
 </head>
 <body>
 <header class="masthead">
@@ -56,6 +56,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <select id="genre"><option value="casual">Podcast casual</option><option value="horror">Historias de terror</option><option value="comedy">Comedia</option><option value="debate">Debate</option><option value="storytelling">Cuentacuentos</option><option value="audience">Preguntas del público</option></select>
           <label class="switch-line" for="dynamic-create"><input type="checkbox" id="dynamic-create" checked><span>Conversación dinámica<small>Interrupciones, reacciones y pausas. Las reacciones habladas usan créditos adicionales.</small></span></label>
           <div id="turns-option"><label for="turns-per-beat">Turnos por apartado</label><select id="turns-per-beat"><option value="2">2 · ágil</option><option value="3" selected>3 · equilibrado</option><option value="4">4 · detallado</option><option value="5">5 · extenso</option><option value="6">6 · muy extenso</option></select></div>
+          <div id="podcast-execution-option" hidden><label for="podcast-execution">Libertad de la conversación</label><select id="podcast-execution"><option value="scripted" selected>Guion fijo · reproducir lo aprobado</option><option value="autonomous">Podcast autónomo · decisiones en directo</option></select><p class="hint" id="execution-hint"></p></div>
           <div id="podcast-rhythm-option" hidden><label for="podcast-rhythm">Ritmo del guion</label><select id="podcast-rhythm"><option value="classic">Clásico · 2 intervenciones por bloque</option><option value="dynamic" selected>Ágil · 4 réplicas por bloque</option><option value="extended">Extendido · 6 réplicas por bloque</option></select><p class="hint" id="rhythm-hint">Apertura y cierre: 2 intervenciones. Los bloques extensos se preparan por lotes.</p></div>
           <label for="voice-direction">Actuación vocal</label><select id="voice-direction"><option value="expressive" selected>Expresiva · Eleven v4</option><option value="classic">Clásica · voz habitual</option></select>
           <label class="switch-line" for="audio-create"><input type="checkbox" id="audio-create"><span>Generar voces con ElevenLabs<small>Consume créditos de audio.</small></span></label>
@@ -65,7 +66,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     </details>
 
     <details id="plan-panel" class="paper plan-panel" hidden open>
-      <summary><div><h2>Guion editorial</h2><p id="plan-status" class="hint"></p></div><span class="chevron">⌄</span></summary>
+      <summary><div><h2 id="plan-heading">Guion editorial</h2><p id="plan-status" class="hint"></p></div><span class="chevron">⌄</span></summary>
       <div id="plan-content"></div>
       <div class="plan-actions"><button id="plan-use-ai" type="button" class="button primary" hidden>Rehacer esta pauta con IA</button><button id="plan-regenerate" type="button" class="button outline">Regenerar guion</button><button id="plan-save" type="button" class="button outline" disabled>Guardar y revisar</button><button id="plan-approve" type="button" class="button primary">Aprobar guion</button></div>
     </details>
@@ -117,7 +118,8 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
         <button id="download-plain" type="button" class="button outline">Solo texto TXT</button>
         <button id="copy-transcript" type="button" class="button outline">Copiar diálogo</button>
         <button id="complete-voices" type="button" class="button outline" hidden>Generar voces faltantes</button>
-        <button id="download-mp3" type="button" class="button primary" disabled>Descargar MP3 completo</button>
+        <button id="download-mp3" type="button" class="button primary" disabled>Descargar MP3 limpio</button>
+        <button id="download-live-mix" type="button" class="button outline" disabled>MP3 mezcla en vivo</button>
       </div>
       <details open><summary>Transcripción completa</summary><textarea id="final-transcript" rows="8" readonly aria-label="Transcripción completa"></textarea></details>
       <p id="delivery-hint" class="hint"></p>
@@ -154,6 +156,6 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
   </section>
 </main>
 <footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.5</span></footer>
-<script type="module" src="/app.js?v=0.6.0"></script>
+<script type="module" src="/app.js?v=0.7.0"></script>
 </body>
 </html>
