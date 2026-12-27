@@ -33,15 +33,38 @@ export class ScenePlayer {
   constructor({onUpdate,onEnded,onStarted}={}) {
     this.onUpdate=onUpdate;this.onEnded=onEnded;this.onStarted=onStarted;
     this.epoch=0;this.sources=[];this.running=false;this.offset=0;this.length=0;
-    this.buffers={};this.events=[];this.turn=null;this.clock=null;this.interval=null;this.endTimer=null;this.startTimer=null;
+    this.buffers={};this.effectBuffers={};this.assetCache=new Map();this.mix={gizmito:1,perlita:1,effects:1,ambience:1};this.buses={};this.events=[];this.turn=null;this.clock=null;this.interval=null;this.endTimer=null;this.startTimer=null;
   }
   async unlock() {
     if(!this.clock){
       const AC=window.AudioContext||window.webkitAudioContext;
       if(!AC)throw new Error("El navegador no admite reproducción multicanal.");
       this.clock=new AC();
+      this.master=this.clock.createDynamicsCompressor();
+      this.master.threshold.value=-3;this.master.knee.value=3;
+      this.master.ratio.value=12;this.master.attack.value=.003;this.master.release.value=.10;
+      this.master.connect(this.clock.destination);
+      for(const [name,value] of Object.entries(this.mix)){
+        const node=this.clock.createGain();node.gain.value=value;this.buses[name]=node;
+        if((name==="gizmito"||name==="perlita")&&this.clock.createStereoPanner){
+          const pan=this.clock.createStereoPanner();pan.pan.value=name==="gizmito"?-.16:.16;
+          node.connect(pan);pan.connect(this.master);
+        }else node.connect(this.master);
+      }
     }
     if(this.clock.state!=="running")await this.clock.resume();
+  }
+  setMix(name,value){
+    if(!(name in this.mix))return;
+    this.mix[name]=Math.max(0,Math.min(1,value));
+    const bus=this.buses[name];if(bus)bus.gain.setTargetAtTime(this.mix[name],this.clock.currentTime,.03);
+  }
+  async effectBuffer(id){
+    if(!/^[a-z_]+_[0-9]{2}$/.test(id))return null;
+    if(!this.assetCache.has(id)){
+      this.assetCache.set(id,this.decodeUrl("/assets/sfx/"+id+".mp3").catch(()=>{this.assetCache.delete(id);return null;}));
+    }
+    return this.assetCache.get(id);
   }
   async decodeUrl(url){
     const res=await fetch(url);
@@ -65,7 +88,9 @@ export class ScenePlayer {
       const entries=await Promise.all(Object.entries(urls).map(async ([channel,url])=>[channel,await this.decodeUrl(url)]));
       buffers=Object.fromEntries(entries);
     }
+    const effects=Object.fromEntries(await Promise.all((turn.sound_cues||[]).map(async c=>[c.asset_id,await this.effectBuffer(c.asset_id)])));
     if(epoch!==this.epoch)return false;
+    this.effectBuffers=effects;
     this.buffers=buffers;
     this.events=turn.timeline;
     this.length=turn.timeline_duration_ms/1000;
@@ -106,7 +131,7 @@ export class ScenePlayer {
       if(span<=0)continue;
       const when=this.startedAt+from-this.offset;
       const source=this.clock.createBufferSource(),gain=this.clock.createGain();
-      source.buffer=buffer;source.connect(gain);gain.connect(this.clock.destination);
+      source.buffer=buffer;source.connect(gain);gain.connect(this.buses[event.character]||this.master);
       const prev=neighbor(this.events,event,"prev"),next=neighbor(this.events,event,"next");
       const level=effectiveLevel(event,this.events,overlap);
       const pausedInside=from>start+.0005;
@@ -130,6 +155,19 @@ export class ScenePlayer {
       source.onended=()=>{source.disconnect();gain.disconnect();};
       source.start(when,sourceOffset,span);
       this.sources.push(source);
+    }
+    for(const cue of (this.turn.sound_cues||[])){
+      const buffer=this.effectBuffers[cue.asset_id];if(!buffer)continue;
+      const start=cue.start_ms/1000,end=(cue.start_ms+cue.duration_ms)/1000;
+      const from=Math.max(start,this.offset);if(end<=from)continue;
+      const offset=from-start,span=Math.min(end-from,buffer.duration-offset);if(span<=0)continue;
+      const when=this.startedAt+from-this.offset,source=this.clock.createBufferSource(),gain=this.clock.createGain();
+      source.buffer=buffer;source.connect(gain);gain.connect(this.buses[cue.bed?"ambience":"effects"]);
+      const fade=Math.min(.12,span/2);
+      gain.gain.setValueAtTime(0,when);gain.gain.linearRampToValueAtTime(cue.gain,when+fade);
+      gain.gain.setValueAtTime(cue.gain,when+span-fade);gain.gain.linearRampToValueAtTime(0,when+span);
+      source.onended=()=>{source.disconnect();gain.disconnect();};
+      source.start(when,offset,span);this.sources.push(source);
     }
     this.startTimer=setTimeout(()=>{if(this.running&&epoch===this.epoch)this.onStarted?.();},Math.max(0,(this.startedAt-this.clock.currentTime)*1000));
     this.update();
@@ -155,6 +193,6 @@ export class ScenePlayer {
   }
   reset(){
     this.epoch++;this.running=false;this.clearSources();this.offset=0;this.length=0;
-    this.turn=null;this.events=[];this.buffers={};this.update();
+    this.turn=null;this.events=[];this.buffers={};this.effectBuffers={};this.update();
   }
 }

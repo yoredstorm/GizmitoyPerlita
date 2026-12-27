@@ -39,6 +39,12 @@ class EpisodeRequest(StrictModel):
     source_kind: SourceKind = "topic"
     voice_direction: VoiceDirection = "classic"
     podcast_rhythm: PodcastRhythm = "classic"  # preserve stored v0.5 plans
+    fluid_dialogue: bool = False
+    sound_enabled: bool = False
+    sound_level: float = Field(default=1,ge=0,le=1)
+    track_playback: bool = False
+    cross_episode_memory: bool = False
+    adaptive_buffer: bool = True
     podcast_execution: PodcastExecution = "scripted"  # preserve previously approved exact delivery
 
     @model_validator(mode="after")
@@ -78,8 +84,17 @@ class StoryDraft(StrictModel):
     guide: clean(10, 12000)
 
 class CommentRequest(StrictModel):
+    platform: Literal["sim","youtube","twitch","tiktok","external"] = "sim"
+    viewer_id: clean(1,160) | None = None
+    external_id: clean(1,160) | None = None
     name: clean(1, 50)
     text: clean(1, 500)
+
+    @model_validator(mode="after")
+    def validate_platform(self):
+        if self.platform!="sim" and (not self.viewer_id or not self.external_id):
+            raise ValueError("Un comentario externo requiere ID estable de usuario y mensaje.")
+        return self
 
 class VoiceSettings(StrictModel):
     stability: float = Field(default=0.5, ge=0, le=1)
@@ -124,11 +139,12 @@ class VoicePlan(StrictModel):
     style: float = Field(ge=0, le=1)
     speed: float = Field(ge=0.7, le=1.2)
     use_speaker_boost: bool
+    phrase_tags: list[dict] = Field(default_factory=list,max_length=2)
     delivery_tag: Literal["whispers","nervously","serious","curious","laughs","excited","softly"] | None = None
     output_gain: float = Field(default=1, ge=.3, le=1)
 
     def provider_settings(self):
-        result=self.model_dump(exclude={"voice_id", "model_id", "delivery_tag", "output_gain"})
+        result=self.model_dump(exclude={"voice_id", "model_id", "delivery_tag", "output_gain", "phrase_tags"})
         if self.model_id in {"eleven_v4","eleven_v4_turbo","eleven_v3"}:
             result.pop("style",None)
             result.pop("use_speaker_boost",None)
@@ -144,6 +160,8 @@ class AudioMetadata(StrictModel):
     latency_ms: int = Field(ge=0)
     bytes: int = Field(ge=0)
     created_at: str
+    loudness_lufs: float | None = None
+    normalization_gain: float = Field(default=1,ge=0,le=1)
 
 class AudienceRecall(StrictModel):
     viewer_key: str
@@ -176,6 +194,10 @@ class ListenerCue(StrictModel):
     performance: Acting
     voice: Voice
 
+class VocalBeat(StrictModel):
+    start_char: int = Field(ge=1,le=599)
+    tone: Tone
+
 class Dialogue(StrictModel):
     text: clean(1, 600)
     performance: Acting
@@ -183,8 +205,12 @@ class Dialogue(StrictModel):
     listener: Acting
     camera: Literal["two_shot", "speaker_closeup", "listener_closeup", "wide"]
     listener_cue: ListenerCue | None = None
+    vocal_beats: list[VocalBeat] = Field(default_factory=list,max_length=2)
 
 class Comment(StrictModel):
+    platform: Literal["sim","youtube","twitch","tiktok","external"] = "sim"
+    viewer_id: str | None = None
+    external_id: str | None = None
     id: str
     name: str
     text: str
@@ -196,6 +222,7 @@ class Decision(StrictModel):
     action: Action
     interaction: InteractionKind = "none"
     interaction_reason: str | None = None
+    floor: Literal["handoff","hold"] | None = None
     intent: ConversationIntent | None = None
     intent_confidence: float | None = Field(default=None,ge=0,le=1)
     intent_probabilities: dict[str,float] = Field(default_factory=dict)
@@ -291,6 +318,15 @@ class ScriptReference(StrictModel):
     review_input_tokens: int = Field(default=0,ge=0)
     review_output_tokens: int = Field(default=0,ge=0)
 
+class SoundCue(StrictModel):
+    asset_id: str
+    category: str
+    anchor_char: int = Field(default=0,ge=0)
+    start_ms: int = Field(default=0,ge=0)
+    duration_ms: int = Field(ge=0)
+    gain: float = Field(ge=0,le=.35)
+    bed: bool = False
+
 class Turn(StrictModel):
     schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"] = "1.1"
     index: int
@@ -319,4 +355,10 @@ class Turn(StrictModel):
     timeline_duration_ms: int | None = Field(default=None, ge=0)
     prefetched: bool = False
     preparation_ms: int | None = Field(default=None, ge=0)
+    media_id: str | None = None
+    airing_started_at: str | None = None
+    airing_completed_at: str | None = None
+    sound_cues: list[SoundCue] = Field(default_factory=list,max_length=2)
+    studio_mix: bool = False
+    character_state: dict = Field(default_factory=dict)
     created_at: str

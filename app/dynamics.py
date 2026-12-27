@@ -118,12 +118,12 @@ def timeline(turn, main, reaction=None):
     i=turn.interaction
     def main_event(start,end,offset=0,gain=1,kind="speech"):
         return TimelineEvent(kind=kind,character=turn.speaker,start_ms=start,end_ms=end,
-                  channel="main",source_start_ms=offset,gain=gain*(turn.voice_plan.output_gain if turn.voice_plan else 1),
+                  channel="main",source_start_ms=offset,gain=gain*(turn.voice_plan.output_gain if turn.voice_plan else 1)*main.normalization_gain,
                   emotion=turn.dialogue.performance.emotion,gesture=turn.dialogue.performance.gesture)
     def cue_event(kind,start,end,channel=None):
         return TimelineEvent(kind=kind,character=i.character,start_ms=start,end_ms=end,
                  channel=channel,emotion=i.performance.emotion,gesture=i.performance.gesture,
-                 gain=(i.voice_plan.output_gain if i.voice_plan else 1) if channel else 1)
+                 gain=(i.voice_plan.output_gain if i.voice_plan else 1)*(reaction.normalization_gain if reaction else 1) if channel else 1)
     events=[main_event(0,length)]
     if not i:
         return events,length
@@ -175,8 +175,14 @@ async def synthesize_scene(turn, slots):
     return SceneAudio(main,reaction)
 
 def attach_scene(episode_id,turn,scene):
+    from .media_identity import for_bytes
+    turn.media_id=for_bytes(scene.main.mp3,scene.reaction.mp3 if scene.reaction else None)
     turn.audio=speech.metadata(episode_id,turn.index,turn.voice_plan,scene.main)
     if turn.interaction and scene.reaction:
         turn.interaction.audio=speech.metadata(episode_id,turn.index,turn.interaction.voice_plan,scene.reaction,channel="reaction")
-    if turn.schema_version in {"1.2","1.3","1.4"}:
+    if turn.schema_version in {"1.2","1.3","1.4"} or turn.studio_mix or turn.sound_cues:
         turn.timeline,turn.timeline_duration_ms=timeline(turn,scene.main,scene.reaction)
+
+    if turn.sound_cues:
+        from .soundstage import place
+        place(turn,scene.main.alignment)

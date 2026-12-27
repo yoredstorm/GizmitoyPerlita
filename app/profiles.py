@@ -83,3 +83,9 @@ def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting, genre="c
                      style=clamp(style, 0, 1), speed=clamp(pace, 0.7, 1.2),
                      use_speaker_boost=base.use_speaker_boost if model not in {"eleven_v4","eleven_v4_turbo","eleven_v3"} else False,
                      delivery_tag=tag,output_gain=clamp(gain,.3,1))
+
+def phrase_tags(beats):
+    """Translate validated sentence starts to the same expressive tag vocabulary."""
+    mapping={"whisper":"whispers","tense":"nervously","serious":"serious","curious":"curious",
+             "playful":"laughs","excited":"excited","soft":"softly","reassuring":"softly"}
+    return [{"start_char":b.start_char,"tag":mapping[b.tone]} for b in beats[:2] if b.tone in mapping]

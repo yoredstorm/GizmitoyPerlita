@@ -9,7 +9,7 @@ import copy
 import logging
 from time import perf_counter, monotonic
 
-from . import dynamics, providers, speech
+from . import dynamics, providers, speech, media_identity
 from .director import Episode, PreparedTurn
 from .profiles import default_profiles
 
@@ -39,6 +39,11 @@ class ProgramBuffer:
         self.error=None
         self.chat_retry_at=0.
         self.closed=False
+        self.production_ratio=None
+        self.text_latency_ms=0
+        self.voice_latency_ms=0
+        self.underruns=0
+        self._was_starved=False
         for key,row in saved:
             draft=PreparedTurn.restore(row)
             (self.main if key.startswith("m:") else self.chat).append((key,draft))
@@ -98,6 +103,16 @@ class ProgramBuffer:
         return 0<e.cursor<len(e.beats) and e.turns_in_beat%2==0 and (
             e.cursor<len(e.beats)-1 or e.turns_in_beat==0) and e.cooldown==0
 
+    def target_seconds(self):
+        if not self.ep.request.adaptive_buffer or self.production_ratio is None:return TARGET_SECONDS
+        return round(min(90,max(TARGET_SECONDS,40+max(0,self.production_ratio-.65)*50)),1)
+
+    def audio_by_id(self,media_id,channel):
+        for _,draft in self.main+self.chat:
+            if media_identity.for_draft(draft)==media_id:
+                return draft.reaction_mp3 if channel=="reaction" else draft.mp3
+        return None
+
     def head_audio(self, channel="audio"):
         entry=self.next_entry()
         if not entry or not self.ready(entry[1]):
@@ -127,6 +142,10 @@ class ProgramBuffer:
         elif head:status="text_ready"
         else:status="idle"
         remaining=len(self.keys_remaining())
+        media_id=media_identity.for_draft(head) if head and self.ready(head) else None
+        starved=bool(self.active and self.started and not e.complete and not (head and self.ready(head)))
+        if starved and not self._was_starved:self.underruns+=1
+        self._was_starved=starved
         warm=(count>=3 and (seconds>=START_SECONDS or not e.request.audio_enabled)) or count>=START_TURNS or (remaining>0 and count==remaining)
         if e.active_comment_id:warm=bool(head and self.ready(head))
         chat_status=("responding" if e.active_comment_id else "ready" if self.chat_ready() else
@@ -135,10 +154,12 @@ class ProgramBuffer:
                 "speaker":head.turn.speaker if head else None,"audio_ready":bool(head and head.turn.audio),
                 "preparation_ms":head.turn.preparation_ms if head else None,"audio_error":error,
                 "ready_turns":count,"text_turns":len(self.main),"ready_seconds":seconds,
-                "target_seconds":TARGET_SECONDS,"max_turns":MAX_TURNS,"warmup_ready":bool(warm and head and self.ready(head)),
+                "target_seconds":self.target_seconds(),"media_id":media_id,"production_ratio":self.production_ratio,
+                "text_latency_ms":self.text_latency_ms,"voice_latency_ms":self.voice_latency_ms,"reserve_underruns":self.underruns,"max_turns":MAX_TURNS,"warmup_ready":bool(warm and head and self.ready(head)),
                 "head_ready":bool(head and self.ready(head)), "active":self.active,
-                "preload_audio_url":f"/api/episodes/{e.id}/buffer/audio" if head and self.ready(head) and head.mp3 else None,
-                "preload_reaction_url":f"/api/episodes/{e.id}/buffer/reaction" if head and self.ready(head) and head.reaction_mp3 else None,
+                "sound_ids":[c.asset_id for c in head.turn.sound_cues] if head else [],
+                "preload_audio_url":f"/api/episodes/{e.id}/buffer/assets/{media_id}/audio" if media_id else None,
+                "preload_reaction_url":f"/api/episodes/{e.id}/buffer/assets/{media_id}/reaction" if media_id and head.reaction_mp3 else None,
                 "chat_status":chat_status,"chat_ready_turns":sum(self.ready(d) for _,d in self.chat),
                 "generation_error":self.error,"reserve_audio_error":next((d.audio_error for _,d in self.main if d.audio_error),None),"generating_text":bool(self.producer and not self.producer.done()),
                 "synthesizing":len(self.audio_jobs)}
@@ -172,7 +193,7 @@ class ProgramBuffer:
                     for _,d in self.chat:
                         r=d.turn.audience_recall
                         if r and r.returning:
-                            fresh,_=e.store.recall(e.request.mode,c.name,d.turn.speaker,c.id)
+                            fresh,_=e.store.recall(e.request.mode,c.name,d.turn.speaker,c.id,c.platform,c.viewer_id)
                             if fresh.previous_replies<r.previous_replies:valid=False
             elif valid and e.active_comment_id:
                 valid=cid==e.active_comment_id and len(self.chat)==1 and self.chat[0][1].turn.action=="comment_followup"
@@ -227,6 +248,11 @@ class ProgramBuffer:
                     draft.audio_error=None;break
             if self._contains(key,draft):
                 draft.turn.preparation_ms=(draft.turn.preparation_ms or 0)+round((perf_counter()-start)*1000)
+                if draft.turn.audio:
+                    elapsed=round((perf_counter()-start)*1000)
+                    self.voice_latency_ms=elapsed
+                    ratio=(draft.turn.preparation_ms or elapsed)/max(1000,draft.turn.timeline_duration_ms or draft.turn.audio.duration_seconds*1000)
+                    self.production_ratio=round(ratio if self.production_ratio is None else .25*ratio+.75*self.production_ratio,3)
                 self.save([(key,draft)])
         except asyncio.CancelledError:raise
         except Exception:
@@ -270,7 +296,7 @@ class ProgramBuffer:
         count,seconds=self.reserve()
         return (self.active and self.ep.request.prefetch_enabled and not self.closed and not self.ep.complete and not self.error and
                 len(self.main)<MAX_TURNS and len(self.main)<len(self.keys_remaining()) and
-                (seconds<TARGET_SECONDS or count<3))
+                (seconds<self.target_seconds() or count<3))
 
     def kick(self):
         if not self.active or self.closed or self.ep.complete:return
@@ -312,6 +338,7 @@ class ProgramBuffer:
                 if not expected or planned!=expected[0] or not self.main_valid(draft,expected[0]) or draft.profile_versions!=self.versions():
                     continue
                 draft.turn.prefetched=True;draft.turn.preparation_ms=round((perf_counter()-start)*1000)
+                self.text_latency_ms=draft.turn.preparation_ms
                 key=expected[0];self.save([(key,draft)]);self.main.append((key,draft))
                 if self.active and self.ep.request.prefetch_enabled:self._audio(key,draft)
                 self.kick_chat()
@@ -392,6 +419,7 @@ class ProgramBuffer:
     def reindex(self,draft):
         d=copy.copy(draft);t=draft.turn.model_copy(deep=True);d.turn=t
         t.index=len(self.ep.turns)+1
+        t.media_id=media_identity.for_draft(draft)
         for meta,channel in ((t.audio,"audio"),(t.interaction.audio if t.interaction else None,"reaction")):
             if meta:
                 path=f"/api/episodes/{self.ep.id}/turns/{t.index}/{channel}"

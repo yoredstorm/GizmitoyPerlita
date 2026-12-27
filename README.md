@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.0.0 · Motor de audio:** biblioteca reutilizable de 48 efectos ElevenLabs (12 categorías × cuatro variantes), conversación fluida y estado emocional, dirección sonora, ganancia local, identidad inmutable de audio, reserva adaptativa, memoria confirmada por reproducción y emisión MP3 autónoma desde el servidor con programación. Sin OBS ni 3D. [Guía del motor 1.0.0](docs/motor-1.0.0.md).
+
 **Versión 0.8.2:** estudio con cabina de radio en vivo y retratos de Gizmito y Perlita. Taller de idea: propone una premisa, genera historia o pauta y permite afinar el guion antes de aprobar. Las interrupciones y réplicas ceden el turno para que hable una voz cada vez. La memoria de audiencia se puede olvidar por recuerdo o por persona, y al volver un espectador el presentador responde lo de ahora. El cliente precarga el siguiente audio, ajusta la pausa según el momento y el siguiente hablante recoge una reacción ya emitida.
 
 **Versión 0.8.1:** corrige el flujo de pauta libre y relato: los cuatro modos de fuente comparten reserva continua, arranque condicionado a la precarga y chat diferido. Novita devuelve un diálogo compacto con actuación opcional, reintentos con mayor presupuesto y diagnóstico de validación.

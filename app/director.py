@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, media_identity
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -163,13 +163,15 @@ class Episode:
             status="ready" if draft.turn.audio or not self.request.audio_enabled else "text_ready"
         else:
             status="idle"
-        return {"status":status,"index":draft.turn.index if draft else len(self.turns)+1 if self.preparing else None,
+        media_id=media_identity.for_draft(draft)
+        return {"status":status,"media_id":media_id,"index":draft.turn.index if draft else len(self.turns)+1 if self.preparing else None,
                 "speaker":draft.turn.speaker if draft else None,
                 "audio_ready":bool(draft and draft.turn.audio),
                 "preparation_ms":draft.turn.preparation_ms if draft else None,
                 "audio_error":draft.audio_error if draft else None,
-                "preload_audio_url":f"/api/episodes/{self.id}/buffer/audio" if draft and draft.mp3 else None,
-                "preload_reaction_url":f"/api/episodes/{self.id}/buffer/reaction" if draft and draft.reaction_mp3 else None}
+                "sound_ids":[c.asset_id for c in draft.turn.sound_cues] if draft else [],
+                "preload_audio_url":f"/api/episodes/{self.id}/buffer/assets/{media_id}/audio" if media_id else None,
+                "preload_reaction_url":f"/api/episodes/{self.id}/buffer/assets/{media_id}/reaction" if media_id and draft.reaction_mp3 else None}
 
     def snapshot(self):
         return {
@@ -197,6 +199,9 @@ class Episode:
             "comments": [c.model_dump() for c in self.comments],
             "metrics": {
                 "turns": len(self.turns),
+                "airing_started":sum(bool(t.airing_started_at) for t in self.turns),
+                "airing_completed":sum(bool(t.airing_completed_at) for t in self.turns),
+                "sound_cues":sum(len(t.sound_cues) for t in self.turns),
                 "answered": sum(c.status == "answered" for c in self.comments),
                 "novita_input_tokens": sum(t.dialogue_input_tokens for t in self.turns)+(self.plan.planning_input_tokens if self.plan else 0),
                 "novita_output_tokens": sum(t.dialogue_output_tokens for t in self.turns)+(self.plan.planning_output_tokens if self.plan else 0),
@@ -216,6 +221,9 @@ class Episode:
         self.require_plan()
         if self.complete:
             raise ValueError("El episodio ya terminó.")
+        if req.external_id:
+            prior=next((c for c in self.comments if c.platform==req.platform and c.external_id==req.external_id),None)
+            if prior:return prior
         if len(self.comments) >= MAX_COMMENTS:
             raise ValueError("Límite de 50 comentarios para este episodio.")
         comment = Comment(id=str(uuid4()), **req.model_dump())
@@ -247,7 +255,7 @@ class Episode:
         if self.is_podcast:
             current=self.script_line().text if reveal_story and self.plan and self.cursor<len(self.beats) else ""
         # No rejected/pending content is included in the LLM history.
-        return {
+        context={
             "title": self.request.title, "guide": current if self.is_story or self.is_podcast else self.request.guide,
             "source_mode":self.request.source_mode,"narrator":self.request.narrator,"source_kind":self.request.source_kind,
             "story_fragment":current if self.is_story else None,
@@ -259,9 +267,17 @@ class Episode:
             "audience_comment": {"name": comment.name, "text": comment.text} if comment else None,
             "last_heard_reaction": self.last_heard_reaction(),
         }
+        if self.request.fluid_dialogue:
+            context["character_states"]=conversation.emotional_state(self.turns)
+            context["conversation_style"]="fluid"
+        if self.request.cross_episode_memory and self.store and not comment and not self.is_story and self.request.source_kind!="factual":
+            context["fictional_episode_memories"]=self.store.fictional_memories(self.id,self.request.mode)
+        return context
 
     def last_heard_reaction(self):
         if not self.turns:
+            return None
+        if self.request.track_playback and self.request.audio_enabled and not self.turns[-1].airing_completed_at:
             return None
         cue=self.turns[-1].interaction
         if cue and cue.status!="degraded" and cue.text and cue.kind in dynamics.AUDIBLE:
@@ -327,10 +343,12 @@ class Episode:
         decision_context=self.context(candidate,reveal_story=not bool(candidate))
         decision_context.update({"speaker":speaker,"listener":other,"interaction_options":allowed,
                                  "interaction_profiles":{k:p.settings.interaction.model_dump() for k,p in profiles.items()}})
-        if self.is_autonomous:
+        if self.is_autonomous or (self.request.fluid_dialogue and not self.is_podcast and not self.is_story and not candidate):
             decision_context.update({"intent_options":["advance","question","challenge","interpret","reassure","humor"],
                                      "character_profiles":self.autonomy_profiles(profiles),"character_states":self.emotional_state(),
                                      "podcast_execution":"autonomous"})
+        if self.request.fluid_dialogue and not self.is_story and not self.is_podcast and not candidate:
+            decision_context["floor_options"]=conversation.floor_options(self.turns)
         if self.request.mode == "live":
             try:
                 decision = await providers.decide(decision_context, candidate)
@@ -422,6 +440,10 @@ class Episode:
         else:
             decision,candidate=decision_pair if decision_pair is not None else await self.choose(profiles,speaker,other)
         action=decision.action
+        if self.request.fluid_dialogue and not self.is_podcast and not self.is_story and action in {"narrate","banter"} and decision.floor=="hold" and "hold" in conversation.floor_options(self.turns):
+            speaker=self.turns[-1].speaker;other="perlita" if speaker=="gizmito" else "gizmito"
+            # Interaction was selected for the opposite listener; recalculate eligibility.
+            if decision.interaction not in dynamics.options(self.request,self.turns,profiles[other]):decision.interaction="none"
         if (self.is_story or self.is_podcast or buffered_chat) and action in {"answer_comment","comment_followup"}:
             if action=="answer_comment":
                 speaker=self.request.narrator if buffered_chat and self.is_podcast else "gizmito" if buffered_chat and not self.is_story else other
@@ -432,6 +454,10 @@ class Episode:
         context=self.context(comment,reveal_story=action=="narrate")
         context["action"]=action
         context["interaction_kind"]=decision.interaction
+        if self.request.fluid_dialogue:
+            context["intention"]=decision.intent
+            context["floor"]=decision.floor
+            context["listener"]=other
         if buffered_chat and comment:
             context["buffered_chat"]=True
             context["return_to_topic"]=self.request.title
@@ -444,8 +470,8 @@ class Episode:
         }
         recall=None
         if comment:
-            recall,history=(self.store.recall(self.request.mode,comment.name,speaker,comment.id)
-                            if self.store else (AudienceRecall(viewer_key=viewer_key(comment.name)),[]))
+            recall,history=(self.store.recall(self.request.mode,comment.name,speaker,comment.id,comment.platform,comment.viewer_id)
+                            if self.store else (AudienceRecall(viewer_key=viewer_key(comment.name,comment.platform,comment.viewer_id)),[]))
             context["audience_memory"]={**recall.model_dump(),"interactions":history,
                                         "asks_to_recall":asks_to_recall(comment.text)}
         actual_provider="novita" if self.request.mode=="live" else "demo"
@@ -477,6 +503,20 @@ class Episode:
                 if not self.is_story or action!="narrate":raise
                 generated=demo_dialogue(speaker,context)
                 actual_provider="demo"
+            if self.request.fluid_dialogue and self.request.mode=="live" and not self.is_story and not comment and action in {"narrate","banter"} and conversation.repetition(generated.dialogue.text,self.turns):
+                retry_context={**context,"avoid_repeat":generated.dialogue.text}
+                try:
+                    candidate_gen=await providers.generate(speaker,retry_context)
+                except providers.ProviderError:
+                    candidate_gen=None
+                if candidate_gen:
+                    if not conversation.repetition(candidate_gen.dialogue.text,self.turns):
+                        candidate_gen.input_tokens+=generated.input_tokens;candidate_gen.output_tokens+=generated.output_tokens
+                        candidate_gen.latency_ms+=generated.latency_ms;candidate_gen.attempts+=generated.attempts
+                        generated=candidate_gen
+                    else:
+                        generated.input_tokens+=candidate_gen.input_tokens;generated.output_tokens+=candidate_gen.output_tokens
+                        generated.latency_ms+=candidate_gen.latency_ms;generated.attempts+=candidate_gen.attempts
         source_ref=None
         if self.is_story and action=="narrate":
             fragment=self.story_fragments[self.cursor]
@@ -496,6 +536,7 @@ class Episode:
                     # A cue generated over a different narration cannot safely
                     # be reused against another phrase anchor.
                     generated.dialogue.listener_cue=None
+                    generated.dialogue.vocal_beats=[]
                 generated.dialogue.text=fragment.text
             source_ref=StoryReference(fragment_index=self.cursor+1,fragment_total=len(self.beats),
                 start_char=fragment.start,end_char=fragment.end,source_text=fragment.text,delivery=delivery,**review)
@@ -521,6 +562,14 @@ class Episode:
             created_at=now(),character_profile_version=profiles[speaker].version,
             voice_plan=voice_plan(profiles[speaker],generated.dialogue.voice,generated.dialogue.performance,self.request.genre,self.request.voice_direction=="expressive"),
             audience_recall=recall)
+        if self.request.fluid_dialogue:
+            turn.character_state=conversation.emotional_state([*self.turns,turn])
+            if turn.voice_plan and self.request.voice_direction=="expressive":
+                from .profiles import phrase_tags
+                turn.voice_plan.phrase_tags=phrase_tags(generated.dialogue.vocal_beats)
+        turn.studio_mix=self.request.sound_enabled
+        if self.request.sound_enabled:
+            turn.sound_cues=soundstage.choose(turn,self.turns,self.id,self.request.sound_level,self.store.recent_sound_ids(self.id,self.request.mode) if self.store else ())
         return PreparedTurn(turn,candidate.id if candidate else None,{k:p.version for k,p in profiles.items()})
 
     def _discard_stale(self):
@@ -536,7 +585,7 @@ class Episode:
             if recall and recall.returning and draft.turn.comment_id:
                 comment=next((c for c in self.comments if c.id==draft.turn.comment_id),None)
                 if comment:
-                    updated,_=self.store.recall(self.request.mode,comment.name,draft.turn.speaker,comment.id)
+                    updated,_=self.store.recall(self.request.mode,comment.name,draft.turn.speaker,comment.id,comment.platform,comment.viewer_id)
                     stale=stale or updated.previous_replies<recall.previous_replies
             if stale:
                 self.store.discard_prepared(self.id)
@@ -673,6 +722,22 @@ class Episode:
                 self.load_state(before)
                 self.prepared=draft if persisted else None
                 raise
+        return turn
+
+    def mark_playback(self,index,event,media_id=None):
+        turn=next((t for t in self.turns if t.index==index),None)
+        if not turn or not turn.audio:raise ValueError("No existe el audio publicado.")
+        if media_id and turn.media_id and media_id!=turn.media_id:raise ValueError("El audio confirmado no corresponde a este turno.")
+        if event=="started" and turn.airing_started_at:return turn
+        if event=="ended" and turn.airing_completed_at:return turn
+        old=turn.model_copy(deep=True)
+        if not turn.airing_started_at:turn.airing_started_at=now()
+        if event=="ended":turn.airing_completed_at=now()
+        comment=next((c for c in self.comments if c.id==turn.comment_id),None)
+        try:
+            if self.store:self.store.save_episode(self,turn if event=="ended" else None,comment if event=="ended" else None)
+        except Exception:
+            self.turns[self.turns.index(turn)]=old;raise
         return turn
 
     async def step(self):

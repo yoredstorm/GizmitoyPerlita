@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c0d11">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=0.8.2">
+  <link rel="stylesheet" href="/styles.css?v=1.0.0">
 </head>
 <body>
 <header class="masthead">
@@ -77,6 +77,9 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <div id="podcast-rhythm-option" hidden><label for="podcast-rhythm">Ritmo del guion</label><select id="podcast-rhythm"><option value="classic">Clásico · 2 intervenciones por bloque</option><option value="dynamic" selected>Ágil · 4 réplicas por bloque</option><option value="extended">Extendido · 6 réplicas por bloque</option></select><p class="hint" id="rhythm-hint">Apertura y cierre: 2 intervenciones. Los bloques extensos se preparan por lotes.</p></div>
           <label for="voice-direction">Actuación vocal</label><select id="voice-direction"><option value="expressive" selected>Expresiva · Eleven v4</option><option value="classic">Clásica · voz habitual</option></select>
           <label class="switch-line" for="audio-create"><input type="checkbox" id="audio-create"><span>Generar voces con ElevenLabs<small>Consume créditos de audio.</small></span></label>
+          <label class="switch-line" for="fluid-create"><input type="checkbox" id="fluid-create" checked><span>Dirección conversacional fluida<small>Intenciones, estado emocional y cesión de palabra.</small></span></label>
+          <label class="switch-line" for="sound-create"><input type="checkbox" id="sound-create" checked><span>Dirección sonora local<small>Efectos reutilizables de ElevenLabs, sin créditos adicionales.</small></span></label>
+          <label class="switch-line" for="memory-create"><input type="checkbox" id="memory-create"><span>Recuerdos de ficción entre episodios<small>Solo historias aprobadas, no comentarios privados.</small></span></label>
           <button type="submit" id="create" class="button primary">Preparar episodio <span aria-hidden="true">→</span></button>
         </div>
       </form>
@@ -116,10 +119,22 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
         <div class="buffer-monitor" aria-live="polite">
           <div class="buffer-main"><span id="buffer-dot" class="buffer-dot"></span><div><span id="buffer-heading">PRÓXIMA INTERVENCIÓN</span><strong id="buffer-state">En espera</strong><span id="buffer-work" hidden></span><span id="buffer-chat" hidden></span></div></div>
           <div class="buffer-metric"><span>Turnos anticipados</span><strong id="metric-prefetch">0</strong></div>
+          <div class="buffer-metric"><span>Objetivo de reserva</span><strong id="metric-reserve-target">40 s</strong></div>
           <div class="buffer-metric"><span>Última pausa real</span><strong id="metric-gap">—</strong></div>
           <div class="buffer-metric"><span>Pausa media</span><strong id="metric-gap-avg">—</strong></div>
         </div>
         <div class="audio-strip"><span id="audio-label">Sin audio seleccionado</span><audio id="audio-player" controls preload="none" aria-label="Reproductor del podcast"></audio><div id="scene-controls" class="scene-controls" hidden><button class="button transport-button" type="button" id="scene-play">▶ Escena</button><progress id="scene-position" max="1" value="0" aria-label="Progreso de la escena"></progress><span id="scene-clock">00:00</span></div></div>
+        <details class="audio-mixer"><summary>Mezclador y biblioteca sonora</summary>
+          <div class="mixer-lanes"><label for="mix-gizmito">Gizmito<input id="mix-gizmito" type="range" min="0" max="100" value="100"></label><label for="mix-perlita">Perlita<input id="mix-perlita" type="range" min="0" max="100" value="100"></label><label for="mix-effects">Efectos<input id="mix-effects" type="range" min="0" max="100" value="100"></label><label for="mix-ambience">Ambiente<input id="mix-ambience" type="range" min="0" max="100" value="100"></label></div>
+          <div class="sfx-library"><select id="sfx-category" aria-label="Categoría de efecto"></select><select id="sfx-variant" aria-label="Variante de efecto"></select><button id="sfx-preview" type="button" class="button transport-button">Escuchar</button><span id="sfx-count"></span></div>
+          <audio id="sfx-audio" preload="none" hidden></audio>
+        </details>
+        <details class="audio-mixer"><summary>Emisión de audio desde el servidor</summary>
+          <p class="server-note">Continúa aunque cierres el estudio. Primero prepara una reserva de voz.</p>
+          <div class="sfx-library"><input type="datetime-local" id="server-schedule" aria-label="Programar fecha y hora"><button class="button transport-button" id="server-start" type="button">Iniciar / programar</button><button class="button transport-button" id="server-pause" type="button" disabled>Pausar emisión</button></div>
+          <div class="sfx-library"><span id="server-state">Sin emisión</span><button class="button transport-button" id="server-listen" type="button" disabled>Escuchar en directo</button></div>
+          <audio id="server-player" controls preload="none" hidden></audio>
+        </details>
         <div class="scene-status"><span id="scene-mode">Conversación clásica</span><strong id="scene-now">Sin escena</strong><span><b id="metric-scenes">0</b> interacciones</span></div>
       </section>
       <aside class="paper live-chat"><div class="section-head"><div><p class="kicker">AUDIENCIA EN VIVO</p><h2>Chat simulado</h2></div><span class="count" id="chat-count">0 pendientes</span></div>
@@ -128,7 +143,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
       </aside>
     </div>
     <section class="stat-strip" aria-label="Métricas de sesión">
-      <div><span>Intervenciones</span><strong id="metric-turns">0</strong></div><div><span>Chat atendido</span><strong id="metric-answered">0</strong></div><div><span>Recuerdos usados</span><strong id="metric-recall">0</strong></div><div><span>Audios</span><strong id="metric-audio">0</strong></div><div><span>Tokens Novita</span><strong id="metric-novita">0</strong></div><div><span>Tokens JEV</span><strong id="metric-jev">0</strong></div>
+      <div><span>Intervenciones</span><strong id="metric-turns">0</strong></div><div><span>Chat atendido</span><strong id="metric-answered">0</strong></div><div><span>Recuerdos usados</span><strong id="metric-recall">0</strong></div><div><span>Audios</span><strong id="metric-audio">0</strong></div><div><span>Reproducidos</span><strong id="metric-airing">0</strong></div><div><span>Tokens Novita</span><strong id="metric-novita">0</strong></div><div><span>Tokens JEV</span><strong id="metric-jev">0</strong></div>
     </section>
     <section id="episode-delivery" class="paper episode-delivery" hidden aria-label="Episodio terminado">
       <div class="section-head"><div><p class="kicker">PRODUCCIÓN</p><h2>Episodio terminado</h2><p class="hint" id="delivery-status"></p></div></div>
@@ -174,7 +189,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <section class="paper"><div id="archive-list"><p class="empty">Aún no hay episodios guardados.</p></div></section>
   </section>
 </main>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.8.2</span></footer>
-<script type="module" src="/app.js?v=0.8.2"></script>
+<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.0.0</span></footer>
+<script type="module" src="/app.js?v=1.0.0"></script>
 </body>
 </html>

@@ -411,3 +411,19 @@ footer{max-width:1570px;margin:auto;padding:0 clamp(16px,3vw,40px) 24px;display:
 @media(prefers-reduced-motion:reduce){
   *{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
+
+/* Audio console: local monitoring, independent channels, asset previews */
+.audio-mixer{margin:10px 0 0;border:1px solid rgba(255,255,255,.15);border-radius:8px;padding:10px 14px;color:inherit}
+.audio-mixer summary{cursor:pointer;font-weight:600;font-size:.85rem}
+.mixer-lanes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0}
+.mixer-lanes label{display:flex;flex-direction:column;font-size:.75rem;gap:5px;text-transform:none}
+.mixer-lanes input{width:100%;accent-color:#d9b28d}
+.sfx-library{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.sfx-library select{min-width:90px;max-width:100%;background:#282c37;color:#f5ede4;border:1px solid #5c5d68;padding:7px;border-radius:5px}
+.sfx-library span{font-size:.75rem;opacity:.8}
+@media(max-width:600px){.mixer-lanes{grid-template-columns:repeat(2,minmax(0,1fr))}.sfx-library{align-items:stretch}.sfx-library select{flex:1}}
+
+.server-note{font-size:.82rem;opacity:.8;margin:.5rem 0}
+#server-schedule{max-width:100%;background:#32323e;color:#fff;border:1px solid #63636d;border-radius:6px;padding:7px;font:inherit}
+#server-player{width:100%;margin-top:.5rem}
+#server-state{font-size:.82rem;line-height:1.4}

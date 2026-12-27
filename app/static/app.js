@@ -1,5 +1,5 @@
-import {ScenePlayer} from "./scene-player.js?v=0.8.2";
-import {turnPauseMs} from "./pauses.js?v=0.8.2";
+import {ScenePlayer} from "./scene-player.js?v=1.0.0";
+import {turnPauseMs} from "./pauses.js?v=1.0.0";
 const $ = id => document.getElementById(id);
 const actions = {intro:"Bienvenida",narrate:"Narración",banter:"Réplica",answer_comment:"Chat",comment_followup:"Réplica al chat",resume_guide:"Retorno a la pauta",outro:"Despedida"};
 const emotions = {neutral:"Neutral",happy:"Feliz",curious:"Curioso",surprised:"Sorpresa",amused:"Divertido",sad:"Triste",worried:"Preocupado",annoyed:"Molesto",tender:"Tierno",afraid:"Asustado",relieved:"Aliviado"};
@@ -28,6 +28,8 @@ const scene=new ScenePlayer({onUpdate:updateScene,onStarted:playbackStarted,onEn
 let queueSession=null,queuePollTimer=null,queuePausePromise=Promise.resolve();
 let prefetchJob=null, gapStart=null, gapExpected=null, gapLast=null, gapTotal=0, gapCount=0;
 let preload=null, preloadTimer=null;
+let station=null,stationPolling=false;
+const stationActive=()=>station?.episodeId===episode?.id&&["scheduled","warming","on_air","recovering"].includes(station?.state);
 function el(tag,text,cls) {
   const node=document.createElement(tag);
   if(text!==undefined) node.textContent=text;
@@ -68,35 +70,35 @@ function markHeard(index){
 }
 function pendingAudio(){
   const last=episode?.turns.at(-1);
-  return episode?.config.audio_enabled&&last&&last.index>heardIndex()?last:null;
+  return episode?.config.audio_enabled&&last&&last.index>heardIndex()&&!last.airing_completed_at?last:null;
 }
 function currentTurn(){return episode?.turns.find(t=>t.index===selected);}
 function refreshControls(){
   const awaiting=!!episode?.plan&&!episode.plan.approved;
   const active=!!episode&&episode.status!=="finished"&&!awaiting;
   const advanceable=!awaiting&&(active||!!pendingAudio());
-  $("play").disabled=!advanceable||(busy&&!playing)||previewBusy;
+  $("play").disabled=stationActive()||!advanceable||(busy&&!playing)||previewBusy;
   $("play").textContent=playing?"Ⅱ Pausar":"▶ Automático";
-  $("step").disabled=!advanceable||busy||playing||previewBusy;
+  $("step").disabled=stationActive()||!advanceable||busy||playing||previewBusy;
   $("send-comment").disabled=!active||posting;
   $("export").disabled=!episode;
   $("new").disabled=!episode||busy||posting||settingUp;
   $("archive-new").disabled=busy||posting||settingUp;
   $("create").disabled=!!episode||settingUp||!config;
   $("create").textContent=settingUp?($("mode").value==="live"&&$("source-mode").value==="podcast"?"Preparando guion con IA…":"Preparando episodio…"):"Preparar episodio →";
-  for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","podcast-rhythm","podcast-execution","audio-create","idea-premise","propose-idea","generate-story"]) $(id).disabled=!!episode||settingUp;
+  for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","podcast-rhythm","podcast-execution","audio-create","sound-create","fluid-create","memory-create","idea-premise","propose-idea","generate-story"]) $(id).disabled=!!episode||settingUp;
   if(!episode&&!config?.elevenlabs_configured)$("audio-create").disabled=true;
   if(!config)$("mode").disabled=true;
   renderSourceControls();
   $("audio-toggle").checked=!!episode?.config.audio_enabled;
-  $("audio-toggle").disabled=!episode||busy||previewBusy||(!config?.elevenlabs_configured&&!episode.config.audio_enabled);
+  $("audio-toggle").disabled=stationActive()||!episode||busy||previewBusy||(!config?.elevenlabs_configured&&!episode.config.audio_enabled);
   $("prefetch-toggle").checked=episode?.config.prefetch_enabled??true;
-  $("prefetch-toggle").disabled=!episode||busy||episode.status==="finished";
+  $("prefetch-toggle").disabled=stationActive()||!episode||busy||episode.status==="finished";
   $("speed").disabled=!!episode?.config.audio_enabled;
   const turn=currentTurn();
   $("copy").disabled=!turn;
   $("turn-select").disabled=!episode?.turns.length;
-  $("play-turn").disabled=!turn||busy||previewBusy||(!turn.audio&&!config?.elevenlabs_configured);
+  $("play-turn").disabled=stationActive()||!turn||busy||previewBusy||(!turn.audio&&!config?.elevenlabs_configured);
   $("play-turn").textContent=turn?.audio?"▶ Reproducir audio":"▶ Generar y escuchar";
   $("alignment").disabled=!turn?.audio;
   $("alignment").textContent=showAlignment?"Ver turno":"Ver tiempos";
@@ -108,6 +110,8 @@ function refreshControls(){
   const lamp=$("on-air-lamp");
   if(lamp)lamp.textContent=playing?"ON AIR":episode?"EN PAUSA":"EN ESPERA";
   document.querySelectorAll(".profile-preview-button").forEach(b=>b.disabled=previewBusy||busy||!config?.elevenlabs_configured);
+  $("server-start").disabled=!episode||!episode.config.audio_enabled||!episode.config.prefetch_enabled||stationActive()||busy||playing||awaiting||!advanceable;
+  $("server-pause").disabled=!stationActive();$("server-listen").disabled=!stationActive();
   renderBuffer();updatePlanButtons();renderDelivery();
 }
 function renderBuffer(){
@@ -140,6 +144,8 @@ function renderBuffer(){
   $("buffer-state").title=b.audio_error||reserveError||"";
   $("buffer-dot").className="buffer-dot "+b.status;
   $("metric-prefetch").textContent=episode?.metrics.prefetched_turns||0;
+  $("metric-airing").textContent=episode?.turns.filter(t=>t.airing_completed_at).length||0;
+  $("metric-reserve-target").textContent=(b.target_seconds||40)+" s";
   $("metric-gap").textContent=gapLast===null?"—":(gapLast/1000).toFixed(2)+" s";
   $("metric-gap-avg").textContent=gapCount?(gapTotal/gapCount/1000).toFixed(2)+" s":"—";
 }
@@ -598,11 +604,12 @@ function clearPreload(){
 async function preloadNextAudio(attempt=0){
   if(!playing||!episode?.config.audio_enabled||episode.status==="finished")return;
   const id=episode.id,index=episode.turns.length+1;
-  if(preload?.episodeId===id&&preload.index===index&&preload.mainBytes)return;
+
   try{
     const status=await api("/episodes/"+id+"/buffer");
     if(episode?.id===id)episode.buffer=status;
-    if(!status.preload_audio_url){
+    if(preload?.episodeId===id&&preload.mediaId===status.media_id&&preload.mainBytes)return;
+    if(!status.preload_audio_url||!status.media_id){
       if(attempt<24&&playing&&episode?.id===id)preloadTimer=setTimeout(()=>preloadNextAudio(attempt+1),350);
       return;
     }
@@ -615,10 +622,11 @@ async function preloadNextAudio(attempt=0){
       if(reactionRes.ok)reactionBytes=await reactionRes.arrayBuffer();
     }
     if(!playing||episode?.id!==id||episode.turns.length+1!==index)return;
-    const next={episodeId:id,index,mainBytes,reactionBytes,blobUrl:URL.createObjectURL(new Blob([mainBytes],{type:"audio/mpeg"}))};
+    const next={episodeId:id,index,mediaId:status.media_id,mainBytes,reactionBytes,blobUrl:URL.createObjectURL(new Blob([mainBytes],{type:"audio/mpeg"}))};
     await scene.unlock();
     next.mainBuffer=await scene.decodeBytes(mainBytes);
     if(reactionBytes)next.reactionBuffer=await scene.decodeBytes(reactionBytes);
+    await Promise.all((status.sound_ids||[]).map(id=>scene.effectBuffer(id)));
     if(!playing||episode?.id!==id||episode.turns.length+1!==index){URL.revokeObjectURL(next.blobUrl);return;}
     clearPreload();preload=next;
   }catch{
@@ -632,13 +640,13 @@ function resetPlayer(){
 async function playTurn(turn, shouldPlay=true, replay=false, requireAuto=false){
   turn=await ensureAudio(turn);
   const meta=turn.audio;
-  const multichannel=turn.interaction&&turn.timeline?.length>1;
+  const multichannel=Boolean((turn.interaction&&turn.timeline?.length>1)||(turn.sound_cues?.length&&turn.timeline?.length)||(turn.studio_mix&&turn.timeline?.length));
   const same=track?.episodeId===episode.id&&track.index===turn.index;
-  const cached=preload&&preload.episodeId===episode.id&&preload.index===turn.index?preload:null;
+  const cached=preload&&preload.episodeId===episode.id&&turn.media_id&&preload.mediaId===turn.media_id?preload:null;
   if(multichannel){
     if(!same||replay||track?.kind!=="scene"||!scene.turn){
       player.pause();player.hidden=true;$("scene-controls").hidden=false;
-      track={kind:"scene",episodeId:episode.id,index:turn.index};
+      track={kind:"scene",episodeId:episode.id,index:turn.index,mediaId:turn.media_id,replay};
       $("audio-label").textContent=hostName(turn.speaker)+" · escena "+turn.index;
       const needsListener=turn.timeline.some(e=>e.channel==="listener");
       const prepared=cached?.mainBuffer&&(!needsListener||cached.reactionBuffer)?{main:cached.mainBuffer,...(cached.reactionBuffer?{listener:cached.reactionBuffer}:{})}:null;
@@ -650,8 +658,8 @@ async function playTurn(turn, shouldPlay=true, replay=false, requireAuto=false){
   }
   if(!same||replay||track?.kind!=="turn"||player.ended){
     scene.reset();$("scene-controls").hidden=true;player.hidden=false;
-    player.pause();track={kind:"turn",episodeId:episode.id,index:turn.index};
-    player.volume=turn.voice_plan?.output_gain??1;player.src=cached?.blobUrl||meta.audio_url;player.load();$("audio-label").textContent=hostName(turn.speaker)+" · turno "+turn.index;
+    player.pause();track={kind:"turn",episodeId:episode.id,index:turn.index,mediaId:turn.media_id,replay};
+    player.volume=(turn.voice_plan?.output_gain??1)*(meta.normalization_gain??1);player.src=cached?.blobUrl||meta.audio_url;player.load();$("audio-label").textContent=hostName(turn.speaker)+" · turno "+turn.index;
   }
   if(!shouldPlay||(requireAuto&&!playing))return;
   try{await player.play();}catch(e){stopAuto(false);showError("El audio está preparado. Pulsa reproducir en el reproductor del estudio para escucharlo.");}
@@ -664,10 +672,22 @@ function updateScene(current){
   if(track?.kind==="scene")renderStage();
 }
 function unlockScene(){
-  if(episode?.config.dynamic_enabled||currentTurn()?.interaction)scene.unlock().catch(()=>{});
+  if(episode?.config.dynamic_enabled||episode?.config.sound_enabled||currentTurn()?.interaction||currentTurn()?.studio_mix)scene.unlock().catch(()=>{});
+}
+function reportPlayback(event){
+  const t=track;if(!t||t.replay||t.episodeId!==episode?.id||!episode.config.track_playback)return;
+  const path="/episodes/"+t.episodeId+"/turns/"+t.index+"/playback";
+  // Server receipts are idempotent and do not block the next audio.
+  api(path,"POST",{event,media_id:t.mediaId||null}).then(data=>{
+    if(episode?.id===t.episodeId){
+      const v=episode.turns.find(x=>x.index===t.index);
+      if(v){v.airing_started_at=data.started_at;v.airing_completed_at=data.completed_at;}
+      if($("metric-airing"))$("metric-airing").textContent=episode.turns.filter(x=>x.airing_completed_at).length;
+    }
+  }).catch(()=>{});
 }
 function playbackStarted(){
-  pausePreviews();
+  pausePreviews();$("sfx-audio")?.pause();reportPlayback("started");
   if(gapStart!==null&&track?.episodeId===episode?.id&&track.index===gapExpected){
     gapLast=Math.round(performance.now()-gapStart);gapTotal+=gapLast;gapCount++;
     gapStart=null;gapExpected=null;renderBuffer();
@@ -677,7 +697,7 @@ function playbackStarted(){
 }
 function finishTrack(endedAt){
   if(track&&track.episodeId===episode?.id){
-    markHeard(track.index);
+    markHeard(track.index);reportPlayback("ended");
     const t=episode.turns.find(x=>x.index===track.index);
     if(playing&&episode.status!=="finished"){
       gapStart=typeof endedAt==="number"?endedAt:performance.now();gapExpected=track.index+1;
@@ -760,7 +780,7 @@ $("plan-use-ai").addEventListener("click",()=>{
 $("setup").addEventListener("submit",async e=>{
   e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;refreshControls();
   try{
-    const next=await api("/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value});
+    const next=await api("/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value,fluid_dialogue:$("fluid-create").checked,sound_enabled:$("sound-create").checked,cross_episode_memory:$("memory-create").checked,track_playback:true});
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
   }catch(error){showError(error);}finally{settingUp=false;refreshControls();}
 });
@@ -1036,7 +1056,7 @@ $("forget-viewer").addEventListener("click",async()=>{
 
 // Episode archive
 function loadSetup(c){
-$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";$("podcast-rhythm").value=c.podcast_rhythm||"classic";$("podcast-execution").value=c.podcast_execution||"scripted";
+$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";$("podcast-rhythm").value=c.podcast_rhythm||"classic";$("podcast-execution").value=c.podcast_execution||"scripted";$("fluid-create").checked=!!c.fluid_dialogue;$("sound-create").checked=!!c.sound_enabled;$("memory-create").checked=!!c.cross_episode_memory;
 }
 async function openEpisode(id){
   if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();clearError();
@@ -1084,3 +1104,73 @@ async function init(){
   refreshControls();
 }
 init();
+
+// Preview the local sound catalog (no provider calls) and mix the monitor.
+const sfxPreview=$("sfx-audio");
+let sfxCatalog=[];
+function populateVariants(){
+  const category=sfxCatalog.find(c=>c.id===$("sfx-category").value);
+  $("sfx-variant").replaceChildren();
+  for(const [i,a] of (category?.assets||[]).entries()){
+    const opt=el("option","Variante "+(i+1));opt.value=a.url;$("sfx-variant").append(opt);
+  }
+}
+async function loadSoundCatalog(){
+  try{
+    const data=await api("/sounds");sfxCatalog=data.categories.filter(c=>c.assets.length);
+    $("sfx-category").replaceChildren();
+    for(const c of sfxCatalog){const o=el("option",c.label);o.value=c.id;$("sfx-category").append(o);}
+    populateVariants();
+    $("sfx-count").textContent=sfxCatalog.reduce((n,c)=>n+c.assets.length,0)+" efectos locales";
+  }catch{$("sfx-count").textContent="Biblioteca no disponible";}
+}
+$("sfx-category").addEventListener("change",populateVariants);
+$("sfx-preview").addEventListener("click",async()=>{
+  if(stationActive()||playing||scene.running||!player.paused){toast("Pausa la emisión para escuchar una variante.");return;}
+  const url=$("sfx-variant").value;if(!url)return;
+  sfxPreview.src=url;sfxPreview.volume=.55;
+  try{await sfxPreview.play();}catch{toast("No se pudo reproducir el efecto.");}
+});
+for(const name of ["gizmito","perlita","effects","ambience"]){
+  $("mix-"+name).addEventListener("input",()=>scene.setMix(name,Number($("mix-"+name).value)/100));
+}
+loadSoundCatalog();
+
+const stationLabels={idle:"Sin emisión",scheduled:"Programada",warming:"Cargando reserva",on_air:"Al aire",recovering:"Recuperando reserva",paused:"En pausa",finished:"Finalizada",error:"Error"};
+async function pollStation(){
+  if(stationPolling)return;
+  const id=episode?.id;
+  if(!id){if(station){const audio=$("server-player");audio.pause();audio.removeAttribute("src");audio.load();audio.hidden=true;}station=null;$("server-state").textContent="Sin emisión";return;}
+  stationPolling=true;
+  try{
+    const next=await api("/episodes/"+id+"/broadcast");
+    if(episode?.id!==id)return;
+    if(station?.episodeId!==id){const audio=$("server-player");audio.pause();audio.removeAttribute("src");audio.load();audio.hidden=true;}
+    const wasActive=stationActive();
+    station={...next,episodeId:id};
+    $("server-state").textContent=(stationLabels[next.state]||next.state)+(next.detail?" · "+next.detail:"")+(next.state==="scheduled"&&next.scheduled_at?" · "+dateLabel(next.scheduled_at):"");
+    if(stationActive()&&playing)stopAuto();
+    if(stationActive()||wasActive){const snapshot=await api("/episodes/"+id);if(episode?.id===id)mergeSnapshot(snapshot,false);}
+    if(!stationActive()&&wasActive){const audio=$("server-player");audio.pause();audio.removeAttribute("src");audio.load();audio.hidden=true;}
+    refreshControls();
+  }catch{}finally{stationPolling=false;}
+}
+$("server-start").addEventListener("click",async()=>{
+  if(!episode||stationActive())return;
+  const id=episode.id;stopAuto();await queuePausePromise;clearError();
+  try{
+    const date=$("server-schedule").value;
+    const next=await api("/episodes/"+id+"/broadcast/start","POST",date?{scheduled_at:new Date(date).toISOString()}:{});
+    station={...next,episodeId:id};refreshControls();await pollStation();
+  }catch(error){showError(error);}
+});
+$("server-pause").addEventListener("click",async()=>{
+  if(!episode)return;
+  try{await api("/episodes/"+episode.id+"/broadcast/pause","POST");await pollStation();}catch(error){showError(error);}
+});
+$("server-listen").addEventListener("click",async()=>{
+  if(!stationActive())return;
+  const audio=$("server-player");audio.hidden=false;audio.src=station.stream_url;
+  try{await audio.play();}catch(error){showError(error);}
+});
+setInterval(pollStation,1500);

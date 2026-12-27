@@ -4,6 +4,7 @@ Optional animation/voice fields are server-owned defaults. Never manufacture
 dialogue from reasoning tokens, repair a cut sentence, or speak invalid cues.
 """
 from typing import get_args
+import re
 from .models import Acting, Dialogue, Emotion, Gesture, LookAt, Tone, Voice
 from .editorial_wire import EditorialResponseError, parse_response, required_text, _enum, _range
 from .dynamics import anchor_char, AUDIBLE
@@ -16,6 +17,7 @@ SCHEMA = {
     "pace": "0.75–1.25 (opcional)",
     "energy": "0–1 (opcional)",
     "pause_after_ms": "100–2000 (opcional)",
+    "vocal_beats": [{"phrase_start":"inicio EXACTO de una oración posterior a la primera","tone":"tono permitido, opcional"}],
     "listener_cue": {"after_text": "cita literal intermedia con puntuación", "text": "réplica breve o cadena vacía", "tone": "opcional", "emotion": "opcional", "gesture": "opcional"}
 }
 
@@ -73,5 +75,14 @@ def decode(data,speaker,context):
             cue={"after_text":excerpt,"text":reply if kind in AUDIBLE else "",
                  "performance":acting({**c,**mapping(c.get("performance"))},genre,listener=True),
                  "voice":voice({**c,**mapping(c.get("voice"))},genre,other)}
-    return Dialogue(text=text,performance=performance,voice=spoken_voice,listener=listener,
+    beats=[]
+    if context.get("conversation_style")=="fluid" and isinstance(raw.get("vocal_beats"),list):
+        for b in raw["vocal_beats"][:2]:
+            if not isinstance(b,dict):continue
+            excerpt=b.get("phrase_start");tone=b.get("tone")
+            if not isinstance(excerpt,str) or not 3<=len(excerpt)<=160 or tone not in get_args(Tone):continue
+            start=text.find(excerpt)
+            if start<=0 or not re.search(r"[.!?…][«»”\"]?\s*$",text[:start]) or any(x["start_char"]==start for x in beats):continue
+            beats.append({"start_char":start,"tone":tone})
+    return Dialogue(text=text,performance=performance,voice=spoken_voice,listener=listener,vocal_beats=sorted(beats,key=lambda x:x["start_char"]),
                     camera=_enum(raw.get("camera"),("two_shot","speaker_closeup","listener_closeup","wide"),"speaker_closeup" if comment else "two_shot"),listener_cue=cue)

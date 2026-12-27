@@ -1,34 +1,114 @@
 from pathlib import Path
+from datetime import datetime, timezone
 import sqlite3
 import asyncio
+import os
+import hmac
+import re
 import shutil
 import tempfile
 from typing import Literal
 from starlette.background import BackgroundTask
 
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, Response, FileResponse
+from fastapi import FastAPI, HTTPException, Request, Header
+from fastapi.responses import JSONResponse, Response, FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .director import Episode
+from .broadcast import Broadcast, ACTIVE
 from .live_buffer import ProgramBuffer
 from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest)
-from . import providers, speech, dynamics, planner, exporter, story_idea
+from . import providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.8.2")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.0.0")
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
+broadcasts: dict[str,Broadcast]={}
 
 class AudioMode(StrictModel):
     enabled: bool
 
 class PrepareRequest(StrictModel):
     expected_index: int = Field(ge=1)
+
+class BroadcastStart(StrictModel):
+    scheduled_at: datetime | None = None
+
+def station_owned(episode_id):
+    job=broadcasts.get(episode_id)
+    return bool(job and job.state in ACTIVE)
+
+def require_local_transport(episode_id):
+    if station_owned(episode_id):raise HTTPException(409,"La emisión del servidor controla este episodio. Páusala antes de usar el transporte local.")
+
+@app.on_event("startup")
+async def restore_broadcasts():
+    for row in get_store().pending_broadcasts():
+        try:
+            ep=get_episode(row["episode_id"])
+            job=Broadcast(ep,datetime.fromisoformat(row["scheduled_at"]))
+            broadcasts[ep.id]=job;job.start()
+        except (ValueError,HTTPException,TypeError):
+            get_store().save_broadcast(row["episode_id"],row["scheduled_at"],"error","No se pudo restaurar la emisión.")
+
+@app.on_event("shutdown")
+async def shutdown_broadcasts():
+    await asyncio.gather(*(job.stop(shutdown=True) for job in list(broadcasts.values())),return_exceptions=True)
+    broadcasts.clear()
+
+@app.post("/api/episodes/{episode_id}/broadcast/start")
+async def start_broadcast(episode_id:str,req:BroadcastStart|None=None):
+    ep=get_episode(episode_id)
+    if station_owned(episode_id):return broadcasts[episode_id].status()
+    if ep.lock.locked():raise HTTPException(409,"Espera la intervención en curso.")
+    try:ep.require_plan()
+    except ValueError as e:raise HTTPException(409,str(e)) from None
+    if not ep.request.audio_enabled or not ep.request.prefetch_enabled:raise HTTPException(409,"Activa Voces y Anticipar para emitir desde el servidor.")
+    if not exporter.available():raise HTTPException(503,"FFmpeg no está disponible.")
+    if ep.complete and (not ep.turns or ep.turns[-1].airing_completed_at or not ep.request.track_playback):raise HTTPException(409,"El episodio ya terminó.")
+    at=req.scheduled_at if req and req.scheduled_at else datetime.now(timezone.utc)
+    if at.tzinfo is None:raise HTTPException(422,"Indica la zona horaria de la programación.")
+    # Legacy turns lack playback receipts; never invent them. Resume the last cached turn.
+    if not ep.request.track_playback:
+        ep.request=ep.request.model_copy(update={"track_playback":True})
+        ep.store.save_episode(ep)
+    job=Broadcast(ep,at.astimezone(timezone.utc));broadcasts[ep.id]=job
+    return job.start()
+
+@app.get("/api/episodes/{episode_id}/broadcast")
+async def broadcast_status(episode_id:str):
+    ep=get_episode(episode_id);job=broadcasts.get(episode_id)
+    if job:return job.status()
+    row=ep.store.broadcast_record(ep.id)
+    return {"state":row["state"] if row else "idle","detail":row["detail"] if row else "",
+            "scheduled_at":row["scheduled_at"] if row else None,"listeners":0,
+            "completed_turns":sum(bool(t.airing_completed_at) for t in ep.turns),
+            "stream_url":f"/api/episodes/{episode_id}/broadcast/stream"}
+
+@app.post("/api/episodes/{episode_id}/broadcast/pause")
+async def pause_broadcast(episode_id:str):
+    job=broadcasts.get(episode_id)
+    if not job:raise HTTPException(404,"No hay emisión del servidor.")
+    return await job.stop()
+
+@app.get("/api/episodes/{episode_id}/broadcast/stream")
+async def broadcast_stream(episode_id:str):
+    job=broadcasts.get(episode_id)
+    if not job or job.state not in ACTIVE:raise HTTPException(409,"No hay una emisión activa.")
+    return StreamingResponse(job.stream(),media_type="audio/mpeg",headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
+
+class PlaybackReport(StrictModel):
+    event: Literal["started","ended"]
+    media_id: str | None = None
+
+@app.get("/api/sounds")
+async def sounds():
+    return soundstage.public_catalog()
 
 class BufferStart(StrictModel):
     retry: bool = False
@@ -145,7 +225,7 @@ async def propose_idea(req: IdeaRequest):
     if req.mode=="live" and not all(providers.credentials_ready()):
         raise HTTPException(503, "Configura NOVITA_API_KEY y JEV_API_KEY en el servidor.")
     try:
-        return await story_idea.propose_idea(req)
+        return await story_idea.propose_idea(req,get_store().profiles())
     except providers.ProviderError as e:
         raise HTTPException(502,str(e)) from None
 
@@ -154,7 +234,7 @@ async def write_story(req: StoryRequest):
     if req.mode=="live" and not all(providers.credentials_ready()):
         raise HTTPException(503, "Configura NOVITA_API_KEY y JEV_API_KEY en el servidor.")
     try:
-        return await story_idea.write_story(req)
+        return await story_idea.write_story(req,get_store().profiles())
     except providers.ProviderError as e:
         raise HTTPException(502,str(e)) from None
 
@@ -257,6 +337,7 @@ async def refine_plan(episode_id:str,req:PlanRefine):
 
 @app.patch("/api/episodes/{episode_id}/audio-mode")
 async def audio_mode(episode_id: str, req: AudioMode):
+    require_local_transport(episode_id)
     episode=get_episode(episode_id)
     if episode.lock.locked() or episode.audio_busy:
         raise HTTPException(409,"Espera a que termine la generación en curso.")
@@ -273,6 +354,7 @@ async def audio_mode(episode_id: str, req: AudioMode):
 
 @app.patch("/api/episodes/{episode_id}/prefetch-mode")
 async def prefetch_mode(episode_id: str, req: AudioMode):
+    require_local_transport(episode_id)
     episode=get_episode(episode_id)
     previous=episode.request
     episode.request=previous.model_copy(update={"prefetch_enabled":req.enabled})
@@ -292,6 +374,7 @@ def program_buffer(episode):
 
 @app.post("/api/episodes/{episode_id}/buffer")
 async def start_buffer(episode_id:str,req:BufferStart|None=None):
+    require_local_transport(episode_id)
     episode=get_episode(episode_id)
     if episode.lock.locked():raise HTTPException(409,"Espera a que termine la intervención en curso.")
     return program_buffer(episode).start(retry=bool(req and req.retry))
@@ -310,6 +393,31 @@ def buffered_head(episode):
     draft=episode.prepared
     return draft if draft and (draft.mp3 or not episode.request.audio_enabled) else None
 
+@app.get("/api/episodes/{episode_id}/buffer/assets/{media_id}/{channel}")
+async def immutable_buffer_audio(episode_id:str,media_id:str,channel:Literal["audio","reaction"]):
+    if not re.fullmatch(r"[0-9a-f]{64}",media_id):raise HTTPException(404,"Audio no encontrado.")
+    ep=get_episode(episode_id)
+    audio=ep.program_buffer.audio_by_id(media_id,channel) if ep.program_buffer else None
+    if not audio and ep.prepared and media_identity.for_draft(ep.prepared)==media_id:
+        audio=ep.prepared.mp3 if channel=="audio" else ep.prepared.reaction_mp3
+    # Publication can race a preload, but the immutable identifier survives.
+    if not audio:
+        turn=next((t for t in ep.turns if t.media_id==media_id),None)
+        if turn:
+            asset=ep.store.get_audio(ep.id,turn.index) if channel=="audio" else ep.store.get_reaction(ep.id,turn.index)
+            audio=asset[0] if asset else None
+    if not audio:raise HTTPException(404,"El audio anticipado ya no está disponible.")
+    return Response(content=audio,media_type="audio/mpeg",headers={"Cache-Control":"private, max-age=86400","ETag":'"'+media_id+'-'+channel+'"'})
+
+@app.post("/api/episodes/{episode_id}/turns/{index}/playback")
+async def report_playback(episode_id:str,index:int,req:PlaybackReport):
+    ep=get_episode(episode_id)
+    require_local_transport(episode_id)
+    async with ep.lock:
+        try:turn=ep.mark_playback(index,req.event,req.media_id)
+        except ValueError as e:raise HTTPException(409,str(e)) from None
+        return {"index":index,"started_at":turn.airing_started_at,"completed_at":turn.airing_completed_at}
+
 @app.get("/api/episodes/{episode_id}/buffer/audio")
 async def read_buffer_audio(episode_id:str):
     draft=buffered_head(get_episode(episode_id))
@@ -326,12 +434,14 @@ async def read_buffer_reaction(episode_id:str):
 
 @app.post("/api/episodes/{episode_id}/buffer/pause")
 async def pause_buffer(episode_id:str):
+    require_local_transport(episode_id)
     episode=get_episode(episode_id)
     if episode.program_buffer:return episode.program_buffer.pause()
     return episode.buffer_status()
 
 @app.post("/api/episodes/{episode_id}/buffer/step")
 async def buffered_step(episode_id:str,req:BufferStep):
+    require_local_transport(episode_id)
     episode=get_episode(episode_id)
     buffer=program_buffer(episode)
     if req.expected_index!=len(episode.turns)+1:
@@ -342,6 +452,7 @@ async def buffered_step(episode_id:str,req:BufferStep):
 
 @app.post("/api/episodes/{episode_id}/prepare")
 async def prepare(episode_id: str, req: PrepareRequest | None = None):
+    require_local_transport(episode_id)
     episode=get_episode(episode_id)
     try:
         if episode.program_buffer and (episode.program_buffer.active or episode.program_buffer.main or episode.program_buffer.chat):
@@ -352,8 +463,22 @@ async def prepare(episode_id: str, req: PrepareRequest | None = None):
     except ValueError as exc:
         raise HTTPException(409,str(exc)) from None
 
+@app.post("/api/episodes/{episode_id}/chat-ingress",status_code=201)
+async def ingest_chat(episode_id:str,req:CommentRequest,authorization:str|None=Header(default=None)):
+    token=os.getenv("PODCAST_CHAT_TOKEN","")
+    if not token:raise HTTPException(503,"Configura PODCAST_CHAT_TOKEN para recibir chat externo.")
+    if not authorization or not hmac.compare_digest(authorization,"Bearer "+token):raise HTTPException(401,"Credencial de chat inválida.")
+    if req.platform=="sim":raise HTTPException(422,"Usa plataforma e identificadores externos.")
+    ep=get_episode(episode_id)
+    try:
+        comment=ep.add_comment(req)
+        if ep.program_buffer:ep.program_buffer.kick_chat()
+        return comment
+    except ValueError as e:raise HTTPException(409,str(e)) from None
+
 @app.post("/api/episodes/{episode_id}/comments", status_code=201)
 async def add_comment(episode_id: str, req: CommentRequest):
+    if req.platform!="sim":raise HTTPException(422,"Para chat externo usa la entrada autenticada.")
     try:
         episode=get_episode(episode_id)
         comment=episode.add_comment(req)
@@ -364,6 +489,7 @@ async def add_comment(episode_id: str, req: CommentRequest):
 
 @app.post("/api/episodes/{episode_id}/step")
 async def step(episode_id: str):
+    require_local_transport(episode_id)
     episode = get_episode(episode_id)
     if episode.lock.locked():
         raise HTTPException(409, "Ya hay una generación en curso.")
@@ -480,6 +606,7 @@ async def export_audio(episode_id:str,mix:Literal["clean","live"]="clean"):
 
 @app.delete("/api/episodes/{episode_id}", status_code=204)
 async def delete(episode_id: str):
+    require_local_transport(episode_id)
     episode = get_episode(episode_id)
     if episode.lock.locked() or episode.audio_busy:
         raise HTTPException(409, "Espera a que termine la generación en curso.")

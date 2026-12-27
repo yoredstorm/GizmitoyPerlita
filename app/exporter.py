@@ -4,6 +4,8 @@ import subprocess
 from pathlib import Path
 
 from .dynamics import YIELD_LEAD_MS, YIELD_TAIL_MS
+from .playback import turn_pause_ms
+from . import soundstage
 
 
 class ExportError(ValueError):
@@ -74,21 +76,21 @@ def clean_timeline(turn):
     duration=cue.end_ms-cue.start_ms
     lead,tail=YIELD_LEAD_MS,YIELD_TAIL_MS
     resume=at+lead+duration+tail
-    gain=turn.voice_plan.output_gain if turn.voice_plan else 1
+    gain=(turn.voice_plan.output_gain if turn.voice_plan else 1)*getattr(getattr(turn,"audio",None),"normalization_gain",1)
     # Use the original assigned main gain, not the reduced ducking gain.
     before=main[0].model_copy(update={"start_ms":0,"end_ms":at,"source_start_ms":0,"gain":gain})
     after=main[-1].model_copy(update={"kind":"resume","start_ms":resume,"end_ms":resume+length-at,
                                      "source_start_ms":at,"gain":gain})
     cue=cue.model_copy(update={"start_ms":at+lead,"end_ms":at+lead+duration,
-                                "gain":turn.interaction.voice_plan.output_gain if turn.interaction and turn.interaction.voice_plan else cue.gain})
+                                "gain":(turn.interaction.voice_plan.output_gain if turn.interaction and turn.interaction.voice_plan else 1)*getattr(getattr(turn.interaction,"audio",None),"normalization_gain",1)})
     return [before,cue,after],after.end_ms
 
 
 def _render_scene(turn,main,reaction,pcm,mix="clean"):
     # Regular turns play the complete MP3; dynamic scenes use the original
     # timeline or a serialized variant for the clean export.
-    if not turn.interaction or len(turn.timeline)<=1:
-        gain=turn.voice_plan.output_gain if turn.voice_plan else 1
+    if (not turn.interaction or len(turn.timeline)<=1) and not (mix=="live" and turn.sound_cues and turn.timeline):
+        gain=(turn.voice_plan.output_gain if turn.voice_plan else 1)*getattr(getattr(turn,"audio",None),"normalization_gain",1)
         _ffmpeg(["-i",str(main),"-af",f"volume={gain}","-ac","1","-ar",str(RATE),"-f","s16le",str(pcm)])
         return
     events,duration=clean_timeline(turn) if mix=="clean" else ([e for e in turn.timeline if e.channel and e.end_ms>e.start_ms],turn.timeline_duration_ms)
@@ -119,6 +121,18 @@ def _render_scene(turn,main,reaction,pcm,mix="clean"):
                          f"asetpts=N/SR/TB,volume={event.gain},adelay={start}S,asetpts=N/SR/TB,"
                          f"apad=whole_len={total},atrim=end_sample={total},asetpts=N/SR/TB[{out}]")
             parts.append(f"[{out}]")
+    if mix=="live":
+        for j,cue in enumerate(turn.sound_cues):
+            path=soundstage.asset_path(cue.asset_id)
+            if not path or not cue.duration_ms or cue.start_ms>=duration:continue
+            source=len(inputs)//2
+            inputs.extend(["-i",str(path)])
+            start=_samples(cue.start_ms);span=min(_samples(cue.duration_ms),_samples(duration)-start)
+            total=_samples(duration)
+            graph.append(f"[{source}:a]aformat=sample_fmts=fltp:sample_rates={RATE}:channel_layouts=mono,"
+                         f"atrim=end_sample={span},asetpts=N/SR/TB,volume={cue.gain},adelay={start}S,apad=whole_len={total},"
+                         f"atrim=end_sample={total},asetpts=N/SR/TB[sfx{j}]")
+            parts.append(f"[sfx{j}]")
     joined="".join(parts)
     graph.append(f"{joined}amix=inputs={len(parts)}:normalize=0:dropout_transition=0,alimiter=limit=0.95:latency=1[out]")
     _ffmpeg([*inputs,"-filter_complex",";".join(graph),"-map","[out]","-ac","1","-ar",str(RATE),"-f","s16le",str(pcm)])
@@ -144,10 +158,31 @@ def render_mp3(episode,directory,mix="clean"):
             with pcm.open("rb") as source:shutil.copyfileobj(source,output)
             if index<len(episode.turns)-1:
                 # Preserve editorial pauses but not network or operator delays.
-                samples=round(RATE*turn.dialogue.voice.pause_after_ms/1000)
+                pause=turn_pause_ms(turn.action,turn.genre,turn.interaction.kind if turn.interaction else None,turn.dialogue.voice.pause_after_ms) if episode.request.track_playback or turn.studio_mix else turn.dialogue.voice.pause_after_ms
+                samples=round(RATE*pause/1000)
                 output.write(b"\x00\x00"*samples)
     if not joined.stat().st_size:raise ExportError("El episodio no tiene audio para exportar.")
     _ffmpeg(["-f","s16le","-ar",str(RATE),"-ac","1","-i",str(joined),
              "-c:a","libmp3lame","-b:a","128k",str(target)],limit=180)
     for f in (main,side,pcm,joined):f.unlink(missing_ok=True)
     return target
+
+def render_broadcast_segment(episode,turn):
+    """Render the already stored scene once into a streamable MP3 segment.
+    No provider requests. Keep audio/voice mix in the same order as export.
+    """
+    import tempfile
+    asset=episode.store.get_audio(episode.id,turn.index)
+    if not asset or not turn.audio:raise ExportError("Falta el audio para transmitir.")
+    with tempfile.TemporaryDirectory(prefix="gp-air-") as root:
+        root=Path(root);main=root/"main.mp3";main.write_bytes(asset[0]);reaction=None
+        voice=episode.store.get_reaction(episode.id,turn.index)
+        if voice:reaction=root/"reply.mp3";reaction.write_bytes(voice[0])
+        pcm=root/"scene.pcm";_render_scene(turn,main,reaction,pcm,"live")
+        pause=turn_pause_ms(turn.action,turn.genre,turn.interaction.kind if turn.interaction else None,turn.dialogue.voice.pause_after_ms)
+        with pcm.open("ab") as f:
+            f.write(b"\0\0"*round(RATE*pause/1000))
+        target=root/"stream.mp3"
+        _ffmpeg(["-f","s16le","-ar",str(RATE),"-ac","1","-i",str(pcm),"-c:a","libmp3lame","-b:a","128k",
+                 "-write_xing","0","-id3v2_version","0",str(target)])
+        return target.read_bytes(),pcm.stat().st_size/(2*RATE)

@@ -14,7 +14,8 @@ from .profiles import default_profile, LEGACY_VOICE_IDS, VOICE_IDS
 def now():
     return datetime.now(timezone.utc).isoformat()
 
-def viewer_key(name):
+def viewer_key(name,platform="sim",viewer_id=None):
+    if platform!="sim" and viewer_id:return platform+":"+viewer_id
     # Simulator identity only. Real chat adapters will use platform + user ID.
     normalized = " ".join(unicodedata.normalize("NFKC", name).casefold().split())
     return "sim:" + normalized
@@ -57,6 +58,9 @@ class Store:
               episode_id TEXT NOT NULL, slot TEXT NOT NULL, draft TEXT NOT NULL,
               mp3 BLOB, alignment TEXT, reaction_mp3 BLOB, reaction_alignment TEXT,
               PRIMARY KEY(episode_id,slot));
+            CREATE TABLE IF NOT EXISTS broadcast_jobs(
+              episode_id TEXT PRIMARY KEY, scheduled_at TEXT NOT NULL,
+              state TEXT NOT NULL, detail TEXT NOT NULL, updated_at TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS reaction_audio_assets(
               episode_id TEXT NOT NULL, turn_index INTEGER NOT NULL,
               mp3 BLOB NOT NULL, alignment TEXT NOT NULL,
@@ -120,9 +124,9 @@ class Store:
         # Checkpoint and accepted memory are committed in one transaction.
         with self.connect() as conn:
             self._save_episode(conn, episode)
-            if turn and comment and turn.action in {"answer_comment", "comment_followup"}:
+            if turn and comment and turn.action in {"answer_comment", "comment_followup"} and (not episode.request.track_playback or not episode.request.audio_enabled or turn.airing_completed_at):
                 conn.execute("""INSERT OR IGNORE INTO audience_replies VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
-                    (episode.id,turn.index,episode.request.mode,viewer_key(comment.name),comment.name,
+                    (episode.id,turn.index,episode.request.mode,viewer_key(comment.name,comment.platform,comment.viewer_id),comment.name,
                      comment.id,comment.text,turn.speaker,turn.dialogue.text,episode.request.title,turn.created_at))
             if prepared is not None:
                 if prepared.mp3 is not None and turn.audio is not None:
@@ -185,6 +189,48 @@ class Store:
             row = conn.execute("SELECT checkpoint FROM episodes WHERE id=?",(episode_id,)).fetchone()
         return json.loads(row["checkpoint"]) if row else None
 
+    def save_broadcast(self,episode_id,scheduled_at,state,detail=""):
+        with self.connect() as conn:
+            conn.execute("""INSERT INTO broadcast_jobs VALUES(?,?,?,?,?)
+                 ON CONFLICT(episode_id) DO UPDATE SET scheduled_at=excluded.scheduled_at,state=excluded.state,
+                 detail=excluded.detail,updated_at=excluded.updated_at""",(episode_id,scheduled_at,state,detail,now()))
+
+    def broadcast_record(self,episode_id):
+        with self.connect() as conn:
+            row=conn.execute("SELECT * FROM broadcast_jobs WHERE episode_id=?",(episode_id,)).fetchone()
+        return dict(row) if row else None
+
+    def pending_broadcasts(self):
+        with self.connect() as conn:
+            rows=conn.execute("SELECT * FROM broadcast_jobs WHERE state IN ('scheduled','warming','on_air','recovering')").fetchall()
+        return [dict(row) for row in rows]
+
+    def recent_sound_ids(self,exclude_episode,mode):
+        with self.connect() as conn:
+            rows=conn.execute("SELECT checkpoint FROM episodes WHERE mode=? AND id<>? ORDER BY updated_at DESC LIMIT 12",(mode,exclude_episode)).fetchall()
+        result=[]
+        for row in reversed(rows):
+            ep=json.loads(row["checkpoint"])
+            for turn in ep.get("turns",[]):
+                if turn.get("airing_completed_at") or not ep.get("config",{}).get("track_playback"):
+                    result.extend(c["asset_id"] for c in turn.get("sound_cues",[]))
+        return result[-120:]
+
+    def fictional_memories(self,exclude_episode,mode,limit=4):
+        """No chat messages or personal facts: only completed fiction summaries."""
+        with self.connect() as conn:
+            rows=conn.execute("SELECT checkpoint FROM episodes WHERE status='finished' AND mode=? AND id<>? ORDER BY updated_at DESC LIMIT 20",(mode,exclude_episode)).fetchall()
+        memories=[]
+        for row in rows:
+            ep=json.loads(row["checkpoint"]);cfg=ep.get("config",{})
+            if cfg.get("source_kind")!="story" or not ep.get("plan",{}):continue
+            plan=ep["plan"]
+            if not plan.get("approved"):continue
+            if cfg.get("track_playback") and cfg.get("audio_enabled") and not all(t.get("airing_completed_at") for t in ep.get("turns",[])):continue
+            memories.append({"title":cfg.get("title",""),"summary":plan["draft"]["summary"][:500],"kind":"ficción de otro episodio"})
+            if len(memories)>=limit:break
+        return memories
+
     def list_episodes(self):
         with self.connect() as conn:
             rows=conn.execute("SELECT id,title,mode,status,updated_at FROM episodes ORDER BY updated_at DESC LIMIT 100").fetchall()
@@ -199,9 +245,10 @@ class Store:
             conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM buffered_turns WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM episodes WHERE id=?", (episode_id,))
+            conn.execute("DELETE FROM broadcast_jobs WHERE episode_id=?",(episode_id,))
 
-    def recall(self, mode, name, speaker, exclude_comment):
-        key = viewer_key(name)
+    def recall(self, mode, name, speaker, exclude_comment,platform="sim",viewer_id=None):
+        key = viewer_key(name,platform,viewer_id)
         with self.connect() as conn:
             args = (mode, key, exclude_comment)
             stats = conn.execute("""SELECT COUNT(*) AS replies, COUNT(DISTINCT comment_id) AS comments,

@@ -81,19 +81,19 @@ def demo_story(req: StoryRequest) -> StoryDraft:
     return StoryDraft(title=req.title, guide=guide)
 
 
-def profile_brief():
+def profile_brief(profiles=None):
     return {
         name: profile.settings.model_dump(exclude={"voice", "voice_id"})
-        for name, profile in default_profiles().items()
+        for name, profile in (profiles or default_profiles()).items()
     }
 
 
-async def propose_idea(req: IdeaRequest):
+async def propose_idea(req: IdeaRequest, profiles=None):
     if req.mode != "live":
         idea = demo_idea(req)
         return {**idea.model_dump(), "review": "demo", "review_note": DEMO_NOTE, "provider": "demo"}
     from . import providers
-    idea = await providers.generate_idea(req, profile_brief())
+    idea = await providers.generate_idea(req, profile_brief(profiles))
     review, note = await providers.review_family_text(
         "idea",
         {"title": idea.title, "premise": idea.premise, "genre": idea.genre},
@@ -101,12 +101,12 @@ async def propose_idea(req: IdeaRequest):
     return {**idea.model_dump(), "review": review, "review_note": note, "provider": "novita"}
 
 
-async def write_story(req: StoryRequest):
+async def write_story(req: StoryRequest, profiles=None):
     if req.mode != "live":
         story = demo_story(req)
         return {**story.model_dump(), "review": "demo", "review_note": DEMO_NOTE, "provider": "demo"}
     from . import providers
-    story = await providers.generate_story(req, profile_brief())
+    story = await providers.generate_story(req, profile_brief(profiles))
     review, note = await providers.review_family_text(
         "historia",
         {"title": story.title, "guide": story.guide, "genre": req.genre, "premise": req.premise},
