@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c0d11">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=1.0.1">
+  <link rel="stylesheet" href="/styles.css?v=1.0.2">
 </head>
 <body>
 <header class="masthead">
@@ -191,7 +191,26 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <section class="paper"><div id="archive-list"><p class="empty">Aún no hay episodios guardados.</p></div></section>
   </section>
 </main>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.0.1</span></footer>
-<script type="module" src="/app.js?v=1.0.1"></script>
+<aside id="operation-progress" class="operation-progress" aria-label="Estado de preparación" hidden>
+  <div class="op-heading">
+    <span class="op-indicator" aria-hidden="true"></span>
+    <strong data-op="title"></strong>
+    <span class="op-elapsed" data-op="elapsed" aria-label="Tiempo transcurrido" aria-live="off">0:00</span>
+    <button class="op-close" data-op="close" type="button" aria-label="Cerrar seguimiento" hidden>×</button>
+  </div>
+  <div role="status" aria-live="polite" aria-atomic="true">
+    <p class="op-stage" data-op="stage"></p>
+    <p class="op-detail" data-op="detail" hidden></p>
+    <p class="op-blocks" data-op="blocks" hidden></p>
+  </div>
+  <p class="op-wait" data-op="wait" aria-live="off" hidden></p>
+  <p class="op-connection" data-op="connection"></p>
+  <details class="op-history" data-op="history" hidden>
+    <summary>Ver actividad</summary>
+    <ol data-op="history-list"></ol>
+  </details>
+</aside>
+<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.0.2</span></footer>
+<script type="module" src="/app.js?v=1.0.2"></script>
 </body>
 </html>

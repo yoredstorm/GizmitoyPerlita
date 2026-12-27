@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.0.2 · Seguimiento editorial en vivo:** estado real de idea, historia, guion y sus revisiones, cronómetro, proveedor en espera, reintentos y bloques incorporados, con historial de actividad y aviso de reconexión. Sin solicitudes adicionales a los modelos. [Guía de seguimiento](docs/seguimiento-editorial-1.0.2.md).
+
 **Versión 1.0.1 · Director sonoro inteligente:** selección semántica del efecto por DeepSeek, intención de JEV, anclas literales sincronizadas por timestamps de ElevenLabs, pausas sonoras, calibración individual de los 48 efectos y evaluación persistente del operador para orientar futuras decisiones. [Guía de dirección sonora](docs/director-sonoro-1.0.1.md).
 
 **Versión 1.0.0 · Motor de audio:** biblioteca reutilizable de 48 efectos ElevenLabs (12 categorías × cuatro variantes), conversación fluida y estado emocional, dirección sonora, ganancia local, identidad inmutable de audio, reserva adaptativa, memoria confirmada por reproducción y emisión MP3 autónoma desde el servidor con programación. Sin OBS ni 3D. [Guía del motor 1.0.0](docs/motor-1.0.0.md).

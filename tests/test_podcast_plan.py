@@ -238,8 +238,22 @@ class ScriptNaturalnessTests(unittest.IsolatedAsyncioTestCase):
         good=self.good.segments
         parts=[self.response(self.compact(good[i:i+3],i==0)) for i in range(0,len(good),3)]
         # The first incomplete response is not parsed, truncated, or emitted.
-        with patch.object(providers,"post",new=AsyncMock(side_effect=[truncated,*parts])) as post:
-            draft,_,i,o=await providers.generate_podcast_plan(self.req,self.blocks,default_profiles())
+        from app import progress
+        operation=progress.Operation()
+        token=progress._current.set(operation)
+        try:
+            with patch.object(providers,"post",new=AsyncMock(side_effect=[truncated,*parts])) as post:
+                draft,_,i,o=await providers.generate_podcast_plan(self.req,self.blocks,default_profiles())
+        finally:
+            progress._current.reset(token)
+        snapshot=operation.snapshot()
+        self.assertEqual(snapshot["blocks"],{"ready":len(good),"total":len(good)})
+        stages=[event["stage"] for event in snapshot["history"]]
+        self.assertIn("recovery",stages)
+        self.assertIn("batching",stages)
+        self.assertIn("batch_ready",stages)
+        self.assertIn("validated",stages)
+        with self.subTest("provider requests and full result"):
             self.assertEqual(post.await_count,1+len(parts))
             self.assertEqual(i,100*(1+len(parts)))
             self.assertEqual(o,12000+200*len(parts))

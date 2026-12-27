@@ -89,7 +89,9 @@ def profile_brief(profiles=None):
 
 
 async def propose_idea(req: IdeaRequest, profiles=None):
+    from . import progress
     if req.mode != "live":
+        progress.report("demo","Preparando una idea de demostración")
         idea = demo_idea(req)
         return {**idea.model_dump(), "review": "demo", "review_note": DEMO_NOTE, "provider": "demo"}
     from . import providers
@@ -102,7 +104,9 @@ async def propose_idea(req: IdeaRequest, profiles=None):
 
 
 async def write_story(req: StoryRequest, profiles=None):
+    from . import progress
     if req.mode != "live":
+        progress.report("demo","Preparando una historia de demostración")
         story = demo_story(req)
         return {**story.model_dump(), "review": "demo", "review_note": DEMO_NOTE, "provider": "demo"}
     from . import providers

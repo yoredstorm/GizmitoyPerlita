@@ -438,3 +438,29 @@ footer{max-width:1570px;margin:auto;padding:0 clamp(16px,3vw,40px) 24px;display:
 #sound-level-value{float:right;font-weight:600}
 
 .sound-missing{border-top:1px solid var(--line);padding:10px 0}.sound-missing summary{cursor:pointer;font-size:13px;font-weight:650}.sound-missing .sound-detail input{width:100%;max-width:100%}
+
+/* Editorial preparation monitor — remains visible during the pending request. */
+.operation-progress{position:fixed;right:24px;bottom:24px;width:min(420px,calc(100vw - 32px));z-index:24;background:var(--paper);border:1px solid var(--line-strong);border-radius:14px;box-shadow:0 12px 42px #0009;padding:14px 16px;max-height:55vh;overflow:auto}
+.operation-progress[hidden],.operation-progress [hidden]{display:none!important}
+.op-heading{display:flex;align-items:center;gap:10px;margin-bottom:9px}
+.op-heading strong{font-size:13px;flex:1;color:var(--ink)}
+.op-indicator{width:15px;height:15px;flex:none;border:2px solid var(--line-strong);border-top-color:var(--amber);border-radius:50%;animation:op-spin .85s linear infinite}
+@keyframes op-spin{to{transform:rotate(360deg)}}
+.operation-progress[data-state="success"] .op-indicator{animation:none;background:var(--ok);border-color:var(--ok)}
+.operation-progress[data-state="error"] .op-indicator{animation:none;background:var(--danger);border-color:var(--danger)}
+.op-elapsed{font-variant-numeric:tabular-nums;font-size:13px;color:var(--amber);font-weight:700}
+.op-close{border:0;background:transparent;font-size:23px;line-height:1;color:var(--muted);padding:1px 5px}
+.op-stage{font-size:15px;font-weight:650;line-height:1.4}
+.op-detail,.op-blocks,.op-wait,.op-connection{font-size:12px;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+.op-blocks{color:var(--ok)}
+.op-wait{font-variant-numeric:tabular-nums;color:var(--amber)}
+.operation-progress[data-state="error"] .op-stage{color:var(--danger)}
+.operation-progress[data-state="success"] .op-stage{color:var(--ok)}
+.op-history{border-top:1px solid var(--line);margin-top:10px;padding-top:7px}
+.op-history summary{font-size:12px;color:var(--muted);cursor:pointer}
+.op-history ol{list-style:none;margin:8px 0 0;padding:0;max-height:180px;overflow:auto}
+.op-history li{display:flex;gap:9px;font-size:12px;padding:5px 0;border-top:1px solid var(--line)}
+.op-history time{color:var(--muted);font-variant-numeric:tabular-nums;min-width:37px}
+body:has(.operation-progress:not([hidden])) .toast{bottom:auto;top:86px}
+@media(max-width:640px){.operation-progress{right:16px;bottom:12px;padding:12px 14px;max-height:45vh}}
+@media(prefers-reduced-motion:reduce){.op-indicator{animation:none}}

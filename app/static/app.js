@@ -1,6 +1,9 @@
-import {ScenePlayer} from "./scene-player.js?v=1.0.1";
-import {turnPauseMs} from "./pauses.js?v=1.0.1";
+import {ScenePlayer} from "./scene-player.js?v=1.0.2";
+import {turnPauseMs} from "./pauses.js?v=1.0.2";
+import {OperationProgress} from "./operation-progress.js?v=1.0.2";
 const $ = id => document.getElementById(id);
+const operationProgress=new OperationProgress($("operation-progress"));
+const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
 const soundNames={applause:"Aplausos",laughter:"Risas",rain:"Lluvia",wind:"Viento",creak:"Crujido",footsteps:"Pasos",thunder:"Truenos",heartbeat:"Latidos",knock:"Golpe en la puerta",chime:"Campanilla",room_tone:"Ambiente de cabina",rustle:"Papel y tela"};
 const soundSources={novita_dialogue:"DeepSeek · diálogo",novita_script:"DeepSeek · guion",novita_director:"DeepSeek · director",local_fallback:"Respaldo local",demo:"Demostración",off:"Sin dirección"};
 const actions = {intro:"Bienvenida",narrate:"Narración",banter:"Réplica",answer_comment:"Chat",comment_followup:"Réplica al chat",resume_guide:"Retorno a la pauta",outro:"Despedida"};
@@ -25,7 +28,7 @@ const player=$("audio-player");
 let episode=null,config=null,selected=null,followLatest=true,busy=false,playing=false,posting=false,settingUp=false,timer=null;
 let track=null,previewBusy=false,previewUrls=new Map(),profiles=null,defaults=null,view="studio",viewerKey=null,viewers=[],showAlignment=false;
 let audienceRequest=0,historyRequest=0,toastTimer=null;
-let planRenderKey=null,planDraft=null,planDirty=false,planBusy=false;
+let planRenderKey=null,planDraft=null,planDirty=false,planBusy=false,setupAction=null;
 const scene=new ScenePlayer({onUpdate:updateScene,onStarted:playbackStarted,onEnded:finishTrack});
 let queueSession=null,queuePollTimer=null,queuePausePromise=Promise.resolve();
 let prefetchJob=null, gapStart=null, gapExpected=null, gapLast=null, gapTotal=0, gapCount=0;
@@ -43,8 +46,9 @@ function duration(value){const n=Math.round(value||0);return String(Math.floor(n
 function showError(error){ $("error-text").textContent=error instanceof Error?error.message:String(error); $("error").hidden=false; }
 function clearError(){$("error").hidden=true;}
 function toast(message){clearTimeout(toastTimer);$("toast").textContent=message;$("toast").hidden=false;toastTimer=setTimeout(()=>{$("toast").hidden=true;},2600);}
-async function api(path,method="GET",body,raw=false){
+async function api(path,method="GET",body,raw=false,operationId=null){
   const opts={method,headers:{"Content-Type":"application/json"}};
+  if(operationId)opts.headers["X-Operation-Id"]=operationId;
   if(body!==undefined) opts.body=JSON.stringify(body);
   const res=await fetch("/api"+path,opts);
   if(!res.ok){
@@ -87,8 +91,10 @@ function refreshControls(){
   $("new").disabled=!episode||busy||posting||settingUp;
   $("archive-new").disabled=busy||posting||settingUp;
   $("create").disabled=!!episode||settingUp||!config;
-  $("create").textContent=settingUp?($("mode").value==="live"&&$("source-mode").value==="podcast"?"Preparando guion con IA…":"Preparando episodio…"):"Preparar episodio →";
+  $("create").textContent=settingUp&&setupAction==="episode"?($("mode").value==="live"&&$("source-mode").value==="podcast"?"Preparando guion con IA…":"Preparando episodio…"):"Preparar episodio →";
   for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","podcast-rhythm","podcast-execution","audio-create","sound-create","sound-level","fluid-create","memory-create","idea-premise","propose-idea","generate-story"]) $(id).disabled=!!episode||settingUp;
+  $("propose-idea").textContent=settingUp&&setupAction==="idea"?"Proponiendo idea…":"Proponer idea";
+  $("generate-story").textContent=settingUp&&setupAction==="story"?"Generando historia…":"Generar historia";
   $("sound-level").disabled=!!episode||settingUp||!$("sound-create").checked;
   $("sound-level-value").textContent=$("sound-level").value+"%";
   if(!episode&&!config?.elevenlabs_configured)$("audio-create").disabled=true;
@@ -107,7 +113,7 @@ function refreshControls(){
   $("alignment").disabled=!turn?.audio;
   $("alignment").textContent=showAlignment?"Ver turno":"Ver tiempos";
   const status=$("status");const dot=el("span",undefined,"online-dot"+(playing||busy?" active":""));
-  const label=settingUp?"Preparando episodio…":busy?"Generando…":awaiting?"Guion por aprobar":playing?"En marcha":episode?.status==="finished"?"Episodio terminado":episode?"En pausa":"Sin episodio";
+  const label=settingUp?({idea:"Proponiendo idea…",story:"Generando historia…",episode:"Preparando episodio…"}[setupAction]||"Preparando…"):busy?"Generando…":awaiting?"Guion por aprobar":playing?"En marcha":episode?.status==="finished"?"Episodio terminado":episode?"En pausa":"Sin episodio";
   status.replaceChildren(dot,document.createTextNode(label));
   $("view-studio").classList.toggle("has-episode",!!episode);
   document.body.classList.toggle("on-air",!!playing);
@@ -251,7 +257,7 @@ function renderSourceControls(){
     const missing=[!config.novita_configured?"NOVITA_API_KEY":null,!config.jev_configured?"JEV_API_KEY":null].filter(Boolean);
     modeNote.textContent="ENSAYO SIN IA: el guion usa extractos y plantillas, no interpreta la historia."+
       (missing.length?" Para usar IA real, configura "+missing.join(" y ")+".":" Selecciona DeepSeek + JEV para generar un diálogo natural.");
-  }else modeNote.textContent=settingUp&&podcast?"DeepSeek está preparando el guion. Si recibe una respuesta incompleta, el motor intentará corregirla o reconstruirla por bloques. Esto puede tardar.":"IA real: DeepSeek interpreta el material y JEV revisa el resultado.";
+  }else modeNote.textContent=settingUp&&setupAction==="episode"&&podcast?"DeepSeek está preparando el guion. Si recibe una respuesta incompleta, el motor intentará corregirla o reconstruirla por bloques. Esto puede tardar.":"IA real: DeepSeek interpreta el material y JEV revisa el resultado.";
   $("narrator-option").hidden=!(story||podcast);
   $("source-kind-option").hidden=!podcast;
   $("turns-option").hidden=story||podcast;
@@ -360,13 +366,13 @@ async function proposeIdea(){
   if(episode||settingUp)return;
   const live=$("mode").value==="live";
   if(live&&!confirm("Proponer una idea con IA consume tokens. ¿Continuar?"))return;
-  settingUp=true;clearError();refreshControls();
+  settingUp=true;setupAction="idea";clearError();refreshControls();
   $("idea-status").textContent=live?"Pidiendo una idea a DeepSeek…":"Cargando una idea de ensayo…";
   try{
-    const data=await api("/ideas","POST",{mode:$("mode").value,genre:$("genre").value,hint:$("idea-premise").value.trim()});
+    const data=await trackedApi("Proponer idea","/ideas","POST",{mode:$("mode").value,genre:$("genre").value,hint:$("idea-premise").value.trim()});
     applyIdea(data);toast(live?"Idea propuesta. Revísala antes de generar la historia.":"Idea de ensayo cargada.");
   }catch(error){showError(error);$("idea-status").textContent="";}
-  finally{settingUp=false;refreshControls();}
+  finally{settingUp=false;setupAction=null;refreshControls();}
 }
 async function generateStory(){
   if(episode||settingUp)return;
@@ -374,15 +380,15 @@ async function generateStory(){
   if(premise.length<10){showError("Escribe o propón una idea de al menos diez caracteres antes de generar la historia.");return;}
   const live=$("mode").value==="live";
   if(live&&!confirm("Generar la historia con IA consume tokens. ¿Continuar?"))return;
-  settingUp=true;clearError();refreshControls();
+  settingUp=true;setupAction="story";clearError();refreshControls();
   $("idea-status").textContent=live?"Escribiendo la historia con DeepSeek…":"Cargando una historia de ensayo…";
   try{
-    const data=await api("/stories","POST",{mode:$("mode").value,title:$("title").value,premise,genre:$("genre").value,source_kind:$("source-kind").value,source_mode:$("source-mode").value});
+    const data=await trackedApi("Generar historia / pauta","/stories","POST",{mode:$("mode").value,title:$("title").value,premise,genre:$("genre").value,source_kind:$("source-kind").value,source_mode:$("source-mode").value});
     $("title").value=data.title;$("guide").value=data.guide;renderSourceControls();
     $("idea-status").textContent=(data.review_note||"Historia lista.")+" Revisa el texto y pulsa Preparar episodio.";
     toast(live?"Historia generada. Revísala antes de preparar el guion.":"Historia de ensayo cargada.");
-  }catch(error){showError(error);}
-  finally{settingUp=false;refreshControls();}
+  }catch(error){showError(error);$("idea-status").textContent="No se pudo generar la historia. Puedes revisar la idea y reintentar.";}
+  finally{settingUp=false;setupAction=null;refreshControls();}
 }
 async function planAction(kind){
   if(!episode?.plan||planBusy||busy)return;
@@ -407,7 +413,7 @@ async function planAction(kind){
   planBusy=true;busy=true;clearError();refreshControls();
   try{
     const path="/episodes/"+episode.id+"/plan"+(kind==="save"?"":"/"+kind);
-    const next=await api(path,kind==="save"?"PUT":"POST",body);
+    const next=await trackedApi({save:"Guardar guion",approve:"Aprobar guion",regenerate:"Regenerar guion",refine:"Afinar guion"}[kind],path,kind==="save"?"PUT":"POST",body);
     planRenderKey=null;mergeSnapshot(next,false);toast(kind==="approve"?"Guion aprobado. Ya puedes emitir.":kind==="refine"?"Guion afinado. Revísalo antes de aprobar.":"Guion actualizado");
   }catch(error){showError(error);}
   finally{planBusy=false;busy=false;refreshControls();}
@@ -839,11 +845,11 @@ $("plan-use-ai").addEventListener("click",()=>{
   toast("Pauta conservada. Pulsa Preparar episodio para generar el guion con IA.");
 });
 $("setup").addEventListener("submit",async e=>{
-  e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;refreshControls();
+  e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;setupAction="episode";refreshControls();
   try{
-    const next=await api("/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value,fluid_dialogue:$("fluid-create").checked,sound_enabled:$("sound-create").checked,sound_level:Number($("sound-level").value)/100,cross_episode_memory:$("memory-create").checked,track_playback:true});
+    const next=await trackedApi($("source-mode").value==="podcast"?"Preparar guion":"Preparar episodio","/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value,fluid_dialogue:$("fluid-create").checked,sound_enabled:$("sound-create").checked,sound_level:Number($("sound-level").value)/100,cross_episode_memory:$("memory-create").checked,track_playback:true});
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
-  }catch(error){showError(error);}finally{settingUp=false;refreshControls();}
+  }catch(error){showError(error);}finally{settingUp=false;setupAction=null;refreshControls();}
 });
 $("play").addEventListener("click",()=>{if(playing){stopAuto();return;}if(busy||previewBusy)return;unlockScene();playing=true;refreshControls();if(rollingQueue()&&episode.config.prefetch_enabled)startQueue(true);advance(false);});
 $("step").addEventListener("click",()=>{unlockScene();advance(true);});

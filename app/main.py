@@ -21,11 +21,12 @@ from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest, SoundDirection)
-from . import providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity
+from . import providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.0.1")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.0.2")
+app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
 broadcasts: dict[str,Broadcast]={}
@@ -245,6 +246,13 @@ async def forget_audience_reply(key: str, episode_id: str, turn_index: int, mode
         raise HTTPException(404,"No se encontró ese recuerdo.")
     return {"deleted_replies":deleted}
 
+@app.get("/api/operations/{operation_id}")
+async def operation_status(operation_id: str):
+    state=progress.status(operation_id)
+    if state is None:
+        return JSONResponse({"detail":"Operación no encontrada."},404,headers={"Cache-Control":"no-store"})
+    return JSONResponse(state,headers={"Cache-Control":"no-store"})
+
 @app.post("/api/ideas")
 async def propose_idea(req: IdeaRequest):
     if req.mode=="live" and not all(providers.credentials_ready()):
@@ -273,6 +281,7 @@ async def create(req: EpisodeRequest):
         raise HTTPException(503, "Configura NOVITA_API_KEY y JEV_API_KEY en el servidor.")
     if req.audio_enabled and not speech.configured():
         raise HTTPException(503,"Configura ELEVENLABS_API_KEY en el servidor o desactiva las voces.")
+    progress.report("source","Preparando el material y la configuración")
     store=get_store()
     episode = Episode(req,store=store)
     if episode.is_podcast:
@@ -282,6 +291,7 @@ async def create(req: EpisodeRequest):
             raise HTTPException(502,str(e)) from None
         except ValueError as e:
             raise HTTPException(422,str(e)) from None
+    progress.report("save","Guardando el episodio")
     store.save_episode(episode)
     episodes[episode.id] = episode
     return episode.snapshot()
@@ -299,6 +309,7 @@ def editable_plan(episode,expected_revision):
         raise HTTPException(409,"El guion cambió. Recarga antes de editar.")
 
 def persist_plan(episode,updated):
+    progress.report("save","Guardando el guion")
     previous=episode.plan
     episode.set_plan(updated)
     try:episode.store.save_episode(episode)
@@ -322,6 +333,7 @@ async def approve_plan(episode_id:str,req:PlanApproval):
     episode=get_episode(episode_id)
     async with episode.lock:
         editable_plan(episode,req.expected_revision)
+        progress.report("validate","Comprobando la aprobación del guion")
         # Old unapproved live drafts must also pass the deterministic guard;
         # approved episodes remain historical and are not retroactively altered.
         if episode.request.mode=="live":
