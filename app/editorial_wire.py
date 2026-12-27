@@ -114,7 +114,8 @@ def decode_line(raw,speaker,slot,genre,agile=False,sound_enabled=False):
     from . import sound_prompt
     return ScriptLine(speaker=speaker,text=text,tone=tone,emotion=emotion,gesture=gesture,
                       sound_design=sound_prompt.decode(raw.get("sound_design"),text) if sound_enabled else None,
-                      pace=pace,pause_after_ms=pause,reaction_text=reaction,reaction_anchor=anchor)
+                      pace=pace,pause_after_ms=pause,reaction_text=reaction,reaction_anchor=anchor,
+                      memory_ref=optional_text(raw.get("memory_ref"),None,100))
 
 
 def decode_batch(payload,request,slots,require_summary=True):

@@ -1,7 +1,7 @@
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.2.0";
-import {turnPauseMs} from "./pauses.js?v=1.2.0";
-import {OperationProgress} from "./operation-progress.js?v=1.2.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.2.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.3.0";
+import {turnPauseMs} from "./pauses.js?v=1.3.0";
+import {OperationProgress} from "./operation-progress.js?v=1.3.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.3.0";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
@@ -342,6 +342,21 @@ function renderPlan(){
     }
     root.append(detail);
   }
+  if(episode.config.cross_episode_memory){
+    const memory=el("details",undefined,"program-reference-panel");memory.open=!!plan.memory_context?.length;
+    memory.append(el("summary","Memoria recuperada · "+(plan.memory_context?.length||0)+" fragmentos disponibles para el guion"));
+    if(!plan.memory_context?.length)memory.append(el("p",episode.config.source_kind==="factual"?"En actualidad, los recuerdos no se usan como evidencia.":"No se encontraron recuerdos pertinentes o este episodio es un ensayo local.","hint"));
+    for(const ref of plan.memory_context||[])memory.append(memoryCard(ref,false));
+    const learning=plan.learning_context;
+    if(learning?.episodes){
+      memory.append(el("strong","Dirección aprendida · "+learning.episodes+" episodios del mismo género"));
+      for(const [who,observed] of Object.entries(learning.hosts||{})){
+        memory.append(el("p",hostName(who)+": "+observed.frequent_acting_emotions.map(e=>emotions[e]||e).join(", ")+" · participación media "+Math.round((observed.average_word_share||0)*100)+" % de las palabras","hint"));
+      }
+      for(const advice of learning.suggestions||[])memory.append(el("p",advice,"hint"));
+    }
+    root.append(memory);
+  }
   if(episode.config.sound_enabled){
     const body=planDraft.segments.filter(s=>s.phase==="body").flatMap(s=>s.lines);
     const all=planDraft.segments.flatMap(s=>s.lines);
@@ -374,7 +389,8 @@ function renderPlan(){
     }
     for(const l of seg.lines){
       const row=el("div",undefined,"script-line "+l.speaker);row.append(el("strong",hostName(l.speaker),"script-speaker"));
-      row.append(field(autonomous?"Punto aprobado / respaldo":"Intervención prevista",l.text,v=>{l.text=v;l.sound_design=null;},3,600));
+      row.append(field(autonomous?"Punto aprobado / respaldo":"Intervención prevista",l.text,v=>{l.text=v;l.sound_design=null;l.memory_ref=null;},3,600));
+      if(l.memory_ref){const ref=plan.memory_context?.find(r=>r.reference_id===l.memory_ref);if(ref)row.append(el("p","Callback previsto: "+ref.title+" · turnos "+ref.first_turn+"–"+ref.last_turn,"hint"));}
       const controls=el("div",undefined,"script-controls");
       for(const [label,key,map] of [["Tono","tone",tones],["Emoción","emotion",emotions]]){
         const g=el("label",label),select=el("select");for(const [value,display] of Object.entries(map)){const o=el("option",display);o.value=value;select.append(o);}
@@ -604,6 +620,8 @@ function renderInspector(){
   if(turn.voice_plan?.delivery_tag)parent.append(signal("Actuación vocal",turn.voice_plan.delivery_tag+" · "+turn.voice_plan.model_id));
   if(turn.script)parent.append(signal("Punto editorial",turn.script.segment_index+"."+turn.script.line_index+" · v"+turn.script.revision),signal("Entrega",scriptDeliveryNames[turn.script.delivery]||"Guion"));
   if(turn.decision.intent)parent.append(signal("Intención propia",(intentNames[turn.decision.intent]||turn.decision.intent)+(turn.decision.intent_confidence==null?"":" · "+Math.round(turn.decision.intent_confidence*100)+"%")));
+  if(turn.decision.direction?.moment)parent.append(signal("Subdirector",turn.decision.direction.reason));
+  if(turn.memory_references?.length)parent.append(signal("Memoria disponible",turn.memory_references.map(r=>r.title+" · turno "+r.first_turn).join(" / ")));
   if(turn.script?.adaptation_note)parent.append(signal("Revisión de adaptación",turn.script.adaptation_note));
   if(turn.interaction)parent.append(signal("Interacción",interactionNames[turn.interaction.kind]),signal("Estado de escena",turn.interaction.status==="ready"?"Preparada":turn.interaction.status==="degraded"?"Voz alternativa":"Planificada"));
   $("turn-label").textContent="#"+turn.index+" · v"+turn.schema_version;
@@ -821,6 +839,7 @@ function reportPlayback(event){
       const v=episode.turns.find(x=>x.index===t.index);
       if(v){v.airing_started_at=data.started_at;v.airing_completed_at=data.completed_at;}
       if($("metric-airing"))$("metric-airing").textContent=episode.turns.filter(x=>x.airing_completed_at).length;
+      if(data.post_evaluation){episode.post_evaluation=data.post_evaluation;renderEvaluation();}
     }
   }).catch(()=>{});
 }
@@ -948,6 +967,7 @@ function newEpisode(){
   if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();episode=null;selected=null;followLatest=true;showAlignment=false;
   sessionStorage.removeItem("gp-episode");sessionStorage.removeItem("podcast-episode");
   if(config)$("mode").value=config.live_available?"live":"demo";
+  $("memory-create").checked=true;
   $("setup-panel").open=true;render();switchView("studio");clearError();
 }
 $("new").addEventListener("click",newEpisode);$("archive-new").addEventListener("click",newEpisode);
@@ -984,10 +1004,30 @@ function finishedText(labeled=true){
   }
   return entries.filter(([,txt])=>txt.trim()).map(([who,txt])=>(labeled?hostName(who)+": ":"")+txt.trim()).join("\n\n")+"\n";
 }
+function renderEvaluation(){
+  const root=$("post-evaluation");root.replaceChildren();
+  const v=episode?.post_evaluation;
+  root.append(el("h3","Evaluación postepisodio"));
+  if(!v){root.append(el("p","Pendiente de confirmar la reproducción completa para aprender de lo emitido.","hint"));return;}
+  const grid=el("div",undefined,"evaluation-grid");
+  for(const [name,value] of Object.entries(v.hosts||{})){
+    const host=el("div",undefined,"evaluation-host");
+    host.append(el("strong",hostName(name)),el("p",value.turns+" intervenciones · "+value.words+" palabras","hint"));
+    const meter=el("progress");meter.max=1;meter.value=value.word_share??0;meter.setAttribute("aria-label","Participación de "+hostName(name));host.append(meter,el("span",value.word_share==null?"Sin datos":Math.round(value.word_share*100)+" % de palabras","hint"));
+    host.append(el("p","Emociones: "+Object.entries(value.emotions).sort((a,b)=>b[1]-a[1]).slice(0,3).map(([e,n])=>(emotions[e]||e)+" ("+n+")").join(", "),"hint"));grid.append(host);
+  }
+  root.append(grid);
+  const metrics=el("div",undefined,"evaluation-grid");
+  const values=[["Repeticiones",v.repetitions],["Pausa prevista",v.planned_pause_ms==null?"—":v.planned_pause_ms+" ms"],["Espera observada",v.observed_gap_ms==null?"Sin medición":(v.observed_gap_ms/1000).toFixed(2)+" s · "+v.observed_gap_samples+" muestras"],["Reacciones con voz",v.spoken_reactions],["Momentos de contraste",v.contrast_intentions??0],["Intercambios cálidos",v.warm_exchanges??0]];
+  for(const [key,val] of values){const item=el("div",undefined,"evaluation-host");item.append(el("span",key,"hint"),el("strong",String(val)));metrics.append(item);}
+  root.append(metrics,el("p",v.measurement,"hint"));
+  if(v.suggestions?.length){root.append(el("strong","Sugerencias para futuros episodios"));for(const tip of v.suggestions)root.append(el("p",tip,"hint"));}
+}
 function renderDelivery(){
   const done=episode?.status==="finished",panel=$("episode-delivery");
   panel.hidden=!done;
   if(!done)return;
+  renderEvaluation();
   const count=episode.turns.length,missing=episode.turns.filter(t=>!t.audio).length;
   const status=count+" intervenciones · "+(count-missing)+"/"+count+" audios guardados";
   $("delivery-status").textContent=status;
@@ -1193,7 +1233,29 @@ $("forget-viewer").addEventListener("click",async()=>{
   try{await api("/audience?mode="+$("audience-mode").value+"&key="+encodeURIComponent(viewerKey),"DELETE");await loadAudience();toast("Memoria de "+name+" eliminada");}catch(error){showError(error);}
 });
 
-// Episode archive
+// Episode archive and local program memory
+function memoryCard(ref,open=true){
+  const card=el("article",undefined,"memory-card");card.append(el("strong",ref.title),el("p",ref.kind+" · turnos "+ref.first_turn+"–"+ref.last_turn,"hint"));
+  for(const l of ref.lines||[]){const p=el("p");p.append(el("strong",hostName(l.speaker)+": "),document.createTextNode(l.text));card.append(p);}
+  if(open){const b=el("button","Abrir episodio","button outline small-button");b.type="button";b.addEventListener("click",()=>openEpisode(ref.episode_id));card.append(b);}
+  return card;
+}
+let memoryRequest=0;
+async function loadProgramMemory(){
+  const token=++memoryRequest,root=$("program-memory-results"),mode=$("program-memory-mode").value,query=$("program-memory-query").value.trim();
+  root.replaceChildren(el("p","Buscando recuerdos emitidos…","hint"));
+  try{
+    const data=await api("/program-memory?mode="+encodeURIComponent(mode)+"&q="+encodeURIComponent(query));
+    if(token!==memoryRequest)return;
+    $("program-memory-count").textContent=data.count+" fragmentos · "+data.episodes+" episodios";
+    root.replaceChildren();
+    if(!data.references.length)root.append(el("p",query?"No hay recuerdos relacionados.":"Termina un episodio para construir la memoria del podcast.","empty"));
+    for(const ref of data.references)root.append(memoryCard(ref));
+  }catch(error){if(token===memoryRequest)root.replaceChildren(el("p","No se pudo consultar la memoria: "+error.message,"hint"));}
+}
+$("program-memory-form").addEventListener("submit",e=>{e.preventDefault();loadProgramMemory();});
+$("program-memory-mode").addEventListener("change",loadProgramMemory);
+
 function loadSetup(c){
 $("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";$("podcast-rhythm").value=c.podcast_rhythm||"classic";$("podcast-execution").value=c.podcast_execution||"scripted";$("fluid-create").checked=!!c.fluid_dialogue;$("sound-create").checked=!!c.sound_enabled;$("audience-mode").value=c.audience_mode||"off";$("sound-level").value=Math.round((c.sound_level??1)*100);$("sound-level-value").textContent=$("sound-level").value+"%";$("memory-create").checked=!!c.cross_episode_memory;
 }
@@ -1227,7 +1289,7 @@ function switchView(next){
   window.scrollTo({top:0,behavior:"instant"});
   if(next==="characters")loadProfiles();
   if(next==="audience"){if(episode)$("audience-mode").value=episode.config.mode;loadAudience();}
-  if(next==="archive")loadArchive();
+  if(next==="archive"){loadArchive();if(episode)$("program-memory-mode").value=episode.config.mode;loadProgramMemory();}
 }
 document.querySelectorAll(".nav-btn").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
 document.querySelector(".brand").addEventListener("click",e=>{e.preventDefault();switchView("studio");});

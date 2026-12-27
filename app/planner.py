@@ -48,6 +48,19 @@ def quality_issues(draft):
             seen.append((words,label))
     return issues
 
+def validate_memory_refs(draft,memories,*,strict=False):
+    """Only known references may appear as metadata; speech is reviewed by JEV."""
+    allowed={m.get("reference_id") for m in memories if m.get("reference_id")}
+    used=set()
+    for segment in draft.segments:
+        for line in segment.lines:
+            if not line.memory_ref:continue
+            if line.memory_ref not in allowed or line.memory_ref in used or len(used)>=2:
+                if strict:raise ValueError("La referencia de memoria no pertenece al guion o supera el límite de callbacks.")
+                line.memory_ref=None
+            else:used.add(line.memory_ref)
+    return draft
+
 def lines_for(request,phase):
     if phase!="body":return 2
     return {"classic":2,"dynamic":4,"extended":6}[request.podcast_rhythm]
@@ -200,15 +213,25 @@ def dialog_from_line(line,genre,kind):
                     camera="two_shot",listener_cue=cue,sound_design=line.sound_design)
 
 
-async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=None):
+async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=None,store=None,episode_id=""):
     from . import providers, progress, soundstage
     progress.report("source","Organizando el material de referencia")
     blocks=source_blocks(request)
     checks=[];attempted=applied=False
+    memories=[];learning={}
+    if store and request.cross_episode_memory and request.mode=="live":
+        progress.report("source","Consultando la memoria de episodios anteriores")
+        # Factual episodes never receive previously stated claims as evidence.
+        if request.source_kind!="factual":
+            memories=store.retrieve_program(request.mode,request.title+" "+request.guide[:2500],episode_id)
+        learning=store.program_learning(request.mode,request.genre,episode_id)
+    review_kwargs={"memories":memories} if memories else {}
     if request.mode=="live":
         kwargs={"sound_feedback":sound_feedback} if sound_feedback else {}
+        if memories:kwargs["memories"]=memories
+        if learning:kwargs["learning"]=learning
         draft,model,i,o=await providers.generate_podcast_plan(request,blocks,profiles,instruction,**kwargs)
-        result=await providers.review_editorial(request,blocks,draft)
+        result=await providers.review_editorial(request,blocks,draft,**review_kwargs)
         review,note,ri,ro=result
         checks=getattr(result,"checks",[])
         # Only auto-repair a reliably localized defect, once. Never
@@ -230,7 +253,7 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
                         raise ValueError("La corrección cambió bloques ajenos al objetivo.")
                     validate_draft(candidate,request,blocks)
                     progress.report("review","JEV comprueba la corrección",f"Bloque {index+1} · revisando el guion completo")
-                    corrected=await providers.review_editorial(request,blocks,candidate)
+                    corrected=await providers.review_editorial(request,blocks,candidate,**review_kwargs)
                     verdict,detail,cri,cro=corrected;ri+=cri;ro+=cro
                     if verdict=="grounded":
                         draft=candidate;model=candidate_model;review=verdict;checks=getattr(corrected,"checks",[])
@@ -253,7 +276,7 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
     progress.report("validate","Comprobando el guion final")
     validate_draft(draft,request,blocks)
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,
-        repair_attempted=attempted,repair_applied=applied,provider=provider,model=model,revision=revision,
+        repair_attempted=attempted,repair_applied=applied,memory_context=memories,learning_context=learning,provider=provider,model=model,revision=revision,
         planning_input_tokens=i,planning_output_tokens=o,review_input_tokens=ri,review_output_tokens=ro)
 
 
@@ -263,7 +286,7 @@ async def recheck_plan(request,previous):
     if request.mode!="live":raise ValueError("La revisión con JEV solo está disponible en el modo IA real.")
     validate_draft(previous.draft.model_copy(deep=True),request,previous.source_blocks)
     progress.report("review","Reintentando solo la revisión JEV")
-    result=await providers.review_editorial(request,previous.source_blocks,previous.draft)
+    result=await providers.review_editorial(request,previous.source_blocks,previous.draft,**({"memories":previous.memory_context} if previous.memory_context else {}))
     review,note,ri,ro=result
     return previous.model_copy(update={"review":review,"review_note":note,"review_checks":getattr(result,"checks",[]),
         "revision":previous.revision+1,"review_input_tokens":previous.review_input_tokens+ri,
@@ -281,14 +304,15 @@ async def update_plan(request,previous,draft):
                 if not request.sound_enabled:raise ValueError("Activa los efectos para usar marcas sonoras.")
                 line.text=clean;line.sound_design=design
     validate_draft(draft,request,blocks)
+    validate_memory_refs(draft,previous.memory_context,strict=True)
     for note in caveats(request):
         if note not in draft.caveats:draft.caveats=[note,*draft.caveats][:8]
     if request.sound_enabled:soundstage.enrich_script(draft,request,fill=False)
     checks=[]
     if request.mode=="live":
-        result=await providers.review_editorial(request,blocks,draft)
+        result=await providers.review_editorial(request,blocks,draft,**({"memories":previous.memory_context} if previous.memory_context else {}))
         review,note,ri,ro=result;checks=getattr(result,"checks",[])
     else:review,note,ri,ro="demo","Ensayo técnico editado; sin generación ni revisión real de IA.",0,0
-    return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,provider=previous.provider,model=previous.model,
+    return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,memory_context=previous.memory_context,learning_context=previous.learning_context,provider=previous.provider,model=previous.model,
         revision=previous.revision+1,planning_input_tokens=previous.planning_input_tokens,planning_output_tokens=previous.planning_output_tokens,
         review_input_tokens=previous.review_input_tokens+ri,review_output_tokens=previous.review_output_tokens+ro)

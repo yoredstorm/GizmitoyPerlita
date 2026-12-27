@@ -25,7 +25,7 @@ from . import providers, speech, dynamics, planner, exporter, story_idea, sounds
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.2.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.3.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -271,6 +271,16 @@ async def write_story(req: StoryRequest):
     except providers.ProviderError as e:
         raise HTTPException(502,str(e)) from None
 
+@app.get("/api/program-memory")
+async def program_library(mode:Literal["demo","live"]="live",q:str=""):
+    return get_store().program_library(mode,q[:500])
+
+@app.get("/api/episodes/{episode_id}/evaluation")
+async def episode_evaluation(episode_id:str):
+    from . import program_memory
+    ep=get_episode(episode_id)
+    return {"evaluation":program_memory.evaluate(ep.checkpoint())}
+
 @app.get("/api/episodes")
 async def archive():
     return get_store().list_episodes()
@@ -286,7 +296,7 @@ async def create(req: EpisodeRequest):
     episode = Episode(req,store=store)
     if episode.is_podcast:
         try:
-            episode.set_plan(await planner.create_plan(req,store.profiles(),sound_feedback=store.sound_examples(req.mode,req.genre) if req.sound_enabled else None))
+            episode.set_plan(await planner.create_plan(req,store.profiles(),sound_feedback=store.sound_examples(req.mode,req.genre) if req.sound_enabled else None,store=store,episode_id=episode.id))
         except providers.ProviderError as e:
             raise HTTPException(502,str(e)) from None
         except ValueError as e:
@@ -362,7 +372,7 @@ async def regenerate_plan(episode_id:str,req:PlanApproval):
     episode=get_episode(episode_id)
     async with episode.lock:
         editable_plan(episode,req.expected_revision)
-        try:updated=await planner.create_plan(episode.request,episode.store.profiles(),episode.plan.revision+1,sound_feedback=episode.store.sound_examples(episode.request.mode,episode.request.genre) if episode.request.sound_enabled else None)
+        try:updated=await planner.create_plan(episode.request,episode.store.profiles(),episode.plan.revision+1,sound_feedback=episode.store.sound_examples(episode.request.mode,episode.request.genre) if episode.request.sound_enabled else None,store=episode.store,episode_id=episode.id)
         except providers.ProviderError as e:raise HTTPException(502,str(e)) from None
         except ValueError as e:raise HTTPException(422,str(e)) from None
         persist_plan(episode,updated)
@@ -376,7 +386,7 @@ async def refine_plan(episode_id:str,req:PlanRefine):
         instruction=req.instruction.strip()
         if len(instruction)<3:
             raise HTTPException(422,"Escribe una indicación de al menos tres caracteres para afinar el guion.")
-        try:updated=await planner.create_plan(episode.request,episode.store.profiles(),episode.plan.revision+1,instruction,sound_feedback=episode.store.sound_examples(episode.request.mode,episode.request.genre) if episode.request.sound_enabled else None)
+        try:updated=await planner.create_plan(episode.request,episode.store.profiles(),episode.plan.revision+1,instruction,sound_feedback=episode.store.sound_examples(episode.request.mode,episode.request.genre) if episode.request.sound_enabled else None,store=episode.store,episode_id=episode.id)
         except providers.ProviderError as e:raise HTTPException(502,str(e)) from None
         except ValueError as e:raise HTTPException(422,str(e)) from None
         persist_plan(episode,updated)
@@ -463,7 +473,8 @@ async def report_playback(episode_id:str,index:int,req:PlaybackReport):
     async with ep.lock:
         try:turn=ep.mark_playback(index,req.event,req.media_id)
         except ValueError as e:raise HTTPException(409,str(e)) from None
-        return {"index":index,"started_at":turn.airing_started_at,"completed_at":turn.airing_completed_at}
+        return {"index":index,"started_at":turn.airing_started_at,"completed_at":turn.airing_completed_at,
+                "post_evaluation":ep.snapshot().get("post_evaluation") if ep.complete else None}
 
 @app.get("/api/episodes/{episode_id}/buffer/audio")
 async def read_buffer_audio(episode_id:str):

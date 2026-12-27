@@ -257,6 +257,7 @@ class Decision(StrictModel):
     floor: Literal["handoff","hold"] | None = None
     sound_intent: Literal["silence","ambience","punctuate","reaction"] | None = None
     intent: ConversationIntent | None = None
+    direction: dict = Field(default_factory=dict)
     intent_confidence: float | None = Field(default=None,ge=0,le=1)
     intent_probabilities: dict[str,float] = Field(default_factory=dict)
     comment_verdict: Literal["respond", "skip", "reject"] | None = None
@@ -311,6 +312,7 @@ class ScriptLine(StrictModel):
     pause_after_ms: int = Field(default=450, ge=100, le=2000)
     reaction_text: clean(0, 80) = ""
     reaction_anchor: clean(0, 200) = ""
+    memory_ref: clean(1,100) | None = None
     sound_design: list[SoundDirection] | None = Field(default=None,max_length=2)
 
 class ScriptSegment(StrictModel):
@@ -339,6 +341,8 @@ class EditorialPlan(StrictModel):
     review_checks: list[EditorialCheck] = Field(default_factory=list,max_length=2)
     repair_attempted: bool = False
     repair_applied: bool = False
+    memory_context: list[dict] = Field(default_factory=list,max_length=4)
+    learning_context: dict = Field(default_factory=dict)
     provider: Literal["novita","demo"]
     model: str | None = None
     revision: int = Field(default=1,ge=1)
@@ -436,4 +440,5 @@ class Turn(StrictModel):
     studio_mix: bool = False
     studio_audience: Literal["off","bookends","live"] = "off"
     character_state: dict = Field(default_factory=dict)
+    memory_references: list[dict] = Field(default_factory=list,max_length=4)
     created_at: str

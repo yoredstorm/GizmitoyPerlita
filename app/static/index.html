@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c0d11">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=1.2.0">
+  <link rel="stylesheet" href="/styles.css?v=1.3.0">
 </head>
 <body>
 <header class="masthead">
@@ -90,7 +90,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
             <p class="hint" id="audience-production-hint">Aplausos y reacciones de público simuladas, no comentarios reales.</p>
           </div>
           <label for="sound-level">Presencia sonora <span id="sound-level-value">100%</span></label><input type="range" id="sound-level" min="0" max="100" value="100" aria-label="Presencia sonora en emisión y exportación">
-          <label class="switch-line" for="memory-create"><input type="checkbox" id="memory-create"><span>Recuerdos de ficción entre episodios<small>Solo historias aprobadas, no comentarios privados.</small></span></label>
+          <label class="switch-line" for="memory-create"><input type="checkbox" id="memory-create" checked><span>Memoria entre episodios y aprendizaje editorial<small>Recupera conversaciones relacionadas y adapta el ritmo. No usa comentarios privados como recuerdos del programa.</small></span></label>
           <button type="submit" id="create" class="button primary">Preparar episodio <span aria-hidden="true">→</span></button>
         </div>
       </form>
@@ -183,6 +183,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
       </div>
       <details open><summary>Transcripción completa</summary><textarea id="final-transcript" rows="8" readonly aria-label="Transcripción completa"></textarea></details>
       <p id="delivery-hint" class="hint"></p>
+      <div id="post-evaluation" class="program-evaluation" aria-live="polite"></div>
     </section>
     <div class="journal-layout">
       <section class="paper transcript-panel">
@@ -213,6 +214,10 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
   <section id="view-archive" class="view" hidden>
     <div class="page-head"><div><p class="kicker">ARCHIVO DEL ESTUDIO</p><h1>Los episodios.</h1><p class="lede">Retoma una pauta en pausa o revisa programas anteriores. El historial se guarda localmente.</p></div><button id="archive-new" class="button primary">Nuevo episodio <span aria-hidden="true">→</span></button></div>
     <section class="paper"><div id="archive-list"><p class="empty">Aún no hay episodios guardados.</p></div></section>
+    <section class="paper program-library"><div class="section-head"><div><h2>Memoria del podcast</h2><p class="hint">Intercambios emitidos, con episodio y turno de origen.</p></div><span id="program-memory-count" class="count"></span></div>
+      <form id="program-memory-form" class="program-memory-form"><label>Modo<select id="program-memory-mode"><option value="live">IA real</option><option value="demo">Demostración</option></select></label><label>Buscar recuerdos<input id="program-memory-query" type="search" maxlength="500" placeholder="Ej. paseo, juguetes, miedo"></label><button type="submit" class="button outline">Buscar</button></form>
+      <div id="program-memory-results"><p class="empty">Buscando memoria guardada…</p></div>
+    </section>
   </section>
 </main>
 <aside id="operation-progress" class="operation-progress" aria-label="Estado de preparación" hidden>
@@ -234,7 +239,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <ol data-op="history-list"></ol>
   </details>
 </aside>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.2.0</span></footer>
-<script type="module" src="/app.js?v=1.2.0"></script>
+<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.3.0</span></footer>
+<script type="module" src="/app.js?v=1.3.0"></script>
 </body>
 </html>

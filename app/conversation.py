@@ -40,3 +40,40 @@ def repetition(text,turns):
         other=normalized(t.dialogue.text)
         if len(other)>=5 and len(words&other)/max(1,len(words|other))>=.86:return True
     return False
+
+
+def scene_direction(request,turns,profile,speaker):
+    """A local subdirector: suggest a moment to JEV without a network call.
+
+    The decision stays within allowed intents/interactions and never moves the
+    approved script cursor or invents a spoken contribution.
+    """
+    options=["advance","question","challenge","interpret","reassure","humor"]
+    recent=[t for t in turns[-8:] if not t.comment_id and t.action in {"narrate","banter"}]
+    last=recent[-1] if recent else None
+    traits=profile.settings.interaction
+    state=emotional_state(recent)
+    last_emotion=last.dialogue.performance.emotion if last else "neutral"
+    # Avoid levity during fear or grief; preserve room for a serious silence.
+    if request.genre=="horror" or last_emotion in {"sad","afraid","worried"}:
+        options.remove("humor")
+    mine=[t.decision.intent for t in recent if t.speaker==speaker and t.decision.intent]
+    if last and last.dialogue.text.rstrip().endswith("?"):
+        recommended="interpret";moment="reply";why="Hay una pregunta pendiente; responder antes de abrir otra."
+    elif last_emotion in {"afraid","worried","sad"}:
+        recommended="reassure" if traits.patience>=.5 else "interpret";moment="quiet";why="La emoción requiere escucha, una reacción específica o silencio intencional."
+    elif request.genre=="horror":
+        recommended="interpret";moment="suspense";why="Conservar la tensión sin anticipar la siguiente pista."
+    elif request.genre=="debate" or (traits.impulsiveness>=.6 and last and last.speaker!=speaker):
+        recommended="challenge";moment="contrast";why="Ofrecer una perspectiva propia si hay un argumento concreto, no un desacuerdo artificial."
+    elif request.genre=="comedy" or (traits.impulsiveness>=.6 and last_emotion in {"happy","amused"}):
+        recommended="humor";moment="playful";why="Cabe complicidad breve vinculada a lo que se acaba de decir."
+    else:
+        recommended="advance";moment="develop";why="Avanzar una idea concreta y variar quién inicia."
+    if recommended not in options:recommended="interpret"
+    if len(mine)>=2 and mine[-1]==mine[-2]==recommended:
+        recommended="advance" if recommended!="advance" else "interpret"
+        moment="variety";why="Evitar repetir la misma intención en las últimas intervenciones del personaje."
+    return {"moment":moment,"recommended_intent":recommended,"reason":why,
+            "recent_intents":mine[-3:],"character_emotion":state[speaker]["emotion"],
+            "intent_options":options}

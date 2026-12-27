@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -174,7 +174,7 @@ class Episode:
                 "preload_reaction_url":f"/api/episodes/{self.id}/buffer/assets/{media_id}/reaction" if media_id and draft.reaction_mp3 else None}
 
     def snapshot(self):
-        return {
+        result={
             "id": self.id, "config": self.request.model_dump(),
             "beats": self.beats, "beat_index": self.cursor, "turns_in_beat": self.turns_in_beat,
             "status": "finished" if self.complete else "generating" if self.lock.locked() else "ready",
@@ -218,6 +218,8 @@ class Episode:
                 "returning_viewer_turns": sum(bool(t.audience_recall and t.audience_recall.returning) for t in self.turns),
             },
         }
+        result["post_evaluation"]=program_memory.evaluate(result) if self.complete else None
+        return result
 
     def add_comment(self, req: CommentRequest):
         self.require_plan()
@@ -276,8 +278,23 @@ class Episode:
         if self.request.fluid_dialogue:
             context["character_states"]=conversation.emotional_state(self.turns)
             context["conversation_style"]="fluid"
-        if self.request.cross_episode_memory and self.store and not comment and not self.is_story and self.request.source_kind!="factual":
-            context["fictional_episode_memories"]=self.store.fictional_memories(self.id,self.request.mode)
+        if self.request.cross_episode_memory and self.store and not comment and not self.is_story and self.request.mode=="live":
+            # In a podcast, only references that were available to the approved
+            # plan are eligible; autonomous turns must not invent new callbacks.
+            if self.is_podcast and self.plan:
+                if self.plan.memory_context and self.cursor<len(self.beats):
+                    reference=self.script_line().memory_ref
+                    selected=[r for r in self.plan.memory_context if reference and r.get("reference_id")==reference]
+                    if selected:context["program_memories"]=selected
+                if self.plan.learning_context:context["program_learning"]=self.plan.learning_context
+            elif self.request.source_kind!="factual":
+                callbacks=sum(bool(re.search(r"episodio anterior|otro episodio|programa anterior|la vez pasada|cuando hablamos",t.dialogue.text,re.I)) for t in self.turns if not t.comment_id)
+                context["memory_callbacks_remaining"]=max(0,2-callbacks)
+                if callbacks<2:
+                    refs=self.store.retrieve_program(self.request.mode,self.request.title+" "+current,self.id)
+                    if refs:context["program_memories"]=refs
+                learning=self.store.program_learning(self.request.mode,self.request.genre,self.id)
+                if learning:context["program_learning"]=learning
         return context
 
     def last_heard_reaction(self):
@@ -349,8 +366,15 @@ class Episode:
         decision_context=self.context(candidate,reveal_story=not bool(candidate))
         decision_context.update({"speaker":speaker,"listener":other,"interaction_options":allowed,
                                  "interaction_profiles":{k:p.settings.interaction.model_dump() for k,p in profiles.items()}})
-        if self.is_autonomous or (self.request.fluid_dialogue and not self.is_podcast and not self.is_story and not candidate):
-            decision_context.update({"intent_options":["advance","question","challenge","interpret","reassure","humor"],
+        direction={}
+        if not candidate and (self.is_autonomous or (self.request.fluid_dialogue and not self.is_podcast and not self.is_story)):
+            direction=conversation.scene_direction(self.request,self.turns,profiles[speaker],speaker)
+            # Quiet/suspense moments can still use a timed dramatic pause, but
+            # cannot be filled with spoken interruptions solely for variety.
+            if direction["moment"]=="quiet":
+                allowed=[k for k in allowed if k in {"none","nonverbal","suspense_pause"}]
+                decision_context["interaction_options"]=allowed
+            decision_context.update({"intent_options":direction["intent_options"],"conversational_direction":direction,
                                      "character_profiles":self.autonomy_profiles(profiles),"character_states":self.emotional_state(),
                                      "podcast_execution":"autonomous"})
         if self.request.fluid_dialogue and not self.is_story and not self.is_podcast and not candidate:
@@ -394,6 +418,8 @@ class Episode:
         if decision.action=="answer_comment" or decision.interaction not in allowed:
             decision.interaction="none"
             decision.interaction_reason="Se prioriza una respuesta clara o el límite de frecuencia."
+        if direction and decision.action!="answer_comment":
+            decision.direction=direction
         # Policy ensures each section advances; JEV still chooses narration or banter.
         return decision, candidate
 
@@ -460,6 +486,7 @@ class Episode:
         context=self.context(comment,reveal_story=action=="narrate")
         context["action"]=action
         context["interaction_kind"]=decision.interaction
+        if decision.direction:context["conversational_direction"]=decision.direction
         if self.request.sound_enabled:context["sound_intent"]=decision.sound_intent
         if self.request.fluid_dialogue:
             context["intention"]=decision.intent
@@ -571,7 +598,10 @@ class Episode:
             dialogue_input_tokens=generated.input_tokens,dialogue_output_tokens=generated.output_tokens,dialogue_attempts=generated.attempts,
             created_at=now(),character_profile_version=profiles[speaker].version,
             voice_plan=voice_plan(profiles[speaker],generated.dialogue.voice,generated.dialogue.performance,self.request.genre,self.request.voice_direction=="expressive"),
-            audience_recall=recall)
+            audience_recall=recall,
+            memory_references=[{k:r[k] for k in ("episode_id","title","first_turn","last_turn","source_kind","reference_id") if k in r}
+                               for r in context.get("program_memories",[])
+                               if not self.is_podcast or (script_ref and line.memory_ref and r.get("reference_id")==line.memory_ref)][:4])
         if self.request.fluid_dialogue:
             turn.character_state=conversation.emotional_state([*self.turns,turn])
             if turn.voice_plan and self.request.voice_direction=="expressive":

@@ -9,7 +9,8 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from .models import AudienceRecall, CharacterProfile, ProfileSettings
-from .profiles import default_profile, LEGACY_VOICE_IDS, VOICE_IDS
+from .profiles import default_profile, LEGACY_VOICE_IDS, VOICE_IDS, LEGACY_PERSONALITIES
+from . import program_memory
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -34,6 +35,14 @@ class Store:
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript("""
+            CREATE TABLE IF NOT EXISTS program_insights(
+              episode_id TEXT PRIMARY KEY, mode TEXT NOT NULL, genre TEXT NOT NULL, completed_at TEXT NOT NULL, evaluation TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS insights_mode ON program_insights(mode,genre,completed_at DESC);
+            CREATE TABLE IF NOT EXISTS program_memories(
+              id TEXT PRIMARY KEY, episode_id TEXT NOT NULL, mode TEXT NOT NULL, completed_at TEXT NOT NULL,
+              terms TEXT NOT NULL, title_terms TEXT NOT NULL, reference TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS program_memory_episode ON program_memories(episode_id);
+            CREATE INDEX IF NOT EXISTS program_memory_mode ON program_memories(mode,completed_at DESC);
             CREATE TABLE IF NOT EXISTS profiles(
               character TEXT PRIMARY KEY, version INTEGER NOT NULL, settings TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS episodes(
@@ -66,6 +75,13 @@ class Store:
               mp3 BLOB NOT NULL, alignment TEXT NOT NULL,
               PRIMARY KEY(episode_id,turn_index));
             """)
+            try:
+                conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS program_memory_fts USING fts5(id UNINDEXED, terms, title_terms)")
+                self.fts=True
+                # Recover if a previous SQLite build lacked FTS5.
+                conn.execute("INSERT INTO program_memory_fts(id,terms,title_terms) SELECT id,terms,title_terms FROM program_memories WHERE id NOT IN (SELECT id FROM program_memory_fts)")
+            except sqlite3.OperationalError:
+                self.fts=False
             columns={r["name"] for r in conn.execute("PRAGMA table_info(prepared_turns)")}
             for column,kind in (("reaction_mp3","BLOB"),("reaction_alignment","TEXT")):
                 if column not in columns:
@@ -78,8 +94,12 @@ class Store:
                 # and all personality/acting adjustments. Cached audio is untouched.
                 row=conn.execute("SELECT settings FROM profiles WHERE character=?", (character,)).fetchone()
                 settings=json.loads(row["settings"])
+                changed=False
                 if settings.get("voice_id")==LEGACY_VOICE_IDS[character]:
-                    settings["voice_id"]=VOICE_IDS[character]
+                    settings["voice_id"]=VOICE_IDS[character];changed=True
+                if settings.get("personality")==LEGACY_PERSONALITIES[character]:
+                    settings["personality"]=p.settings.personality;changed=True
+                if changed:
                     conn.execute("UPDATE profiles SET settings=?,version=version+1 WHERE character=?",
                                  (dumps(settings),character))
 
@@ -119,6 +139,7 @@ class Store:
             mode=excluded.mode,status=excluded.status,updated_at=excluded.updated_at,checkpoint=excluded.checkpoint""",
             (episode.id, episode.request.title, episode.request.mode,
              "finished" if episode.complete else "ready", now(), dumps(checkpoint)))
+        if episode.complete:self._index_program(conn,checkpoint)
 
     def save_episode(self, episode, turn=None, comment=None, prepared=None, buffered_slot=None):
         # Checkpoint and accepted memory are committed in one transaction.
@@ -240,6 +261,82 @@ class Store:
                     result.extend(c["asset_id"] for c in turn.get("sound_cues",[]))
         return result[-120:]
 
+    def _index_program(self,conn,checkpoint):
+        if not program_memory.eligible(checkpoint):return
+        eid=checkpoint["id"]
+        # Idempotent; the published episode is immutable for memory purposes.
+        if conn.execute("SELECT 1 FROM program_insights WHERE episode_id=?",(eid,)).fetchone():return
+        cfg=checkpoint["config"]
+        completed=checkpoint["turns"][-1].get("airing_completed_at") or checkpoint["turns"][-1].get("created_at") or now()
+        evaluation=program_memory.evaluate(checkpoint)
+        result=conn.execute("INSERT OR IGNORE INTO program_insights VALUES(?,?,?,?,?)",(eid,cfg["mode"],cfg.get("genre","casual"),completed,dumps(evaluation)))
+        if result.rowcount!=1:return
+        for ref in program_memory.chunks(checkpoint):
+            ident=f"{eid}:{ref['first_turn']}"
+            terms=ref.pop("terms");title_terms=ref.pop("title_terms")
+            ref["completed_at"]=completed
+            ref["reference_id"]=ident
+            conn.execute("INSERT INTO program_memories VALUES(?,?,?,?,?,?,?)",(ident,eid,cfg["mode"],completed,terms,title_terms,dumps(ref)))
+            if self.fts:conn.execute("INSERT INTO program_memory_fts(id,terms,title_terms) VALUES(?,?,?)",(ident,terms,title_terms))
+
+    def index_completed_programs(self,mode):
+        # Backfill older finished episodes on demand, without re-inferencing text.
+        with self.connect() as conn:
+            rows=conn.execute("""SELECT checkpoint FROM episodes WHERE mode=? AND status='finished'
+                 AND id NOT IN (SELECT episode_id FROM program_insights)""",(mode,)).fetchall()
+            for row in rows:self._index_program(conn,json.loads(row["checkpoint"]))
+
+    def retrieve_program(self,mode,query,exclude_episode="",limit=4):
+        self.index_completed_programs(mode)
+        terms=program_memory.query_terms(query)
+        if not terms:return []
+        limit=max(1,min(20,limit))
+        with self.connect() as conn:
+            if self.fts:
+                expression=" OR ".join('"'+t+'"' for t in terms)
+                rows=conn.execute("""SELECT m.reference,m.episode_id,m.terms,m.title_terms,bm25(program_memory_fts,0,1,2) AS rank
+                    FROM program_memory_fts JOIN program_memories m ON m.id=program_memory_fts.id
+                    WHERE program_memory_fts MATCH ? AND m.mode=? AND m.episode_id<>?
+                    ORDER BY rank,m.completed_at DESC LIMIT 100""",(expression,mode,exclude_episode)).fetchall()
+            else:
+                # Parameterized exact token matching, not wildcard input.
+                expr=" OR ".join(["(' '||terms||' ' LIKE ? OR ' '||title_terms||' ' LIKE ?)"]*len(terms))
+                args=[f"% {term} %" for term in terms for _ in range(2)]
+                rows=conn.execute(f"SELECT reference,episode_id,terms,title_terms,0 AS rank FROM program_memories WHERE mode=? AND episode_id<>? AND ({expr}) LIMIT 500",(mode,exclude_episode,*args)).fetchall()
+        q=set(terms)
+        ranked=[]
+        for row in rows:
+            body=set(row["terms"].split());title=set(row["title_terms"].split())
+            shared=q&(body|title)
+            if not shared:continue
+            ref=json.loads(row["reference"])
+            # Strong title/content overlap, then FTS rank, not merely recency.
+            score=(2*len(q&title)+len(q&body))/max(1,len(q))**.5
+            ranked.append((score,-row["rank"],ref))
+        ranked.sort(key=lambda v:(v[0],v[1],v[2]["completed_at"]),reverse=True)
+        refs=[];counts={}
+        for score,_,ref in ranked:
+            eid=ref["episode_id"]
+            if counts.get(eid,0)>=2:continue
+            counts[eid]=counts.get(eid,0)+1
+            refs.append({**ref,"relevance":round(score,3)})
+            if len(refs)>=limit:break
+        return refs
+
+    def program_learning(self,mode,genre,exclude_episode=""):
+        self.index_completed_programs(mode)
+        with self.connect() as conn:
+            rows=conn.execute("SELECT evaluation FROM program_insights WHERE mode=? AND genre=? AND episode_id<>? ORDER BY completed_at DESC LIMIT 8",(mode,genre,exclude_episode)).fetchall()
+        return program_memory.evolution([json.loads(r["evaluation"]) for r in rows])
+
+    def program_library(self,mode,query=""):
+        self.index_completed_programs(mode)
+        with self.connect() as conn:
+            counts=conn.execute("SELECT COUNT(*) AS n,COUNT(DISTINCT episode_id) AS episodes FROM program_memories WHERE mode=?",(mode,)).fetchone()
+            rows=conn.execute("SELECT reference FROM program_memories WHERE mode=? ORDER BY completed_at DESC LIMIT 12",(mode,)).fetchall() if not query.strip() else []
+        refs=self.retrieve_program(mode,query,limit=12) if query.strip() else [json.loads(r["reference"]) for r in rows]
+        return {"count":counts["n"],"episodes":counts["episodes"],"references":refs}
+
     def fictional_memories(self,exclude_episode,mode,limit=4):
         """No chat messages or personal facts: only completed fiction summaries."""
         with self.connect() as conn:
@@ -268,6 +365,9 @@ class Store:
             conn.execute("DELETE FROM reaction_audio_assets WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM buffered_turns WHERE episode_id=?", (episode_id,))
+            if self.fts:conn.execute("DELETE FROM program_memory_fts WHERE id IN (SELECT id FROM program_memories WHERE episode_id=?)",(episode_id,))
+            conn.execute("DELETE FROM program_memories WHERE episode_id=?",(episode_id,))
+            conn.execute("DELETE FROM program_insights WHERE episode_id=?",(episode_id,))
             conn.execute("DELETE FROM episodes WHERE id=?", (episode_id,))
             conn.execute("DELETE FROM broadcast_jobs WHERE episode_id=?",(episode_id,))
 

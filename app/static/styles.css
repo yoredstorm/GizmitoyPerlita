@@ -500,3 +500,15 @@ body:has(.operation-progress:not([hidden])) .toast{bottom:auto;top:86px}
 .editorial-check p{flex-basis:100%;margin:0}
 .editorial-check.needs_revision,.editorial-check.unavailable{border-color:#b58c48}
 .editorial-check .button{font-size:11px;padding:5px 9px}
+
+.program-library{margin-top:18px}
+.program-memory-form{display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:end;margin:12px 0}
+.memory-card{border:1px solid var(--line,#b9b9b9);border-radius:10px;padding:13px;margin-top:10px}
+.memory-card p{font-size:13px;line-height:1.5;margin:6px 0}
+.program-reference-panel,.program-evaluation{border:1px solid var(--line,#b9b9b9);border-radius:10px;padding:14px;margin:14px 0}
+.program-reference-panel summary{cursor:pointer;font-weight:600}
+.evaluation-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(148px,1fr));gap:10px;margin:12px 0}
+.evaluation-host{border:1px solid var(--line,#b9b9b9);border-radius:8px;padding:11px;display:grid;gap:5px}
+.evaluation-host p{margin:0}
+.evaluation-host progress{width:100%;accent-color:#ab8152;height:10px}
+@media(max-width:600px){.program-memory-form{grid-template-columns:1fr}}
