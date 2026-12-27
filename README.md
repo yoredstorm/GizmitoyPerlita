@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 0.8.2:** estudio con cabina de radio en vivo y retratos de Gizmito y Perlita. Taller de idea: propone una premisa, genera historia o pauta y permite afinar el guion antes de aprobar. Las interrupciones y réplicas ceden el turno para que hable una voz cada vez. La memoria de audiencia se puede olvidar por recuerdo o por persona, y al volver un espectador el presentador responde lo de ahora. El cliente precarga el siguiente audio, ajusta la pausa según el momento y el siguiente hablante recoge una reacción ya emitida.
+
 **Versión 0.8.1:** corrige el flujo de pauta libre y relato: los cuatro modos de fuente comparten reserva continua, arranque condicionado a la precarga y chat diferido. Novita devuelve un diálogo compacto con actuación opcional, reintentos con mayor presupuesto y diagnóstico de validación.
 
 **Versión 0.8.0:** reserva de emisión continua para podcast automático: hasta ocho intervenciones futuras, texto y voces en paralelo, precarga inicial, cola independiente de comentarios y retorno natural al tema. Guarda la reserva en SQLite y muestra los segundos realmente disponibles. Conserva el guion fijo/autónomo y las exportaciones de 0.7.
@@ -68,7 +70,7 @@ Omite `--env-file .env` si deseas usar la demo sin claves. La base local se crea
 
 ## Entrega del episodio terminado
 
-Al llegar al final, el estudio muestra la transcripción cronológica de las intervenciones emitidas, incluidos comentarios respondidos y reacciones habladas efectivamente incorporadas. Puedes copiarla, guardar un TXT con nombres o uno sin etiquetas de hablante, o descargar un MP3 continuo. El **MP3 limpio** (predeterminado) serializa las reacciones simultáneas sin eliminar la narración principal; conserva pausas e interrupciones en el orden en que se produjeron. La opción **MP3 mezcla en vivo** mantiene el solapamiento expresivo original. Ambos usan sincronización por muestras, excluyen el tiempo que tardaron las APIs y pueden volver a descargarse de episodios ya terminados. Usa las pistas existentes, no solicita voces nuevas. Si faltan audios, la opción **Completar voces faltantes** requiere confirmación porque puede consumir créditos de ElevenLabs. FFmpeg es necesario para el MP3 y ya está instalado en la imagen Docker. No se mezcla música de fondo.
+Al llegar al final, el estudio muestra la transcripción cronológica de las intervenciones emitidas, incluidos comentarios respondidos y reacciones habladas efectivamente incorporadas. Puedes copiarla, guardar un TXT con nombres o uno sin etiquetas de hablante, o descargar un MP3 continuo. El **MP3 limpio** (predeterminado) deja cada réplica hablada en su propio turno, sin eliminar la narración principal; conserva pausas e interrupciones en el orden en que se produjeron. La opción **MP3 mezcla en vivo** respeta la línea temporal de la escena: las escenas nuevas ya ceden el turno, y las antiguas pueden conservar un solape. Ambos usan sincronización por muestras, excluyen el tiempo que tardaron las APIs y pueden volver a descargarse de episodios ya terminados. Usa las pistas existentes, no solicita voces nuevas. Si faltan audios, la opción **Completar voces faltantes** requiere confirmación porque puede consumir créditos de ElevenLabs. FFmpeg es necesario para el MP3 y ya está instalado en la imagen Docker. No se mezcla música de fondo.
 
 - `GET /api/episodes/{id}/transcript?style=dialogue|plain`
 - `GET /api/episodes/{id}/audio-completo?mix=clean|live` (predeterminado: `clean`)
@@ -88,7 +90,7 @@ En **Podcast dialogado · guion previo**, selecciona **Libertad de la conversaci
 |---|---|
 | **Estudio** | Pauta, cabina, manual/automático, chat, escaleta, reproducción de audio, inspector de actuación y exportación JSON. |
 | **Personajes** | Edita las fichas de identidad, personalidad, estilo, relación y límites. Ajusta voz, velocidad, estabilidad, similitud y expresividad. Prueba una muestra antes de guardar. |
-| **Audiencia** | Lista de espectadores conocidos, número de comentarios atendidos y respuestas por personaje. Consulta el historial o elimina el recuerdo del espectador. |
+| **Audiencia** | Lista de espectadores conocidos, número de comentarios atendidos y respuestas por personaje. Consulta el historial, olvida un recuerdo concreto o borra a una persona. |
 | **Episodios** | Consulta programas anteriores y retoma los que quedaron pendientes. |
 
 Los cambios guardados de personalidad se aplican a **la siguiente intervención**. La versión de la ficha y los ajustes concretos de voz quedan registrados en cada evento. Los audios ya generados se conservan con la configuración original.
@@ -108,6 +110,7 @@ Las voces de biblioteca necesitan los permisos correspondientes en la cuenta de 
 
 ## Podcast dialogado con preproducción (v0.5)
 
+0. En **Taller de idea** puedes escribir una premisa y pulsar **Proponer idea** o **Generar historia**. Revisa el texto propuesto, pásalo a la pauta y, si el guion aún no está aprobado, usa **Afinar guion**. En IA real cada paso consume tokens; las voces se generan después.
 1. Selecciona **Podcast dialogado · guion previo** en Cómo usar el texto y **DeepSeek + JEV · IA real** en Conversación. Desde v0.5.1 este modo es el predeterminado cuando ambos proveedores están configurados. Si no están disponibles, se muestran las variables faltantes: el **Ensayo técnico · sin IA** es extractivo, no interpreta historias. Si abriste un guion de demo, puedes pulsar **Rehacer esta pauta con IA** para conservar el título, texto y configuración, y preparar un nuevo episodio sin sobreescribir el anterior.
 2. Elige tipo de material: historia de ficción, tema general o actualidad. Para ficción, pega el relato completo; para un tema o titular, el material puede quedar vacío. Si quieres hechos de actualidad, aporta fuentes fechadas.
 3. Selecciona el género, el conductor que inicia, el ritmo (Clásico: 2; Ágil: 4, predeterminado en el estudio; Extendido: 6 intervenciones por bloque de desarrollo) y actuación vocal expresiva o clásica. Apertura y cierre llevan dos intervenciones cada uno. **Preparar episodio** solicita un resumen y un guion completo. El ensayo sin IA usa extractos distintos del soporte para cada personaje y reacciones variadas; no es una interpretación semántica.
@@ -122,7 +125,7 @@ docker compose logs --tail=100 podcast
 
 Ejemplos: para un cuento de terror, usa Historia o relato de ficción + género Historias de terror; para «El Niño y el calor en Perú», usa Actualidad / tema factual, material vacío o fuentes. Sin fuentes no hay investigación automática: el guion puede explicar conceptos de fondo, formular preguntas y discutir hipótesis, pero no debe afirmar temperaturas, alertas, fechas ni hechos actuales sin respaldo. El resumen puede revelar el final al operador; no es una línea del programa.
 
-API: `PUT /api/episodes/{id}/plan` con `expected_revision` y `draft`; `POST /api/episodes/{id}/plan/regenerate` y `/plan/approve` con `expected_revision` (y `acknowledge_warning` si procede). Cuando se aprueba, la versión queda bloqueada. El JSON 1.4 añade `script` por turno y `plan` y `plan_progress` por episodio. La generación/revisión del borrador usa los proveedores una vez antes de emitir; editar/regenerar puede consumir tokens adicionales.
+API: `POST /api/ideas` y `POST /api/stories` proponen premisa o historia; `POST /api/episodes/{id}/plan/refine` afina un guion no aprobado. `PUT /api/episodes/{id}/plan` con `expected_revision` y `draft`; `POST /api/episodes/{id}/plan/regenerate` y `/plan/approve` con `expected_revision` (y `acknowledge_warning` si procede). Cuando se aprueba, la versión queda bloqueada. El JSON 1.4 añade `script` por turno y `plan` y `plan_progress` por episodio. La generación/revisión del borrador usa los proveedores una vez antes de emitir; editar/regenerar puede consumir tokens adicionales.
 
 ## Cómo usar un cuento completo (lectura y adaptación secuencial)
 
@@ -150,8 +153,7 @@ El panel **Relato · seguimiento** muestra fragmentos procesados y porcentaje po
 
 JEV elige el estilo y una interacción entre las opciones que permite el director según el género, la personalidad del oyente, el contexto y el límite de frecuencia. DeepSeek devuelve la narración completa y, cuando corresponde, una réplica breve del oyente con un ancla textual en una frase intermedia. El director valida el ancla y el tamaño de la réplica. Los turnos de bienvenida, chat, regreso a la guía y cierre se mantienen claros y no se fragmentan.
 
-- **Interrupción:** el narrador se corta al terminar una frase, el compañero habla y el narrador retoma exactamente el mismo archivo de audio en el punto de corte.
-- **Reacción simultánea / superposición:** dos pistas con reducción del volumen del narrador y límites de duración; la narración no pierde palabras.
+- **Interrupción, reacción y réplica:** el narrador termina la frase ancla y cede con un fundido breve; el compañero habla solo; el narrador retoma exactamente el mismo archivo de audio en el punto de corte. No se pierden palabras de la narración.
 - **Reacción no verbal:** gesto sincronizado con la voz del narrador; por ahora se refleja en la cabina y en JSON.
 - **Pausa expresiva:** silencio intencional dentro de la narración, seguido de la continuación del mismo archivo.
 
@@ -178,7 +180,7 @@ La precarga reduce los silencios por latencia intermitente, pero no garantiza em
 2. Inicia la conversación y envía un comentario con nombre, por ejemplo Carlos. Espera las dos respuestas.
 3. Selecciona «Nuevo episodio», prepara otro y vuelve a comentar como Carlos. También funciona con variaciones de mayúsculas y espacios.
 4. En el inspector revisa `audience_recall`. Cuando el presentador ya le respondió antes, `known_by_speaker` es verdadero; cuando solo su compañero lo conoce, se distingue el recuerdo compartido.
-5. Abre Audiencia y consulta los mensajes, las respuestas de cada personaje y el episodio donde se produjeron.
+5. Abre Audiencia y consulta los mensajes, las respuestas de cada personaje y el episodio donde se produjeron. Puedes olvidar un recuerdo suelto o a la persona completa. Al volver a comentar, el presentador responde lo de ahora; solo recuerda un detalle anterior si se lo piden.
 6. Reinicia el servidor para comprobar que el historial, las fichas y los episodios siguen disponibles.
 
 En este simulador el espectador se identifica mediante su nombre normalizado. La futura integración de chat utilizará el ID estable de cada plataforma. Los recuerdos de demo e IA real se guardan por separado, y los comentarios rechazados u omitidos no se registran en memoria.
@@ -252,7 +254,7 @@ python scripts/smoke_voice.py
 ## Límites actuales
 
 - Estudio local para un operador. Antes de exponerlo a internet se requiere autenticación, aislamiento de sesiones, moderación reforzada, límites de almacenamiento y control de gasto.
-- La memoria conserva exclusivamente respuestas a comentarios aceptados; olvidar un espectador borra sus recuerdos reutilizables, pero mantiene las transcripciones de episodios por separado.
+- La memoria conserva exclusivamente respuestas a comentarios aceptados; se puede olvidar un recuerdo o a un espectador, y las transcripciones de episodios se mantienen por separado. Al responder, la memoria sirve para reconocer a quien vuelve y contestar el comentario actual, no para recitar el historial salvo que pidan recordar.
 - La moderación de JEV es probabilística. La demo utiliza reglas deterministas para probar el flujo, sin moderación real.
 - El avance de la guía se controla por apartados y cantidad de turnos. La cobertura semántica requiere evaluación editorial.
 - La síntesis entrega audio por intervención completa. No es todavía un flujo incremental de audio ni una transmisión pública. Se registra la latencia de las llamadas y la pausa entre reproducciones.

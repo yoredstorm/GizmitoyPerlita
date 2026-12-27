@@ -46,8 +46,36 @@ class EpisodeRequest(StrictModel):
         if self.source_mode!="podcast" and len(self.guide)<10:
             raise ValueError("Para pauta libre o relato, escribe al menos diez caracteres.")
         if self.source_mode=="podcast" and self.source_kind=="story" and len(self.guide)<10:
-            raise ValueError("Para un podcast basado en un relato, pega el texto de la historia.")
+            raise ValueError("Para un podcast basado en un relato, genera la historia en el estudio o pega el texto.")
         return self
+
+
+class IdeaRequest(StrictModel):
+    mode: Mode = "demo"
+    genre: Genre | None = None
+    hint: clean(0, 1600) = ""
+
+
+class StoryRequest(StrictModel):
+    mode: Mode = "demo"
+    title: clean(1, 140)
+    premise: clean(10, 1600)
+    genre: Genre = "storytelling"
+    source_kind: SourceKind = "story"
+    source_mode: SourceMode = "podcast"
+
+
+class IdeaDraft(StrictModel):
+    title: clean(1, 140)
+    premise: clean(10, 1600)
+    genre: Genre
+    source_kind: SourceKind
+    source_mode: SourceMode
+
+
+class StoryDraft(StrictModel):
+    title: clean(1, 140)
+    guide: clean(10, 12000)
 
 class CommentRequest(StrictModel):
     name: clean(1, 50)

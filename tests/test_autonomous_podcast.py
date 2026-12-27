@@ -147,11 +147,14 @@ class ExportMixTests(unittest.TestCase):
             dynamics.attach_scene("test",turn,dynamics.SceneAudio(m,r))
             original=[e.model_dump() for e in turn.timeline]
             clean,duration=exporter.clean_timeline(turn)
-            self.assertEqual(duration,2950)
+            expected=2000+dynamics.YIELD_LEAD_MS+650+dynamics.YIELD_TAIL_MS
+            self.assertEqual(duration,expected)
+            self.assertEqual(turn.timeline_duration_ms,expected)
             self.assertEqual([e.channel for e in clean],["main","listener","main"])
             self.assertTrue(all(a.end_ms<=b.start_ms for a,b in zip(clean,clean[1:])))
             self.assertEqual(sum(e.end_ms-e.start_ms for e in clean if e.channel=="main"),2000)
             self.assertEqual(original,[e.model_dump() for e in turn.timeline])
+            self.assertFalse(any(a.channel=="main" and b.channel=="listener" and a.start_ms<b.end_ms and b.start_ms<a.end_ms for a in turn.timeline for b in turn.timeline))
             clean_path=folder/"clean.pcm";live_path=folder/"live.pcm"
             exporter._render_scene(turn,main,side,clean_path)
             exporter._render_scene(turn,main,side,live_path,"live")
@@ -166,6 +169,25 @@ class ExportMixTests(unittest.TestCase):
             resume=clean[2].start_ms/1000+.03
             self.assertGreater(energy(clean_path,370,resume),20*max(1,energy(clean_path,930,resume)))
             live_cue=next(e.start_ms for e in turn.timeline if e.channel=="listener")/1000+.1
-            self.assertGreater(energy(live_path,370,live_cue),10000)
-            self.assertGreater(energy(live_path,930,live_cue),10000)
+            self.assertGreater(energy(live_path,930,live_cue),20*max(1,energy(live_path,370,live_cue)))
+            self.assertGreater(energy(live_path,370,.02),20*max(1,energy(live_path,930,.02)))
             self.assertAlmostEqual(clean_path.stat().st_size/(2*44100),duration/1000,delta=.025)
+            self.assertAlmostEqual(live_path.stat().st_size/(2*44100),duration/1000,delta=.025)
+
+    def test_clean_export_serializes_legacy_overlap_with_shared_breath(self):
+        from app.models import TimelineEvent
+        turn=type("Turn",(),{})()
+        turn.voice_plan=None;turn.interaction=None;turn.timeline_duration_ms=2000
+        turn.timeline=[
+            TimelineEvent(kind="speech",character="gizmito",start_ms=0,end_ms=800,channel="main",source_start_ms=0,gain=1),
+            TimelineEvent(kind="speech",character="gizmito",start_ms=800,end_ms=1450,channel="main",source_start_ms=800,gain=.32),
+            TimelineEvent(kind="reaction",character="perlita",start_ms=800,end_ms=1450,channel="listener",gain=.82),
+            TimelineEvent(kind="speech",character="gizmito",start_ms=1450,end_ms=2000,channel="main",source_start_ms=1450,gain=1),
+        ]
+        clean,duration=exporter.clean_timeline(turn)
+        self.assertEqual([e.channel for e in clean],["main","listener","main"])
+        self.assertEqual(clean[1].start_ms,800+dynamics.YIELD_LEAD_MS)
+        self.assertEqual(clean[2].start_ms,clean[1].end_ms+dynamics.YIELD_TAIL_MS)
+        self.assertEqual(duration,clean[2].end_ms)
+        self.assertEqual(sum(e.end_ms-e.start_ms for e in clean if e.channel=="main"),2000)
+        self.assertEqual(turn.timeline[1].gain,.32)

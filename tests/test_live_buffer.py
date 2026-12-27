@@ -67,6 +67,10 @@ class RollingBufferTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(e.cursor,0)
             self.assertIsNone(self.store.get_audio(e.id,1))
             self.assertGreaterEqual(len(self.store.get_buffered(e.id)),6)
+            head=b.next_entry()[1]
+            self.assertTrue(head.mp3)
+            self.assertEqual(b.head_audio(),head.mp3)
+            self.assertEqual(len(e.turns),0)
             self.assertFalse(gate.is_set())
             # Even with the fourth TTS blocked, publish the first two.
             a=await asyncio.wait_for(b.consume(expected_index=1),.25)

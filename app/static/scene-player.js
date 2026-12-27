@@ -2,6 +2,33 @@
  * Every event is scheduled at an absolute scene position; pause/resume
  * reconstructs the remaining sources from the same offsets, without TTS.
  */
+const YIELD_FADE=.17,RESUME_FADE=.12,LISTENER_IN=.05,LISTENER_OUT=.07;
+const EDGE_FADE=.012,JOIN_RAMP=.08,LEGACY_DUCK=.09,SOLO_HEADROOM=.95,MIX_HEADROOM=.75;
+
+function voiced(events){
+  return events.filter(e=>e.channel&&e.end_ms>e.start_ms);
+}
+function overlaps(a,b){
+  return a.start_ms<b.end_ms&&b.start_ms<a.end_ms;
+}
+function sceneHasOverlap(events){
+  const tracks=voiced(events);
+  return tracks.some(a=>tracks.some(b=>a!==b&&a.channel!==b.channel&&overlaps(a,b)));
+}
+function neighbor(events,event,side){
+  return voiced(events).find(e=>e.channel===event.channel&&(side==="prev"?e.end_ms===event.start_ms:e.start_ms===event.end_ms));
+}
+function yieldsFloor(events,event){
+  return event.channel==="main"&&voiced(events).some(e=>e.channel==="listener"&&e.start_ms>=event.end_ms-1&&e.start_ms-event.end_ms<=200);
+}
+function duckedByListener(events,event){
+  return event.channel==="main"&&voiced(events).some(e=>e.channel==="listener"&&overlaps(event,e));
+}
+function effectiveLevel(event,events,overlap){
+  const level=event.gain*(overlap?MIX_HEADROOM:SOLO_HEADROOM);
+  return duckedByListener(events,event)?Math.min(level,LEGACY_DUCK):level;
+}
+
 export class ScenePlayer {
   constructor({onUpdate,onEnded,onStarted}={}) {
     this.onUpdate=onUpdate;this.onEnded=onEnded;this.onStarted=onStarted;
@@ -16,21 +43,30 @@ export class ScenePlayer {
     }
     if(this.clock.state!=="running")await this.clock.resume();
   }
-  async load(turn) {
+  async decodeUrl(url){
+    const res=await fetch(url);
+    if(!res.ok)throw new Error("No se pudo cargar una pista de la escena.");
+    return this.clock.decodeAudioData(await res.arrayBuffer());
+  }
+  async decodeBytes(bytes){
+    await this.unlock();
+    return this.clock.decodeAudioData(bytes.slice(0));
+  }
+  async load(turn, prepared=null) {
     this.reset();const epoch=this.epoch;
     await this.unlock();
-    const urls={main:turn.audio.audio_url};
-    if(turn.timeline.some(e=>e.channel==="listener")){
-      if(!turn.interaction?.audio)throw new Error("Falta el audio de la reacción.");
-      urls.listener=turn.interaction.audio.audio_url;
+    let buffers=prepared;
+    if(!buffers){
+      const urls={main:turn.audio.audio_url};
+      if(turn.timeline.some(e=>e.channel==="listener")){
+        if(!turn.interaction?.audio)throw new Error("Falta el audio de la reacción.");
+        urls.listener=turn.interaction.audio.audio_url;
+      }
+      const entries=await Promise.all(Object.entries(urls).map(async ([channel,url])=>[channel,await this.decodeUrl(url)]));
+      buffers=Object.fromEntries(entries);
     }
-    const entries=await Promise.all(Object.entries(urls).map(async ([channel,url])=>{
-      const res=await fetch(url);
-      if(!res.ok)throw new Error("No se pudo cargar una pista de la escena.");
-      return [channel,await this.clock.decodeAudioData(await res.arrayBuffer())];
-    }));
     if(epoch!==this.epoch)return false;
-    this.buffers=Object.fromEntries(entries);
+    this.buffers=buffers;
     this.events=turn.timeline;
     this.length=turn.timeline_duration_ms/1000;
     this.turn=turn;this.offset=0;this.update();
@@ -57,6 +93,7 @@ export class ScenePlayer {
     if(this.offset>=this.length-.001)this.offset=0;
     this.startedAt=this.clock.currentTime+.045;
     this.running=true;
+    const overlap=sceneHasOverlap(this.events);
     for(const event of this.events){
       if(!event.channel)continue;
       const start=event.start_ms/1000,end=event.end_ms/1000;
@@ -70,14 +107,26 @@ export class ScenePlayer {
       const when=this.startedAt+from-this.offset;
       const source=this.clock.createBufferSource(),gain=this.clock.createGain();
       source.buffer=buffer;source.connect(gain);gain.connect(this.clock.destination);
-      // Small fades prevent clicks at a cut or duck boundary.
-      const fade=Math.min(.006,span/3);
-      // Reserve headroom for two concurrent channels.
-      const level=event.gain*.75;
-      gain.gain.setValueAtTime(0,when);
-      gain.gain.linearRampToValueAtTime(level,when+fade);
-      gain.gain.setValueAtTime(level,when+span-fade);
-      gain.gain.linearRampToValueAtTime(0,when+span);
+      const prev=neighbor(this.events,event,"prev"),next=neighbor(this.events,event,"next");
+      const level=effectiveLevel(event,this.events,overlap);
+      const pausedInside=from>start+.0005;
+      let startLevel=0,fadeIn=EDGE_FADE,fadeOut=EDGE_FADE;
+      if(pausedInside)fadeIn=EDGE_FADE;
+      else if(prev){startLevel=effectiveLevel(prev,this.events,overlap);fadeIn=JOIN_RAMP;}
+      else if(event.kind==="resume")fadeIn=RESUME_FADE;
+      else if(event.channel==="listener")fadeIn=LISTENER_IN;
+      if(next)fadeOut=0;
+      else if(yieldsFloor(this.events,event))fadeOut=YIELD_FADE;
+      else if(event.channel==="listener")fadeOut=LISTENER_OUT;
+      fadeIn=Math.min(fadeIn,span/2);fadeOut=Math.min(fadeOut,span/2);
+      if(fadeIn+fadeOut>span){const scale=span/(fadeIn+fadeOut);fadeIn*=scale;fadeOut*=scale;}
+      gain.gain.setValueAtTime(startLevel,when);
+      if(fadeIn>0)gain.gain.linearRampToValueAtTime(level,when+fadeIn);
+      else gain.gain.setValueAtTime(level,when);
+      if(fadeOut>0){
+        gain.gain.setValueAtTime(level,when+Math.max(fadeIn,span-fadeOut));
+        gain.gain.linearRampToValueAtTime(0,when+span);
+      }else gain.gain.setValueAtTime(level,when+span);
       source.onended=()=>{source.disconnect();gain.disconnect();};
       source.start(when,sourceOffset,span);
       this.sources.push(source);

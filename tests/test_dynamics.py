@@ -7,11 +7,11 @@ from unittest.mock import AsyncMock,patch
 
 import httpx
 from app import dynamics,providers,speech
-from app.director import Episode
+from app.director import Episode, demo_dialogue
 from app.main import app,episodes
 from app.models import CommentRequest,EpisodeRequest,Turn
 from app.storage import Store
-from app.profiles import default_profiles
+from app.profiles import default_profiles, voice_plan
 
 def request(genre="horror",audio=True,mode="demo"):
     return EpisodeRequest(title="Historias de hermanos",guide="Una historia ficticia de suspenso en casa.\n\nLa aventura continúa.",mode=mode,
@@ -42,17 +42,41 @@ class DynamicsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(c.source_start_ms,a.end_ms)
         self.assertEqual(a.end_ms+c.end_ms-c.start_ms,round(main.duration*1000))
         self.assertEqual(total,c.end_ms)
-    async def test_overlap_ducks_and_continues(self):
+        self.assertEqual(b.start_ms-a.end_ms,dynamics.YIELD_LEAD_MS)
+        self.assertEqual(c.start_ms-b.end_ms,dynamics.YIELD_TAIL_MS)
+        self.assertFalse(any(x.channel=="main" and y.channel=="listener" and x.start_ms<y.end_ms and y.start_ms<x.end_ms for x in timeline for y in timeline))
+        self.assertIsNotNone(t.interaction.voice_plan)
+        listener=default_profiles()[t.listener_character]
+        base=voice_plan(listener,t.dialogue.listener_cue.voice,t.interaction.performance,t.genre,False)
+        self.assertEqual(t.interaction.voice_plan.voice_id,listener.settings.voice_id)
+        self.assertAlmostEqual(t.interaction.voice_plan.speed,min(1.2,round(base.speed*1.06,3)),places=3)
+        self.assertGreater(t.interaction.voice_plan.speed,base.speed)
+    async def test_overlap_yields_the_floor_and_resumes(self):
         t=await self.turn("comedy")
         self.assertEqual(t.interaction.kind,"overlap")
         main=fixture(t.dialogue.text);reaction=fixture(t.interaction.text)
         events,total=dynamics.timeline(t,main,reaction)
         speech_events=[x for x in events if x.channel=="main"]
+        listener=next(x for x in events if x.channel=="listener")
+        self.assertEqual([x.kind for x in events],["speech","reaction","resume"])
         self.assertEqual(sum(x.end_ms-x.start_ms for x in speech_events),round(main.duration*1000))
-        a=next(x for x in speech_events if x.gain<1)
-        b=next(x for x in events if x.channel=="listener")
-        self.assertEqual(a.start_ms,b.start_ms)
-        self.assertGreaterEqual(total,round(main.duration*1000))
+        self.assertEqual(speech_events[1].source_start_ms,speech_events[0].end_ms)
+        self.assertEqual(listener.start_ms-speech_events[0].end_ms,dynamics.YIELD_LEAD_MS)
+        self.assertEqual(speech_events[1].start_ms-listener.end_ms,dynamics.YIELD_TAIL_MS)
+        self.assertTrue(all(x.gain>=speech_events[0].gain for x in speech_events))
+        self.assertFalse(any(x.channel=="main" and listener.start_ms<x.end_ms and x.start_ms<listener.end_ms for x in speech_events))
+        self.assertEqual(total,speech_events[1].end_ms)
+        self.assertGreater(total,round(main.duration*1000))
+    async def test_reaction_also_yields_instead_of_overlapping(self):
+        t=await self.turn("comedy")
+        t.interaction.kind="reaction"
+        main=fixture(t.dialogue.text);reaction=fixture(t.interaction.text)
+        events,total=dynamics.timeline(t,main,reaction)
+        voiced=[x for x in events if x.channel]
+        self.assertEqual([x.kind for x in voiced],["speech","reaction","resume"])
+        self.assertTrue(all(a.end_ms<=b.start_ms for a,b in zip(voiced,voiced[1:])))
+        self.assertEqual(sum(x.end_ms-x.start_ms for x in voiced if x.channel=="main"),round(main.duration*1000))
+        self.assertEqual(total,voiced[-1].end_ms)
     async def test_suspense_pause_uses_same_source_without_voice(self):
         t=await self.turn()
         t.interaction.kind="suspense_pause";t.interaction.text="";t.interaction.voice_plan=None
@@ -60,6 +84,19 @@ class DynamicsTests(unittest.IsolatedAsyncioTestCase):
         events,total=dynamics.timeline(t,main)
         self.assertEqual([e.kind for e in events],["speech","pause","resume"])
         self.assertEqual(total-round(main.duration*1000),900)
+    async def test_next_turn_hears_ready_reaction_without_requiring_repeat(self):
+        e=Episode(request("horror",audio=False))
+        await e.step()
+        first=await e.step()
+        self.assertEqual(first.interaction.kind,"interrupt")
+        self.assertEqual(first.interaction.status,"planned")
+        self.assertEqual(first.interaction.status,"planned")
+        ctx=e.context()
+        self.assertEqual(ctx["last_heard_reaction"]["text"],first.interaction.text)
+        self.assertEqual(ctx["last_heard_reaction"]["character"],first.interaction.character)
+        spoken=demo_dialogue("perlita" if first.speaker=="gizmito" else "gizmito",{**ctx,"action":"narrate","interaction_kind":"none"})
+        self.assertIn("te oí",spoken.dialogue.text.lower())
+        self.assertNotIn(first.interaction.text,spoken.dialogue.text)
     async def test_no_alignment_falls_back_without_cut(self):
         t=await self.turn()
         events,total=dynamics.timeline(t,fixture("mismatch"),fixture(t.interaction.text))

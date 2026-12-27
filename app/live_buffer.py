@@ -98,6 +98,13 @@ class ProgramBuffer:
         return 0<e.cursor<len(e.beats) and e.turns_in_beat%2==0 and (
             e.cursor<len(e.beats)-1 or e.turns_in_beat==0) and e.cooldown==0
 
+    def head_audio(self, channel="audio"):
+        entry=self.next_entry()
+        if not entry or not self.ready(entry[1]):
+            return None
+        draft=entry[1]
+        return draft.reaction_mp3 if channel=="reaction" else draft.mp3
+
     def next_entry(self):
         e=self.ep
         if e.active_comment_id:
@@ -130,6 +137,8 @@ class ProgramBuffer:
                 "ready_turns":count,"text_turns":len(self.main),"ready_seconds":seconds,
                 "target_seconds":TARGET_SECONDS,"max_turns":MAX_TURNS,"warmup_ready":bool(warm and head and self.ready(head)),
                 "head_ready":bool(head and self.ready(head)), "active":self.active,
+                "preload_audio_url":f"/api/episodes/{e.id}/buffer/audio" if head and self.ready(head) and head.mp3 else None,
+                "preload_reaction_url":f"/api/episodes/{e.id}/buffer/reaction" if head and self.ready(head) and head.reaction_mp3 else None,
                 "chat_status":chat_status,"chat_ready_turns":sum(self.ready(d) for _,d in self.chat),
                 "generation_error":self.error,"reserve_audio_error":next((d.audio_error for _,d in self.main if d.audio_error),None),"generating_text":bool(self.producer and not self.producer.done()),
                 "synthesizing":len(self.audio_jobs)}

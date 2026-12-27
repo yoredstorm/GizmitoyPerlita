@@ -1,7 +1,8 @@
 """Bounded, sample-timed dialogue scenes. The director owns narrative order.
 
 One listener cue per main turn, never on audience answers or bookends.
-The listener may react over, or interrupt and resume, the *same* MP3.
+Spoken listener cues take the floor: the narrator yields, the listener
+speaks alone, then the same MP3 resumes at the phrase anchor.
 """
 import asyncio
 import re
@@ -19,6 +20,10 @@ GENRES = {
     "audience": "Invita a participar, responde a los comentarios reales cuando sean elegibles y evita inventar espectadores.",
 }
 AUDIBLE = {"interrupt", "reaction", "overlap"}
+# Shared with the exporter so legacy overlapping scenes serialize with the
+# same breath as newly built turn-taking scenes.
+YIELD_LEAD_MS = 90
+YIELD_TAIL_MS = 130
 
 def options(request, turns, listener):
     if not request.dynamic_enabled:
@@ -80,6 +85,9 @@ def build_interaction(kind, dialogue, listener, genre="casual", expressive=False
         text=""
     performance=cue.performance if cue else dialogue.listener
     plan=voice_plan(listener,cue.voice,performance,genre,expressive) if text and cue else None
+    if plan:
+        # Same character voice, slightly quicker for a short spoken cue.
+        plan=plan.model_copy(update={"speed":min(1.2,round(plan.speed*1.06,3))})
     return Interaction(kind=kind,character=listener.character,after_char=anchor,text=text,
                        performance=performance,voice_plan=plan)
 
@@ -115,7 +123,7 @@ def timeline(turn, main, reaction=None):
     def cue_event(kind,start,end,channel=None):
         return TimelineEvent(kind=kind,character=i.character,start_ms=start,end_ms=end,
                  channel=channel,emotion=i.performance.emotion,gesture=i.performance.gesture,
-                 gain=.82*(i.voice_plan.output_gain if i.voice_plan else 1) if channel else 1)
+                 gain=(i.voice_plan.output_gain if i.voice_plan else 1) if channel else 1)
     events=[main_event(0,length)]
     if not i:
         return events,length
@@ -127,19 +135,12 @@ def timeline(turn, main, reaction=None):
         i.status="degraded"
         i.error=i.error or "La voz de la reacción no está disponible."
         events.append(cue_event("gesture",at,min(length,at+700)))
-    elif i.kind=="interrupt":
-        d=max(1,round(reaction.duration*1000));lead=130;tail=170
-        resume=at+lead+d+tail
-        events=[main_event(0,at),cue_event("reaction",at+lead,at+lead+d,"listener"),
+    elif i.kind in AUDIBLE:
+        d=max(1,round(reaction.duration*1000))
+        resume=at+YIELD_LEAD_MS+d+YIELD_TAIL_MS
+        events=[main_event(0,at),cue_event("reaction",at+YIELD_LEAD_MS,at+YIELD_LEAD_MS+d,"listener"),
                 main_event(resume,resume+length-at,at,kind="resume")]
         length=resume+length-at
-    elif i.kind in {"reaction","overlap"}:
-        d=max(1,round(reaction.duration*1000));end=min(length,at+d)
-        gain=.5 if i.kind=="reaction" else .32
-        events=[main_event(0,at),main_event(at,end,at,gain),
-                cue_event("reaction",at,at+d,"listener")]
-        if end<length:events.append(main_event(end,length,end))
-        length=max(length,at+d)
     elif i.kind=="suspense_pause":
         pause=900 if turn.genre=="horror" else 550
         events=[main_event(0,at),cue_event("pause",at,at+pause),

@@ -14,12 +14,13 @@ from .director import Episode
 from .live_buffer import ProgramBuffer
 from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
-                     CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting)
-from . import providers, speech, dynamics, planner, exporter
+                     CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
+                     IdeaRequest, StoryRequest)
+from . import providers, speech, dynamics, planner, exporter, story_idea
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.8.1")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.8.2")
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
 
@@ -42,6 +43,10 @@ class PlanUpdate(StrictModel):
 class PlanApproval(StrictModel):
     expected_revision: int = Field(ge=1)
     acknowledge_warning: bool = False
+
+class PlanRefine(StrictModel):
+    expected_revision: int = Field(ge=1)
+    instruction: str = Field(min_length=3, max_length=400)
 
 @app.exception_handler(sqlite3.Error)
 async def storage_error(request: Request, exc: sqlite3.Error):
@@ -128,6 +133,31 @@ async def audience_history(key: str, mode: Mode="live"):
 async def forget_audience(key: str, mode: Mode="live"):
     return {"deleted_replies":get_store().forget_viewer(mode,key)}
 
+@app.delete("/api/audience/reply")
+async def forget_audience_reply(key: str, episode_id: str, turn_index: int, mode: Mode="live"):
+    deleted=get_store().forget_reply(mode,key,episode_id,turn_index)
+    if not deleted:
+        raise HTTPException(404,"No se encontró ese recuerdo.")
+    return {"deleted_replies":deleted}
+
+@app.post("/api/ideas")
+async def propose_idea(req: IdeaRequest):
+    if req.mode=="live" and not all(providers.credentials_ready()):
+        raise HTTPException(503, "Configura NOVITA_API_KEY y JEV_API_KEY en el servidor.")
+    try:
+        return await story_idea.propose_idea(req)
+    except providers.ProviderError as e:
+        raise HTTPException(502,str(e)) from None
+
+@app.post("/api/stories")
+async def write_story(req: StoryRequest):
+    if req.mode=="live" and not all(providers.credentials_ready()):
+        raise HTTPException(503, "Configura NOVITA_API_KEY y JEV_API_KEY en el servidor.")
+    try:
+        return await story_idea.write_story(req)
+    except providers.ProviderError as e:
+        raise HTTPException(502,str(e)) from None
+
 @app.get("/api/episodes")
 async def archive():
     return get_store().list_episodes()
@@ -211,6 +241,20 @@ async def regenerate_plan(episode_id:str,req:PlanApproval):
         persist_plan(episode,updated)
     return episode.snapshot()
 
+@app.post("/api/episodes/{episode_id}/plan/refine")
+async def refine_plan(episode_id:str,req:PlanRefine):
+    episode=get_episode(episode_id)
+    async with episode.lock:
+        editable_plan(episode,req.expected_revision)
+        instruction=req.instruction.strip()
+        if len(instruction)<3:
+            raise HTTPException(422,"Escribe una indicación de al menos tres caracteres para afinar el guion.")
+        try:updated=await planner.create_plan(episode.request,episode.store.profiles(),episode.plan.revision+1,instruction)
+        except providers.ProviderError as e:raise HTTPException(502,str(e)) from None
+        except ValueError as e:raise HTTPException(422,str(e)) from None
+        persist_plan(episode,updated)
+    return episode.snapshot()
+
 @app.patch("/api/episodes/{episode_id}/audio-mode")
 async def audio_mode(episode_id: str, req: AudioMode):
     episode=get_episode(episode_id)
@@ -258,6 +302,27 @@ async def read_buffer(episode_id:str):
     buffer=program_buffer(episode)
     if buffer.active:buffer.kick()
     return buffer.status()
+
+def buffered_head(episode):
+    if episode.program_buffer:
+        entry=episode.program_buffer.next_entry()
+        return entry[1] if entry and episode.program_buffer.ready(entry[1]) else None
+    draft=episode.prepared
+    return draft if draft and (draft.mp3 or not episode.request.audio_enabled) else None
+
+@app.get("/api/episodes/{episode_id}/buffer/audio")
+async def read_buffer_audio(episode_id:str):
+    draft=buffered_head(get_episode(episode_id))
+    if not draft or not draft.mp3:
+        raise HTTPException(404,"Todavía no hay audio anticipado.")
+    return Response(content=draft.mp3,media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
+
+@app.get("/api/episodes/{episode_id}/buffer/reaction")
+async def read_buffer_reaction(episode_id:str):
+    draft=buffered_head(get_episode(episode_id))
+    if not draft or not draft.reaction_mp3:
+        raise HTTPException(404,"Todavía no hay reacción anticipada.")
+    return Response(content=draft.reaction_mp3,media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
 
 @app.post("/api/episodes/{episode_id}/buffer/pause")
 async def pause_buffer(episode_id:str):
@@ -422,4 +487,5 @@ async def delete(episode_id: str):
     episode.store.delete_episode(episode_id)
     episodes.pop(episode_id,None)
 
+app.mount("/assets", StaticFiles(directory=Path(__file__).parent / "assets"), name="portraits")
 app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True), name="studio")

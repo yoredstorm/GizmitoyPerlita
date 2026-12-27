@@ -3,15 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f5f0e8">
+  <meta name="theme-color" content="#0c0d11">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=0.8.1">
+  <link rel="stylesheet" href="/styles.css?v=0.8.2">
 </head>
 <body>
 <header class="masthead">
   <a href="#studio" class="brand" aria-label="Gizmito y Perlita Estudio">
-    <span class="brand-mark"><span>g.</span><span>p.</span></span>
-    <span class="wordmark"><strong>Gizmito &amp; Perlita</strong><small>ESTUDIO DE PODCAST</small></span>
+    <span class="brand-portraits" aria-hidden="true">
+      <img src="/assets/Gizmito.png" alt="" width="40" height="40">
+      <img src="/assets/Perlita.png" alt="" width="40" height="40">
+    </span>
+    <span class="wordmark"><strong>Gizmito &amp; Perlita</strong><small>CABINA EN VIVO</small></span>
   </a>
   <nav aria-label="Secciones">
     <button data-view="studio" class="nav-btn active" aria-current="page">Estudio</button>
@@ -19,7 +22,10 @@
     <button data-view="audience" class="nav-btn">Audiencia</button>
     <button data-view="archive" class="nav-btn">Episodios</button>
   </nav>
-  <div class="connection"><span class="online-dot" id="api-dot"></span><span id="api-status">Conectando…</span></div>
+  <div class="mast-status">
+    <span id="on-air-lamp" class="on-air-lamp">EN ESPERA</span>
+    <div class="connection"><span class="online-dot" id="api-dot"></span><span id="api-status">Conectando…</span></div>
+  </div>
 </header>
 <main>
   <div id="error" role="alert" class="notice error" hidden><span id="error-text"></span><button id="dismiss-error" type="button" aria-label="Cerrar aviso">×</button></div>
@@ -33,6 +39,17 @@
       <summary><span><strong>Pauta del episodio</strong><small id="setup-caption">Define qué se conversará hoy</small></span><span class="chevron">⌄</span></summary>
       <form id="setup" class="setup-grid">
         <div class="setup-guide">
+          <div class="idea-workshop">
+            <p class="kicker">TALLER DE IDEA</p>
+            <p class="hint">Propón una idea, genera la historia o pauta y luego prepara el guion. En IA real cada paso consume tokens. Las voces se generan después de aprobar.</p>
+            <label for="idea-premise">Idea del episodio</label>
+            <textarea id="idea-premise" rows="3" maxlength="1600" placeholder="Ejemplo: Gizmito encuentra un mapa dibujado a mano y Perlita cree que es un tesoro."></textarea>
+            <div class="idea-actions">
+              <button type="button" id="propose-idea" class="button outline">Proponer idea</button>
+              <button type="button" id="generate-story" class="button outline">Generar historia</button>
+            </div>
+            <p id="idea-status" class="hint" role="status"></p>
+          </div>
           <label for="title">Título</label><input id="title" maxlength="140" value="Aventuras sobre ruedas" required>
           <label for="guide" id="guide-label">Texto guía</label>
           <textarea id="guide" rows="5" minlength="10" maxlength="12000" required>Gizmito disfruta viajar en moto con su papá. Hoy imaginaremos una aventura entre hermanos, hablando de lo que les gusta sentir durante un paseo y de viajar de forma segura.
@@ -68,16 +85,25 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <details id="plan-panel" class="paper plan-panel" hidden open>
       <summary><div><h2 id="plan-heading">Guion editorial</h2><p id="plan-status" class="hint"></p></div><span class="chevron">⌄</span></summary>
       <div id="plan-content"></div>
-      <div class="plan-actions"><button id="plan-use-ai" type="button" class="button primary" hidden>Rehacer esta pauta con IA</button><button id="plan-regenerate" type="button" class="button outline">Regenerar guion</button><button id="plan-save" type="button" class="button outline" disabled>Guardar y revisar</button><button id="plan-approve" type="button" class="button primary">Aprobar guion</button></div>
+      <div class="plan-refine">
+        <label for="plan-refine">Indicación para afinar</label>
+        <textarea id="plan-refine" rows="2" maxlength="400" placeholder="Ejemplo: más corto, Perlita más traviesa, menos miedo"></textarea>
+      </div>
+      <div class="plan-actions"><button id="plan-use-ai" type="button" class="button primary" hidden>Rehacer esta pauta con IA</button><button id="plan-refine-btn" type="button" class="button outline">Afinar guion</button><button id="plan-regenerate" type="button" class="button outline">Regenerar guion</button><button id="plan-save" type="button" class="button outline" disabled>Guardar y revisar</button><button id="plan-approve" type="button" class="button primary">Aprobar guion</button></div>
     </details>
 
     <div class="studio-layout">
+      <aside class="paper rundown"><div class="section-head"><div><p class="kicker">PROGRAMA</p><h2 id="rundown-title">Escaleta</h2></div><span class="count" id="progress-label">0 / 0</span></div>
+        <div class="progress-track"><div id="progress-fill"></div></div>
+        <div id="story-progress" class="story-progress" hidden></div>
+        <div id="beats" class="beats"><p class="empty">Los apartados aparecerán al preparar un episodio.</p></div>
+      </aside>
       <section class="broadcast" aria-label="Cabina de audio">
         <div class="stage-top"><span id="mode-badge" class="stage-label"><span class="record-dot"></span>ENSAYO</span><span id="episode-time" class="stage-label">00:00 de audio</span></div>
         <div class="episode-heading"><p>AHORA EN CABINA</p><h2 id="episode-title">Gizmito &amp; Perlita</h2></div>
         <div class="hosts">
-          <article class="host host-g" id="host-gizmito"><div class="host-lights"><span></span><span></span><span></span></div><div class="host-monogram">G<span>.</span></div><div class="host-label"><h3>Gizmito</h3><span id="emotion-gizmito">En espera</span></div><div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
-          <article class="host host-p" id="host-perlita"><div class="host-lights"><span></span><span></span><span></span></div><div class="host-monogram">P<span>.</span></div><div class="host-label"><h3>Perlita</h3><span id="emotion-perlita">En espera</span></div><div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
+          <article class="host host-g" id="host-gizmito"><div class="host-lights"><span></span><span></span><span></span></div><div class="host-monogram"><img src="/assets/Gizmito.png" alt="Gizmito" width="160" height="160"></div><div class="host-label"><h3>Gizmito</h3><span id="emotion-gizmito">En espera</span></div><div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
+          <article class="host host-p" id="host-perlita"><div class="host-lights"><span></span><span></span><span></span></div><div class="host-monogram"><img src="/assets/Perlita.png" alt="Perlita" width="160" height="160"></div><div class="host-label"><h3>Perlita</h3><span id="emotion-perlita">En espera</span></div><div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
         </div>
         <div class="current-line" id="current-line"><span>La cabina está lista.</span><p>Prepara el episodio para escuchar o leer la conversación.</p></div>
         <div class="transport">
@@ -96,16 +122,9 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
         <div class="audio-strip"><span id="audio-label">Sin audio seleccionado</span><audio id="audio-player" controls preload="none" aria-label="Reproductor del podcast"></audio><div id="scene-controls" class="scene-controls" hidden><button class="button transport-button" type="button" id="scene-play">▶ Escena</button><progress id="scene-position" max="1" value="0" aria-label="Progreso de la escena"></progress><span id="scene-clock">00:00</span></div></div>
         <div class="scene-status"><span id="scene-mode">Conversación clásica</span><strong id="scene-now">Sin escena</strong><span><b id="metric-scenes">0</b> interacciones</span></div>
       </section>
-      <aside class="side-stack">
-        <section class="paper rundown"><div class="section-head"><div><p class="kicker">PROGRAMA</p><h2 id="rundown-title">Escaleta</h2></div><span class="count" id="progress-label">0 / 0</span></div>
-          <div class="progress-track"><div id="progress-fill"></div></div>
-          <div id="story-progress" class="story-progress" hidden></div>
-          <div id="beats" class="beats"><p class="empty">Los apartados aparecerán al preparar un episodio.</p></div>
-        </section>
-        <section class="paper live-chat"><div class="section-head"><div><p class="kicker">INTERACCIÓN</p><h2>Chat simulado</h2></div><span class="count" id="chat-count">0 pendientes</span></div>
-          <form id="comment-form"><div class="chat-fields"><label for="comment-name">Espectador<input id="comment-name" maxlength="50" placeholder="Carlos" required></label><label for="comment-text">Mensaje<textarea id="comment-text" rows="2" maxlength="500" placeholder="¿Gizmito tiene licencia?" required></textarea></label></div><button type="submit" class="button primary" id="send-comment" disabled>Enviar comentario <span aria-hidden="true">↗</span></button></form>
-          <div id="comments" class="comments"><p class="empty">Los mensajes llegarán aquí.</p></div>
-        </section>
+      <aside class="paper live-chat"><div class="section-head"><div><p class="kicker">AUDIENCIA EN VIVO</p><h2>Chat simulado</h2></div><span class="count" id="chat-count">0 pendientes</span></div>
+        <form id="comment-form"><div class="chat-fields"><label for="comment-name">Espectador<input id="comment-name" maxlength="50" placeholder="Carlos" required></label><label for="comment-text">Mensaje<textarea id="comment-text" rows="2" maxlength="500" placeholder="¿Gizmito tiene licencia?" required></textarea></label></div><button type="submit" class="button primary" id="send-comment" disabled>Enviar comentario <span aria-hidden="true">↗</span></button></form>
+        <div id="comments" class="comments"><p class="empty">Los mensajes llegarán aquí.</p></div>
       </aside>
     </div>
     <section class="stat-strip" aria-label="Métricas de sesión">
@@ -147,7 +166,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <div class="page-head"><div><p class="kicker">MEMORIA DEL PROGRAMA</p><h1>La audiencia.</h1><p class="lede">Cada presentador conserva sus propias respuestas a las personas que regresan.</p></div><label class="inline-control" for="audience-mode">Memoria<select id="audience-mode"><option value="live">IA real</option><option value="demo">Demostración</option></select></label></div>
     <div class="audience-layout">
       <section class="paper"><div class="section-head"><h2>Espectadores</h2><span id="viewer-count" class="count">0 espectadores</span></div><input id="viewer-search" type="search" placeholder="Buscar por nombre"><div id="viewers" class="viewer-list"><p class="empty">No hay recuerdos todavía.</p></div><p class="hint">En la simulación el identificador es el nombre normalizado. Los recuerdos de demo e IA real se mantienen separados.</p></section>
-      <section class="paper audience-detail"><div class="section-head"><h2 id="viewer-title">Historial de conversaciones</h2><button id="forget-viewer" class="button outline small-button" disabled>Olvidar memoria</button></div><div id="viewer-history"><p class="empty">Selecciona un espectador para ver quién le respondió y qué conversaron.</p></div></section>
+      <section class="paper audience-detail"><div class="section-head"><h2 id="viewer-title">Historial de conversaciones</h2><button id="forget-viewer" class="button outline small-button" disabled>Olvidar a esta persona</button></div><div id="viewer-history"><p class="empty">Selecciona un espectador para ver quién le respondió y qué conversaron.</p></div></section>
     </div>
   </section>
   <section id="view-archive" class="view" hidden>
@@ -155,7 +174,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <section class="paper"><div id="archive-list"><p class="empty">Aún no hay episodios guardados.</p></div></section>
   </section>
 </main>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.5</span></footer>
-<script type="module" src="/app.js?v=0.8.1"></script>
+<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.8.2</span></footer>
+<script type="module" src="/app.js?v=0.8.2"></script>
 </body>
 </html>

@@ -14,6 +14,10 @@ from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
 
 MAX_COMMENTS = 50
+RECALL_ASK = re.compile(r"recuerd|te acuerdas|te acord[aá]s|la otra vez|lo de antes", re.I)
+
+def asks_to_recall(text):
+    return bool(RECALL_ASK.search(text or ""))
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -163,7 +167,9 @@ class Episode:
                 "speaker":draft.turn.speaker if draft else None,
                 "audio_ready":bool(draft and draft.turn.audio),
                 "preparation_ms":draft.turn.preparation_ms if draft else None,
-                "audio_error":draft.audio_error if draft else None}
+                "audio_error":draft.audio_error if draft else None,
+                "preload_audio_url":f"/api/episodes/{self.id}/buffer/audio" if draft and draft.mp3 else None,
+                "preload_reaction_url":f"/api/episodes/{self.id}/buffer/reaction" if draft and draft.reaction_mp3 else None}
 
     def snapshot(self):
         return {
@@ -251,7 +257,16 @@ class Episode:
             "section_total": len(self.beats), "turns_in_section": self.turns_in_beat,
             "previous_dialogue": previous,
             "audience_comment": {"name": comment.name, "text": comment.text} if comment else None,
+            "last_heard_reaction": self.last_heard_reaction(),
         }
+
+    def last_heard_reaction(self):
+        if not self.turns:
+            return None
+        cue=self.turns[-1].interaction
+        if cue and cue.status!="degraded" and cue.text and cue.kind in dynamics.AUDIBLE:
+            return {"character":cue.character,"kind":cue.kind,"text":cue.text}
+        return None
 
     def emotional_state(self):
         # Derive only from published turns. No uncommitted/prefetched feelings
@@ -431,7 +446,8 @@ class Episode:
         if comment:
             recall,history=(self.store.recall(self.request.mode,comment.name,speaker,comment.id)
                             if self.store else (AudienceRecall(viewer_key=viewer_key(comment.name)),[]))
-            context["audience_memory"]={**recall.model_dump(),"interactions":history}
+            context["audience_memory"]={**recall.model_dump(),"interactions":history,
+                                        "asks_to_recall":asks_to_recall(comment.text)}
         actual_provider="novita" if self.request.mode=="live" else "demo"
         script_ref=None
         if self.is_podcast and comment is None:
@@ -687,11 +703,9 @@ def demo_dialogue(speaker: str, context: dict[str, Any]):
     elif action == "answer_comment":
         memory=context.get("audience_memory") or {}
         greeting=f"¡Hola de nuevo, {comment['name']}!" if memory.get("returning") else f"¡Hola, {comment['name']}!"
-        if memory.get("known_by_speaker"):
-            greeting+= " Recuerdo que ya conversamos."
-        elif memory.get("returning"):
-            greeting+= " Mi compañero ya conversó contigo."
-        text = f"{greeting} En la demo recibimos: «{comment['text'][:120]}». Ahora le doy el turno a mi {'hermana' if speaker=='gizmito' else 'hermano'}."
+        if memory.get("asks_to_recall") and memory.get("returning"):
+            greeting+= " Sí, ya habíamos conversado."
+        text = f"{greeting} Sobre lo que me dices: «{comment['text'][:120]}». Ahora le doy el turno a mi {'hermana' if speaker=='gizmito' else 'hermano'}."
         emotion, gesture, tone = "happy", "wag_tail", "warm"
     elif action == "comment_followup":
         text = f"¡Gracias por participar, {comment['name']}! Me encanta que nos acompañen. Luego seguimos con el tema que teníamos preparado."
@@ -758,6 +772,9 @@ def demo_dialogue(speaker: str, context: dict[str, Any]):
             cue={"after_text":text[max(0,boundary-180):boundary],"text":line if kind in dynamics.AUDIBLE else "",
                 "performance":{"emotion":"curious","intensity":.65,"gesture":"head_tilt","look_at":"other_host","ears":"up","tail":"slow"},
                 "voice":{"tone":"soft" if genre=="horror" else "curious","pace":1,"pitch":"normal","energy":.6,"pause_after_ms":180}}
+    heard=context.get("last_heard_reaction") or {}
+    if heard.get("text") and action in {"narrate","banter","resume_guide"} and not text.startswith("Sí, te oí."):
+        text="Sí, te oí. "+text
     performance = {"emotion": emotion, "intensity": 0.65, "gesture": gesture,
                    "look_at": "chat" if comment else "other_host", "ears": "up", "tail": "slow"}
     return providers.Generation(Dialogue.model_validate({

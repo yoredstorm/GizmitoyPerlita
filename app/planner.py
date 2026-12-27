@@ -200,16 +200,18 @@ def dialog_from_line(line,genre,kind):
                     camera="two_shot",listener_cue=cue)
 
 
-async def create_plan(request,profiles,revision=1):
+async def create_plan(request,profiles,revision=1,instruction=""):
     from . import providers
     blocks=source_blocks(request)
     if request.mode=="live":
-        draft,model,i,o=await providers.generate_podcast_plan(request,blocks,profiles)
+        draft,model,i,o=await providers.generate_podcast_plan(request,blocks,profiles,instruction)
         review,note,ri,ro=await providers.review_editorial(request,blocks,draft)
         provider="novita"
     else:
         draft=demo_draft(request,blocks);model=None;i=o=ri=ro=0
         review="demo";note="ENSAYO TÉCNICO SIN IA: usa extractos y respuestas predefinidas. Para interpretar el material y producir un diálogo natural, prepara el episodio con DeepSeek + JEV.";provider="demo"
+        if instruction:
+            draft=draft.model_copy(update={"summary":(draft.summary+" Ajuste de ensayo: "+instruction)[:1600]})
     validate_draft(draft,request,blocks)
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,provider=provider,model=model,
         revision=revision,planning_input_tokens=i,planning_output_tokens=o,review_input_tokens=ri,review_output_tokens=ro)

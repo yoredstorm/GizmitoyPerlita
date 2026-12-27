@@ -70,7 +70,9 @@ class PersistenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(t.audience_recall.known_by_speaker)
         self.assertEqual(t.audience_recall.previous_comments,1)
         self.assertEqual(t.audience_recall.speaker_replies,1)
-        self.assertIn("Recuerdo",t.dialogue.text)
+        self.assertNotIn("Recuerdo",t.dialogue.text)
+        self.assertNotIn("pasear",t.dialogue.text.lower())
+        self.assertIn("Hola otra vez",t.dialogue.text)
         t2=await e2.step()
         self.assertTrue(t2.audience_recall.known_by_speaker)
         rows=store.list_viewers("demo")
@@ -103,6 +105,73 @@ class PersistenceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.forget_viewer("demo",viewer_key("Ana")),2)
         self.assertEqual(self.store.list_viewers("demo"),[])
         self.assertIsNotNone(self.store.get_episode(e.id))
+
+    async def test_forget_one_reply_keeps_the_rest_of_memory(self):
+        e=Episode(request(),store=self.store)
+        await e.step()
+        e.add_comment(CommentRequest(name="Ana",text="Hola"))
+        await e.step();await e.step();await e.step()
+        e.add_comment(CommentRequest(name="Luis",text="Yo también vine"))
+        while not any(c.name=="Luis" and c.status=="answered" for c in e.comments):
+            await e.step()
+        history=self.store.viewer_history("demo",viewer_key("Ana"))
+        self.assertEqual(len(history),2)
+        self.assertTrue(all("episode_id" in row and "turn_index" in row for row in history))
+        first=history[0]
+        self.assertEqual(self.store.forget_reply("demo",viewer_key("Ana"),first["episode_id"],first["turn_index"]),1)
+        remaining=self.store.viewer_history("demo",viewer_key("Ana"))
+        self.assertEqual(len(remaining),1)
+        self.assertEqual(remaining[0]["turn_index"],history[1]["turn_index"])
+        self.assertEqual(len(self.store.viewer_history("demo",viewer_key("Luis"))),2)
+        self.assertEqual(self.store.forget_reply("demo",viewer_key("Luis"),first["episode_id"],first["turn_index"]),0)
+        self.assertEqual({row["name"] for row in self.store.list_viewers("demo")},{"Ana","Luis"})
+
+    async def test_returning_viewer_answers_current_comment_unless_asked_to_recall(self):
+        e=Episode(request(),store=self.store)
+        await e.step();e.add_comment(CommentRequest(name="Carlos",text="¿Te gusta pasear?"))
+        await e.step();await e.step()
+        e2=Episode(request(),store=self.store)
+        await e2.step();e2.add_comment(CommentRequest(name="Carlos",text="¿Qué meriendas después del paseo?"))
+        current=await e2.step()
+        self.assertTrue(current.audience_recall.returning)
+        self.assertNotIn("pasear",current.dialogue.text.lower())
+        self.assertNotIn("pregunt",current.dialogue.text.lower())
+        self.assertIn("meriendas",current.dialogue.text.lower())
+        e3=Episode(request(),store=self.store)
+        await e3.step();e3.add_comment(CommentRequest(name="Carlos",text="¿Recuerdas lo que hablamos la otra vez?"))
+        recalled=await e3.step()
+        self.assertTrue(recalled.audience_recall.returning)
+        self.assertIn("ya habíamos conversado",recalled.dialogue.text.lower())
+
+    async def test_live_chat_context_marks_recall_requests(self):
+        contexts=[]
+        async def generation(speaker,ctx):
+            contexts.append(ctx)
+            return demo_dialogue(speaker,ctx)
+        e=Episode(request("live"),store=self.store)
+        self.store.save_episode(e)
+        async def decide(ctx,candidate):
+            return Decision(provider="jev",action="answer_comment" if candidate else "narrate",reason="chat" if candidate else "seguir")
+        with patch.object(providers,"generate",side_effect=generation),patch.object(providers,"decide",side_effect=decide):
+            await e.step()
+            e.add_comment(CommentRequest(name="Carlos",text="¿Te gusta pasear?"))
+            await e.step();await e.step()
+            e2=Episode(request("live"),store=self.store)
+            self.store.save_episode(e2)
+            await e2.step()
+            e2.add_comment(CommentRequest(name="Carlos",text="¿Qué meriendas después?"))
+            current=await e2.step()
+            e3=Episode(request("live"),store=self.store)
+            self.store.save_episode(e3)
+            await e3.step()
+            e3.add_comment(CommentRequest(name="Carlos",text="¿Recuerdas lo del paseo?"))
+            recalled=await e3.step()
+        current_memory=next(ctx["audience_memory"] for ctx in contexts if (ctx.get("audience_comment") or {}).get("text")=="¿Qué meriendas después?")
+        recall_memory=next(ctx["audience_memory"] for ctx in contexts if (ctx.get("audience_comment") or {}).get("text")=="¿Recuerdas lo del paseo?")
+        self.assertFalse(current_memory["asks_to_recall"])
+        self.assertTrue(recall_memory["asks_to_recall"])
+        self.assertTrue(recalled.audience_recall.returning)
+        self.assertTrue(current.audience_recall.returning)
 
     async def test_storage_failure_rolls_back_confirmed_state(self):
         e=Episode(request(),store=self.store)
@@ -182,5 +251,34 @@ class AudioApiTests(unittest.TestCase):
         self.assertEqual(r.status_code,200)
         self.assertEqual(synth.await_args.args[1].speed,1.15)
         self.assertNotEqual(self.client.get("/api/characters").json()["perlita"]["settings"]["voice"]["speed"],1.15)
+
+class AudienceMemoryApiTests(unittest.TestCase):
+    def setUp(self):
+        episodes.clear()
+        self.tmp=tempfile.TemporaryDirectory();self.addCleanup(self.tmp.cleanup)
+        env=patch.dict(os.environ,{"PODCAST_DATA_DIR":self.tmp.name})
+        env.start();self.addCleanup(env.stop)
+        from app.storage import _store
+        _store.cache_clear()
+        self.client=TestClient(app)
+
+    def test_delete_one_reply_then_one_person(self):
+        eid=self.client.post("/api/episodes",json=request().model_dump()).json()["id"]
+        self.client.post(f"/api/episodes/{eid}/step")
+        self.client.post(f"/api/episodes/{eid}/comments",json={"name":"Ana","text":"Hola"})
+        self.client.post(f"/api/episodes/{eid}/step")
+        self.client.post(f"/api/episodes/{eid}/step")
+        history=self.client.get("/api/audience/history",params={"mode":"demo","key":viewer_key("Ana")}).json()
+        self.assertEqual(len(history),2)
+        first=history[0]
+        deleted=self.client.delete("/api/audience/reply",params={"mode":"demo","key":viewer_key("Ana"),"episode_id":first["episode_id"],"turn_index":first["turn_index"]})
+        self.assertEqual(deleted.status_code,200)
+        self.assertEqual(deleted.json()["deleted_replies"],1)
+        remaining=self.client.get("/api/audience/history",params={"mode":"demo","key":viewer_key("Ana")}).json()
+        self.assertEqual(len(remaining),1)
+        gone=self.client.delete("/api/audience",params={"mode":"demo","key":viewer_key("Ana")})
+        self.assertEqual(gone.json()["deleted_replies"],1)
+        self.assertEqual(self.client.get("/api/audience",params={"mode":"demo"}).json(),[])
+        self.assertIsNotNone(self.client.get(f"/api/episodes/{eid}").json()["turns"])
 
 if __name__=="__main__":unittest.main()

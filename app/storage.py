@@ -232,7 +232,7 @@ class Store:
 
     def viewer_history(self, mode, key):
         with self.connect() as conn:
-            rows=conn.execute("""SELECT viewer_name,comment_text,speaker,response_text,episode_title,created_at
+            rows=conn.execute("""SELECT episode_id,turn_index,viewer_name,comment_text,speaker,response_text,episode_title,created_at
                 FROM audience_replies WHERE mode=? AND viewer_key=? ORDER BY created_at DESC LIMIT 100""",
                 (mode,key)).fetchall()
         return [dict(r) for r in rows]
@@ -240,6 +240,13 @@ class Store:
     def forget_viewer(self, mode, key):
         with self.connect() as conn:
             cursor=conn.execute("DELETE FROM audience_replies WHERE mode=? AND viewer_key=?", (mode,key))
+        return cursor.rowcount
+
+    def forget_reply(self, mode, key, episode_id, turn_index):
+        with self.connect() as conn:
+            cursor=conn.execute("""DELETE FROM audience_replies
+                WHERE mode=? AND viewer_key=? AND episode_id=? AND turn_index=?""",
+                (mode,key,episode_id,turn_index))
         return cursor.rowcount
 
     def save_audio(self, episode, turn, mp3, alignment, reaction=None):

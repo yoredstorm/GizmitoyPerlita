@@ -1,4 +1,4 @@
-# Diseño del estudio · v0.8.1
+# Diseño del estudio · v0.8.2
 
 ## Presentadores y versiones
 
@@ -31,9 +31,9 @@ El contrato 1.3 añade `story` y un progreso de fuente. En modo demostración la
 
 Se usa un identificador de simulación derivado del nombre con normalización Unicode, mayúsculas/minúsculas y espacios; no es una identidad verificada. En plataformas reales habrá que utilizar sus IDs estables.
 
-Cada respuesta aceptada guarda el personaje, nombre del espectador, texto del comentario, respuesta, episodio y fecha. La transacción de guardado del episodio incluye la memoria del turno. El sistema recupera hasta cuatro respuestas previas del hablante y dos del compañero, excluyendo el comentario actual. El LLM recibe una distinción explícita entre un recuerdo propio, un recuerdo del compañero y un usuario nuevo.
+Cada respuesta aceptada guarda el personaje, nombre del espectador, texto del comentario, respuesta, episodio y fecha. La transacción de guardado del episodio incluye la memoria del turno. El sistema recupera hasta cuatro respuestas previas del hablante y dos del compañero, excluyendo el comentario actual. El LLM recibe una distinción explícita entre un recuerdo propio, un recuerdo del compañero y un usuario nuevo. Esa memoria sirve para reconocer a quien vuelve y contestar el comentario actual; no se recita el historial salvo que el comentario pida recordar (`asks_to_recall`).
 
-La demo y el modo IA real tienen espacios de memoria separados. Se puede olvidar un espectador desde Audiencia. Las transcripciones no se eliminan con esta acción.
+La demo y el modo IA real tienen espacios de memoria separados. Desde Audiencia se puede olvidar un recuerdo concreto (`episode_id` + `turn_index`) o a un espectador completo. Las transcripciones no se eliminan con esta acción.
 
 ## Síntesis y reproducción
 
@@ -57,9 +57,9 @@ La unidad de decisión continúa siendo el turno principal, con una interacción
 
 DeepSeek propone `listener_cue` separado del texto principal y un ancla textual exacta. La reacción solo puede aludir a lo escuchado antes del ancla. El director valida que exista un límite de frase intermedio y que la reacción tenga una longitud acotada. Si falta una frase adecuada, no ejecuta la interrupción. Las marcas de tiempo se cotejan con el texto original; si no corresponden no se adivina un punto de corte audible.
 
-En una escena dinámica, los eventos temporales incluyen `kind`, `character`, `start_ms`, `end_ms`, `channel`, `source_start_ms`, `gain`, emoción y gesto. Todos los tiempos se expresan en milisegundos relativos al inicio de la escena. La pista principal y la del oyente tienen sus propios MP3 y alineamientos. El evento `resume` reutiliza un desplazamiento exacto sobre la pista principal, y los segmentos superpuestos reducen su ganancia en lugar de omitirla. Las pausas de suspenso duran 900 ms en terror y 550 ms en otros géneros habilitados. La escena no añade música ni ambiente automático.
+En una escena dinámica, los eventos temporales incluyen `kind`, `character`, `start_ms`, `end_ms`, `channel`, `source_start_ms`, `gain`, emoción y gesto. Todos los tiempos se expresan en milisegundos relativos al inicio de la escena. La pista principal y la del oyente tienen sus propios MP3 y alineamientos. El evento `resume` reutiliza un desplazamiento exacto sobre la pista principal. Las réplicas habladas nuevas ceden el turno: el narrador se detiene en el ancla, el oyente habla solo y la narración continúa. Las escenas antiguas con solape siguen reproduciéndose; el reproductor baja al narrador casi a silencio mientras habla el oyente. Las pausas de suspenso duran 900 ms en terror y 550 ms en otros géneros habilitados. La escena no añade música ni ambiente automático.
 
-Web Audio agenda los segmentos sobre un reloj compartido y aplica breves fundidos de borde. Pausar conserva la posición lógica; reanudar reconstruye los segmentos restantes sin nueva síntesis. La UI representa ambos canales y las señales no verbales; el JSON contiene el plan completo para el futuro sistema 3D. La pausa real entre escenas incluye carga, preparación y pausa expresiva posterior.
+Web Audio agenda los segmentos sobre un reloj compartido, cede el turno con un fundido de unos 170 ms y retoma la narración con una entrada suave. Los tramos contiguos del mismo canal no vuelven a silencio en el empalme. Pausar conserva la posición lógica; reanudar reconstruye los segmentos restantes sin nueva síntesis. La UI representa ambos canales y las señales no verbales; el JSON contiene el plan completo para el futuro sistema 3D. La pausa real entre escenas incluye carga, preparación y pausa expresiva posterior.
 
 La síntesis de ambas pistas comparte el semáforo de dos solicitudes concurrentes por episodio, incluyendo prefetch. La reacción puede consumir créditos adicionales, y es posible pagar una reacción si el turno acaba descartado o su anclaje resulta inválido. Un fallo de la pista del oyente degrada a la voz principal y una señal no verbal disponible. La escena anticipada guarda ambas pistas y se promueve en una única transacción. Los comentarios tardíos se mantienen en cola y la memoria conserva su semántica previa.
 
@@ -126,7 +126,7 @@ Los endpoints de entrega operan sobre turnos publicados, no sobre líneas previs
 
 ### MP3 limpio y mezcla en vivo
 
-`mix=clean` (predeterminado) convierte las reacciones habladas que coincidían con el narrador en secuencias sin superposición; mantiene todos los segmentos fuente, el ancla de la reacción y breves pausas alrededor. `mix=live` conserva la línea temporal original. La mezcla de cada evento usa cortes, retardo y relleno en muestras a 44,1 kHz. Se regeneran las marcas PTS antes y después del retardo para impedir que el recorte de FFmpeg mueva segmentos al comienzo. Las pruebas con dos frecuencias de señal verifican energía separada en la exportación limpia y superpuesta solo en la mezcla en vivo. Las pistas cacheadas y la escena original no se alteran.
+`mix=clean` (predeterminado) convierte cualquier réplica hablada antigua que coincidiera con el narrador en una secuencia sin superposición; mantiene todos los segmentos fuente, el ancla de la reacción y los mismos respiros de cesión que las escenas nuevas. `mix=live` conserva la línea temporal original. Las escenas nuevas ya nacen en serie, así que ambas mezclas dejan oír una voz cada vez. La mezcla de cada evento usa cortes, retardo y relleno en muestras a 44,1 kHz. Se regeneran las marcas PTS antes y después del retardo para impedir que el recorte de FFmpeg mueva segmentos al comienzo. Las pruebas con dos frecuencias de señal verifican que, durante la réplica, solo queda la energía del oyente. Las pistas cacheadas y la escena original no se alteran.
 
 
 ### Reserva editorial continua (v0.8)

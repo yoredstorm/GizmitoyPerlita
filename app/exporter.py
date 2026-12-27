@@ -3,6 +3,8 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from .dynamics import YIELD_LEAD_MS, YIELD_TAIL_MS
+
 
 class ExportError(ValueError):
     pass
@@ -15,8 +17,8 @@ def available():
 def transcript(turns, labeled=True):
     """Export confirmed turns in order; include delivered spoken reactions.
 
-    An overlapping reaction is placed at its textual anchor in the readable
-    transcript. Only the optional live MP3 preserves original overlaps.
+    A spoken listener cue is placed at its textual anchor in the readable
+    transcript. Live MP3 keeps the stored scene timing, including legacy overlaps.
     Planned or degraded non-audible cues are not promoted to spoken words.
     """
     entries=[]
@@ -70,7 +72,7 @@ def clean_timeline(turn):
     length=max(e.source_start_ms+e.end_ms-e.start_ms for e in main)
     if not 0<at<length:raise ExportError("El ancla de la reacción está fuera del audio.")
     duration=cue.end_ms-cue.start_ms
-    lead,tail=130,170
+    lead,tail=YIELD_LEAD_MS,YIELD_TAIL_MS
     resume=at+lead+duration+tail
     gain=turn.voice_plan.output_gain if turn.voice_plan else 1
     # Use the original assigned main gain, not the reduced ducking gain.

@@ -37,7 +37,7 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
         else:raise RuntimeError("startup failed")
         with sync_playwright() as pw:
             browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"),args=["--no-sandbox","--disable-dev-shm-usage","--no-zygote"])
-            for genre,kind in (("horror","Interrupción"),("comedy","Superposición")):
+            for genre,kind in (("horror","Interrupción"),("comedy","Réplica")):
                 page=browser.new_page(viewport={"width":1440,"height":1000},device_scale_factor=1)
                 errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
                 page.goto("http://127.0.0.1:8765/")
@@ -49,16 +49,15 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
                 assert page.locator("#timeline").is_visible()
                 assert kind in page.locator("#timeline").inner_text()
                 page.wait_for_function(f"document.getElementById('scene-now').textContent==={kind!r}",timeout=10000)
-                assert page.locator(".host.audio-playing").count()==(1 if genre=="horror" else 2)
-                if genre=="horror":
-                    page.locator("#play").click()
-                    before=page.locator("#scene-position").evaluate("(e)=>e.value")
-                    time.sleep(.4)
-                    after=page.locator("#scene-position").evaluate("(e)=>e.value")
-                    assert abs(after-before)<.15,(before,after)
-                    page.locator("#play").click()
-                    page.wait_for_function("document.getElementById('scene-now').textContent==='Narración retomada'",timeout=10000)
-                    assert page.locator(".host.audio-playing").count()==1
+                assert page.locator(".host.audio-playing").count()==1
+                page.locator("#play").click()
+                before=page.locator("#scene-position").evaluate("(e)=>e.value")
+                time.sleep(.4)
+                after=page.locator("#scene-position").evaluate("(e)=>e.value")
+                assert abs(after-before)<.15,(before,after)
+                page.locator("#play").click()
+                page.wait_for_function("document.getElementById('scene-now').textContent==='Narración retomada'",timeout=10000)
+                assert page.locator(".host.audio-playing").count()==1
                 page.wait_for_function("document.querySelectorAll('.turn').length>=3",timeout=15000)
                 page.locator("#play").click()
                 page.wait_for_function("!document.getElementById('step').disabled",timeout=10000)
