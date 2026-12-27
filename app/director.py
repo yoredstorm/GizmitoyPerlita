@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -223,6 +223,7 @@ class Episode:
         seed=self.plan.learning_context.get("relationship_baseline") if self.plan and self.request.cross_episode_memory else None
         result["relationship_state"]=showrunner.relationship_state(self.turns,seed,
                     confirmed=self.request.track_playback and self.request.audio_enabled)
+        result["narrative_progress"]=narrative.progress(self.plan,self.turns,confirmed=self.request.track_playback and self.request.audio_enabled) if self.is_podcast else None
         result["post_evaluation"]=program_memory.evaluate(result) if self.complete else None
         return result
 
@@ -275,6 +276,7 @@ class Episode:
             "previous_dialogue": previous,
             "audience_comment": {"name": comment.name, "text": comment.text} if comment else None,
             "last_heard_reaction": self.last_heard_reaction(),
+            "dynamic_enabled":self.request.dynamic_enabled,
             "sound_enabled":self.request.sound_enabled,
             "studio_audience":soundstage.audience_mode(self.request),
             "recent_sounds":soundstage.recent(self.turns) if self.request.sound_enabled else [],
@@ -304,8 +306,17 @@ class Episode:
             learning=context.get("program_learning",{})
             context["relationship_state"]=showrunner.relationship_state(self.turns,learning.get("relationship_baseline"))
             context["cognitive_state"]=showrunner.cognitive_state(self.turns)
-            if self.plan and self.cursor<len(self.plan.narrative_map):
-                context["scene_target"]=self.plan.narrative_map[self.cursor]
+            scene=None;phase=None;line_total=self.request.turns_per_beat
+            if self.plan and self.cursor<len(self.plan.draft.segments):
+                segment=self.plan.draft.segments[self.cursor]
+                phase=segment.phase;line_total=len(segment.lines)
+                if self.cursor<len(self.plan.narrative_map):
+                    full=self.plan.narrative_map[self.cursor]
+                    # Never pass private editorial titles/objectives or future source.
+                    scene={k:full[k] for k in ("moment","intensity","direction","purpose","entry","exit") if k in full}
+                    context["scene_target"]=scene
+            context["narrative_state"]=narrative.live_state(self.turns,self.cursor,self.turns_in_beat,len(self.beats),
+                    phase=phase,line_total=line_total,scene=scene,after_chat=self.resume_required)
         return context
 
     def last_heard_reaction(self):
@@ -329,7 +340,8 @@ class Episode:
         return state
 
     def autonomy_profiles(self,profiles):
-        return {k:p.settings.model_dump(exclude={"voice","voice_id"}) for k,p in profiles.items()}
+        from . import persona
+        return persona.briefs(profiles)
 
     def policy(self, action, reason):
         return Decision(provider="policy", action=action, reason=reason)
@@ -377,11 +389,12 @@ class Episode:
             return decision,None
         decision_context=self.context(candidate,reveal_story=not bool(candidate))
         decision_context.update({"speaker":speaker,"listener":other,"interaction_options":allowed,
-                                 "interaction_profiles":{k:p.settings.interaction.model_dump() for k,p in profiles.items()}})
+                                 "interaction_profiles":{k:p.settings.interaction.model_dump() for k,p in profiles.items()},
+                                 "character_profiles":self.autonomy_profiles(profiles)})
         direction={}
         if not candidate and (self.is_autonomous or (self.request.fluid_dialogue and not self.is_podcast and not self.is_story)):
             direction=conversation.scene_direction(self.request,self.turns,profiles[speaker],speaker,decision_context.get("relationship_state"),
-                bool(decision_context.get("program_memories")),self.turns_in_beat==0 and self.cursor>0)
+                bool(decision_context.get("program_memories")),self.turns_in_beat==0 and self.cursor>0,decision_context.get("narrative_state"))
             # Quiet/suspense moments can still use a timed dramatic pause, but
             # cannot be filled with spoken interruptions solely for variety.
             if direction["moment"]=="quiet":
@@ -491,7 +504,7 @@ class Episode:
             if decision.interaction not in dynamics.options(self.request,self.turns,profiles[other]):decision.interaction="none"
             # Floor was chosen for the previous speaker, so the other
             # character's intention is not attributed to them.
-            decision.direction=conversation.scene_direction(self.request,self.turns,profiles[speaker],speaker)
+            decision.direction=conversation.scene_direction(self.request,self.turns,profiles[speaker],speaker,thread=self.context().get("narrative_state"))
             decision.intent=decision.direction["recommended_intent"];decision.intent_confidence=None;decision.intent_probabilities={}
             decision.reason+=" Intención ajustada a quien conserva la palabra."
         if (self.is_story or self.is_podcast or buffered_chat) and action in {"answer_comment","comment_followup"}:
@@ -517,9 +530,7 @@ class Episode:
             if not self.is_story and not self.is_podcast:
                 context["guide"]="";context["current_section"]=""
             context["last_program_dialogue"]=[{"speaker":t.speaker,"text":t.dialogue.text} for t in self.turns if t.action not in {"answer_comment","comment_followup"}][-3:]
-        context["character_profiles"]={
-            k:p.settings.model_dump(exclude={"voice","voice_id"}) for k,p in profiles.items()
-        }
+        context["character_profiles"]=self.autonomy_profiles(profiles)
         recall=None
         if comment:
             recall,history=(self.store.recall(self.request.mode,comment.name,speaker,comment.id,comment.platform,comment.viewer_id)

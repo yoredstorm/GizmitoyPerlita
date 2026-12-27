@@ -25,7 +25,7 @@ from . import providers, speech, dynamics, planner, exporter, story_idea, sounds
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.4.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.5.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -494,7 +494,7 @@ async def report_playback(episode_id:str,index:int,req:PlaybackReport):
         except ValueError as e:raise HTTPException(409,str(e)) from None
         snapshot=ep.snapshot()
         return {"index":index,"started_at":turn.airing_started_at,"completed_at":turn.airing_completed_at,
-                "relationship_state":snapshot.get("relationship_state"),
+                "relationship_state":snapshot.get("relationship_state"),"narrative_progress":snapshot.get("narrative_progress"),
                 "post_evaluation":snapshot.get("post_evaluation") if ep.complete else None}
 
 @app.get("/api/episodes/{episode_id}/buffer/audio")

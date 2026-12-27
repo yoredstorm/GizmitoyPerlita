@@ -34,10 +34,10 @@ def options(request, turns, listener):
         return ["none"]
     settings = listener.settings.interaction
     result = ["none", "nonverbal"]
-    if settings.curiosity >= .2 or settings.fear_sensitivity >= .5:
+    if settings.interruptions>0 and (settings.curiosity >= .2 or settings.fear_sensitivity >= .5):
         result.append("reaction")
     propensity = (settings.impulsiveness + settings.interruptions + 1-settings.patience)/3
-    if propensity >= .35 or request.genre in {"horror","debate","comedy"} and propensity >= .18:
+    if settings.interruptions>0 and (propensity >= .35 or request.genre in {"horror","debate","comedy"} and propensity >= .18):
         result.extend(("interrupt", "overlap"))
     if request.genre in {"horror","storytelling","debate"}:
         result.append("suspense_pause")

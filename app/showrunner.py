@@ -112,15 +112,18 @@ GENRE_ARCS={
 
 def narrative_map(genre,body_count):
     curve=GENRE_ARCS.get(genre,GENRE_ARCS["casual"])
-    opening={"block":1,"moment":"Gancho","intensity":.23,"direction":"Presentar el tema con curiosidad. No adelantar el desenlace."}
+    opening={"block":1,"moment":"Gancho","intensity":.23,"direction":"Presentar el tema con curiosidad. No adelantar el desenlace.", "purpose":"hook","entry":"Gancho concreto","exit":"Dejar una pregunta o expectativa pertinente"}
     body=[]
     for i in range(body_count):
         # A single block must still protect the source; no fake climax.
         stage=min(2,int(i*3/max(1,body_count))) if i<body_count-1 else 2 if body_count>1 else 1
         label,intensity,direction=curve[stage]
-        body.append({"block":i+2,"moment":label,"intensity":intensity,"direction":direction})
+        body.append({"block":i+2,"moment":label,"intensity":intensity,"direction":direction,
+                     "purpose":("context","develop","payoff")[stage],
+                     "entry":"Recoger una idea concreta del bloque anterior",
+                     "exit":"Cerrar una idea local; enlazar sin revelar un detalle futuro"})
     return [opening,*body,{"block":body_count+2,"moment":"Cierre","intensity":.25,
-            "direction":"Recoger lo ya conversado, despedirse sin añadir datos ni fabricar consenso."}]
+            "direction":"Recoger lo ya conversado, despedirse sin añadir datos ni fabricar consenso.", "purpose":"closing","entry":"Recuperar una idea de la apertura ya emitida","exit":"Despedida específica y sin preguntas pendientes nuevas"}]
 
 FEEDBACK={
     "excellent":"Intervención lograda: conservar esta variedad y conexión cuando proceda.",
@@ -152,7 +155,15 @@ def preflight(draft):
         warnings.append("Participación desbalanceada por palabras; comprobar si ambas voces aportan ideas propias.")
     if longest>=3:warnings.append("Tres o más preguntas consecutivas: comprobar que haya respuestas y no un interrogatorio.")
     if len(lines)>=6 and acts and len(acts)==1:warnings.append("Una sola intención anotada: comprobar variedad de conversación.")
-    return {"body_turns":len(lines),"hosts":counts,"annotated_intents":dict(acts),
+    followups=0;opportunities=0
+    all_lines=[l for segment in draft.segments for l in segment.lines]
+    for a,b in zip(all_lines,all_lines[1:]):
+        if a.speaker!=b.speaker and a.intent=="question" and b.intent:
+            opportunities+=1
+            if b.intent in {"answer","clarify","concede","interpret","reassure"}:followups+=1
+    if opportunities>=3 and followups/opportunities<.5:
+        warnings.append("Varias preguntas anotadas no tienen una réplica de respuesta o aclaración anotada; revisa el intercambio.")
+    return {"question_followups":{"annotated":followups,"opportunities":opportunities},"body_turns":len(lines),"hosts":counts,"annotated_intents":dict(acts),
             "intent_coverage":sum(acts.values()),"consecutive_questions":longest,
             "planned_pause_ms":round(sum(pauses)/len(pauses),1) if pauses else None,
             "advisories":warnings,"note":"Ensayo local, sin voces; métricas estructurales y sugerencias, no certificación semántica."}

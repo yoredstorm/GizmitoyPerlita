@@ -82,10 +82,8 @@ def demo_story(req: StoryRequest) -> StoryDraft:
 
 
 def profile_brief(profiles=None):
-    return {
-        name: profile.settings.model_dump(exclude={"voice", "voice_id"})
-        for name, profile in (profiles or default_profiles()).items()
-    }
+    from . import persona
+    return persona.briefs(profiles or default_profiles())
 
 
 async def propose_idea(req: IdeaRequest, profiles=None):

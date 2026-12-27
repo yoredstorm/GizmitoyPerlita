@@ -214,7 +214,7 @@ def dialog_from_line(line,genre,kind):
 
 
 async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=None,store=None,episode_id=""):
-    from . import providers, progress, soundstage, showrunner
+    from . import providers, progress, soundstage, showrunner, narrative
     progress.report("source","Organizando el material de referencia")
     blocks=source_blocks(request)
     checks=[];attempted=applied=False
@@ -225,7 +225,8 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
         if request.source_kind!="factual":
             memories=store.retrieve_program(request.mode,request.title+" "+request.guide[:2500],episode_id)
         learning=store.program_learning(request.mode,request.genre,episode_id)
-    bible={k:p.settings.model_dump(exclude={"voice","voice_id"}) for k,p in profiles.items()}
+    from . import persona
+    bible=persona.briefs(profiles)
     review_kwargs={"profiles":bible}
     if memories:review_kwargs["memories"]=memories
     if request.mode=="live":
@@ -279,7 +280,7 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
     validate_draft(draft,request,blocks)
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,
         repair_attempted=attempted,repair_applied=applied,memory_context=memories,learning_context=learning,character_bible=bible,
-        narrative_map=showrunner.narrative_map(request.genre,len(blocks) or 3),preflight=showrunner.preflight(draft),provider=provider,model=model,revision=revision,
+        narrative_map=narrative.block_contract(draft,request.genre),preflight=showrunner.preflight(draft),provider=provider,model=model,revision=revision,
         planning_input_tokens=i,planning_output_tokens=o,review_input_tokens=ri,review_output_tokens=ro)
 
 
@@ -297,7 +298,7 @@ async def recheck_plan(request,previous):
 
 
 async def update_plan(request,previous,draft):
-    from . import providers, progress, soundstage, showrunner
+    from . import providers, progress, soundstage, showrunner, narrative
     progress.report("validate","Comprobando los cambios del guion")
     blocks=source_blocks(request)
     for segment in draft.segments:
@@ -317,6 +318,6 @@ async def update_plan(request,previous,draft):
         review,note,ri,ro=result;checks=getattr(result,"checks",[])
     else:review,note,ri,ro="demo","Ensayo técnico editado; sin generación ni revisión real de IA.",0,0
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,memory_context=previous.memory_context,learning_context=previous.learning_context,character_bible=previous.character_bible,
-        narrative_map=previous.narrative_map or showrunner.narrative_map(request.genre,len(blocks) or 3),preflight=showrunner.preflight(draft),provider=previous.provider,model=previous.model,
+        narrative_map=narrative.block_contract(draft,request.genre),preflight=showrunner.preflight(draft),provider=previous.provider,model=previous.model,
         revision=previous.revision+1,planning_input_tokens=previous.planning_input_tokens,planning_output_tokens=previous.planning_output_tokens,
         review_input_tokens=previous.review_input_tokens+ri,review_output_tokens=previous.review_output_tokens+ro)

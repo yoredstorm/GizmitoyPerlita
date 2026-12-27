@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.5.0 · Director narrativo y trazabilidad de personalidad:** cada rasgo cognitivo y de interacción se convierte en una guía explícita de actuación compartida por DeepSeek y JEV. La pauta archiva las fichas usadas, distingue funciones dramáticas por bloque, conserva una pregunta del programa a través del chat y registra progreso narrativo confirmado. [Guía 1.5.0](docs/direccion-narrativa-1.5.0.md).
+
 **Versión 1.4.0 · Dirección cognitiva y narrativa:** rasgos configurables de los personajes, iniciativa y posturas distintas, dinámica ficticia entre hermanos, intención explícita en el guion, arco por género, ensayo estructural y retroalimentación por intervención. JEV revisa con la ficha utilizada al preparar el guion; los recuerdos y las valoraciones influyen en episodios futuros sin alterar automáticamente las personalidades. [Guía de dirección creativa](docs/direccion-creativa-1.4.0.md).
 
 **Versión 1.3.0 · Memoria narrativa y evolución:** RAG local por fragmentos de conversaciones realmente emitidas, recuperación por relevancia (SQLite FTS5 + normalización/alias temáticos), trazabilidad de callbacks en el guion, contraste de personalidad, subdirector conversacional y evaluación postepisodio persistente. La preproducción usa el contexto recuperado y señales editoriales de episodios del mismo género; no cambia perfiles personalizados ni reescribe guiones aprobados. [Guía de memoria y evolución](docs/memoria-programa-1.3.0.md).

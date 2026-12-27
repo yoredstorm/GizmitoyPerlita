@@ -1,7 +1,7 @@
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.4.0";
-import {turnPauseMs} from "./pauses.js?v=1.4.0";
-import {OperationProgress} from "./operation-progress.js?v=1.4.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.4.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.5.0";
+import {turnPauseMs} from "./pauses.js?v=1.5.0";
+import {OperationProgress} from "./operation-progress.js?v=1.5.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.5.0";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
@@ -325,6 +325,24 @@ function renderPlan(){
   const warning=el("div",isDemo?"ENSAYO SIN IA. Estas líneas son extractos y plantillas; no representan la capacidad de DeepSeek. "+(config?.live_available?"Usa «Rehacer esta pauta con IA» para obtener un guion interpretado.":"Configura Novita y JEV para preparar un guion real."):plan.review_note,
     "plan-review "+(isDemo||plan.review==="needs_revision"||plan.review==="unavailable"?"warning":""));
   root.append(warning);
+  if(plan.character_bible){
+    const versions=Object.entries(plan.character_bible).filter(([,p])=>p.profile_version).map(([who,p])=>hostName(who)+" v"+p.profile_version);
+    if(versions.length){
+      root.append(el("p","Fichas usadas al preparar: "+versions.join(" · ")+". Los cambios de personalidad requieren preparar una nueva pauta para modificar el guion escrito. La actuación autónoma y la voz usan la ficha vigente.","hint"));
+      const audit=el("details",undefined,"program-reference-panel");
+      audit.append(el("summary","Directrices de personalidad enviadas a DeepSeek"));
+      const labels={assertiveness:"Firmeza",empathy:"Empatía",playfulness:"Espíritu juguetón",openness:"Apertura",competitiveness:"Competitividad",initiative:"Iniciativa",impulsiveness:"Impulsividad",curiosity:"Curiosidad",fear_sensitivity:"Sensibilidad al miedo",patience:"Paciencia",interruptions:"Interrupciones"};
+      for(const [who,p] of Object.entries(plan.character_bible)){
+        if(!p.trait_direction)continue;
+        audit.append(el("strong",hostName(who)));
+        for(const [trait,direction] of Object.entries(p.trait_direction)){
+          const value=p.cognition?.[trait]??p.interaction?.[trait];
+          audit.append(el("p",(labels[trait]||trait)+" "+Math.round((value??0)*100)+" % · "+direction,"hint"));
+        }
+      }
+      root.append(audit);
+    }
+  }
   if(plan.review_checks?.length){
     const detail=el("div",undefined,"editorial-checks");
     const criteria={grounding:"Fidelidad al material",naturalness:"Naturalidad del diálogo"};
@@ -348,6 +366,7 @@ function renderPlan(){
     for(const [who,stats] of Object.entries(plan.preflight.hosts||{}))
       rehearsal.append(el("p",hostName(who)+": "+Math.round((stats.word_share||0)*100)+" % de las palabras · "+stats.turns+" intervenciones · "+stats.questions+" preguntas","hint"));
     rehearsal.append(el("p",plan.preflight.intent_coverage+" intenciones anotadas · "+plan.preflight.consecutive_questions+" preguntas consecutivas como máximo","hint"));
+    const follow=plan.preflight.question_followups;if(follow?.opportunities)rehearsal.append(el("p",follow.annotated+" de "+follow.opportunities+" preguntas anotadas seguidas de una intención de respuesta o aclaración. Es un indicador estructural.","hint"));
     for(const warning of plan.preflight.advisories||[])rehearsal.append(el("p",warning,"hint"));
     rehearsal.append(el("p","Indicadores orientativos del borrador guardado; no simulan la conversación ni certifican su calidad.","hint"));
     root.append(rehearsal);
@@ -394,7 +413,10 @@ function renderPlan(){
     const block=el("section",undefined,"plan-segment");block.id="editorial-block-"+(index+1);
     const heading=el("div",undefined,"plan-segment-head");heading.append(el("strong",String(index+1).padStart(2,"0")+" · "+seg.title),el("span",seg.phase==="opening"?"Apertura":seg.phase==="closing"?"Cierre":"Desarrollo","badge"));block.append(heading);
     const arc=plan.narrative_map?.find(a=>a.block===index+1);
-    if(arc)block.append(el("p","Dirección narrativa · "+arc.moment+" · intensidad objetivo "+Math.round(arc.intensity*100)+" % — "+arc.direction,"hint"));
+    if(arc){
+      block.append(el("p","Dirección narrativa · "+arc.moment+" · intensidad objetivo "+Math.round(arc.intensity*100)+" % — "+arc.direction,"hint"));
+      if(arc.entry&&arc.exit)block.append(el("p","Entrada: "+arc.entry+". Salida: "+arc.exit+".","hint"));
+    }
     if(edit)block.append(field("Título del bloque",seg.title,v=>seg.title=v,1,120),field("Objetivo",seg.objective,v=>seg.objective=v,2,400));
     else block.append(el("p",seg.objective,"hint"));
     if(seg.source_index){
@@ -645,6 +667,22 @@ function renderRelationship(){
   }
   root.append(grid);
 }
+function renderNarrative(){
+  const root=$("narrative-progress"),state=episode?.narrative_progress;
+  root.hidden=!state;root.replaceChildren();if(!state)return;
+  const heading=el("div",undefined,"section-head");heading.append(el("h3","Continuidad narrativa"),el("span",state.delivered+" / "+state.planned+" intervenciones","badge"));
+  root.append(heading,el("p",state.basis==="confirmed"?"Progreso por reproducción confirmada; los audios precargados no cuentan como emitidos.":"Progreso por intervenciones publicadas; no constituye una auditoría semántica.","hint"));
+  const list=el("div",undefined,"narrative-blocks");
+  for(const block of state.blocks){
+    const row=el("div",undefined,"narrative-item "+block.status),head=el("div",undefined,"narrative-item-head"),bar=el("progress");
+    head.append(el("strong",block.title),el("span",block.delivered+"/"+block.planned,"hint"));row.append(head);
+    bar.max=block.planned;bar.value=block.delivered;bar.setAttribute("aria-label",block.title);row.append(bar);
+    if(block.status==="active")row.append(el("p",block.objective,"hint"));
+    if(block.published>block.delivered)row.append(el("p",(block.published-block.delivered)+" publicadas pendientes de confirmar","hint"));
+    list.append(row);
+  }
+  root.append(list);
+}
 function renderInspector(){
   const turn=currentTurn(),select=$("turn-select");select.replaceChildren();renderEditorialFeedback(turn);
   if(!episode?.turns.length) select.append(el("option","Sin intervenciones"));
@@ -757,7 +795,7 @@ function render(scroll=false){
   $("metric-turns").textContent=m?.turns||0;$("metric-answered").textContent=m?.answered||0;$("metric-recall").textContent=m?.returning_viewer_turns||0;$("metric-audio").textContent=m?.audio_turns||0;
   $("metric-novita").textContent=(m?.novita_input_tokens||0)+(m?.novita_output_tokens||0);$("metric-jev").textContent=(m?.jev_input_tokens||0)+(m?.jev_output_tokens||0);
   $("setup-caption").textContent=episode?episode.config.title:"Define qué se conversará hoy";
-  renderGuide();renderPlan();renderStage();renderRelationship();renderTranscript(scroll);renderInspector();renderComments();refreshControls();
+  renderGuide();renderPlan();renderStage();renderRelationship();renderNarrative();renderTranscript(scroll);renderInspector();renderComments();refreshControls();
 }
 function mergeSnapshot(next,scroll=true){
   if(episode?.id===next.id){
@@ -893,6 +931,7 @@ function reportPlayback(event){
       if(v){v.airing_started_at=data.started_at;v.airing_completed_at=data.completed_at;}
       if($("metric-airing"))$("metric-airing").textContent=episode.turns.filter(x=>x.airing_completed_at).length;
       if(data.relationship_state){episode.relationship_state=data.relationship_state;renderRelationship();}
+      if(data.narrative_progress){episode.narrative_progress=data.narrative_progress;renderNarrative();}
       if(currentTurn()?.index===t.index)renderEditorialFeedback(v);
       if(data.post_evaluation){episode.post_evaluation=data.post_evaluation;renderEvaluation();}
     }
@@ -1183,7 +1222,7 @@ function profileCard(character){
   }
   dynamicSection.append(dynamicSliders);form.append(dynamicSection);
   const cognitionSection=el("section",undefined,"interaction-section");
-  cognitionSection.append(el("h3","Personalidad cognitiva"),el("p","Rasgos creativos estables; la actuación puede variar según la escena.","hint"));
+  cognitionSection.append(el("h3","Personalidad cognitiva"),el("p","Todos estos rasgos se traducen a directrices concretas para DeepSeek y JEV. Para cambiar un guion preparado, genera una nueva pauta; los cambios se aplican a la actuación autónoma siguiente.","hint"));
   const cognitionSliders=el("div",undefined,"slider-grid");
   for(const [key,label] of cognitiveFields){
     const group=el("label"),head=el("span",label,"slider-label"),out=el("output");out.dataset.key=key;head.append(out);
@@ -1212,7 +1251,7 @@ function profileCard(character){
   const preview=button("▶ Probar voz","outline profile-preview-button"),reset=button("Restaurar ficha","outline"),save=button("Guardar ficha","primary","submit");
   const buttons=el("div",undefined,"profile-buttons");buttons.append(preview,reset,save);
   const audio=el("audio",undefined,"profile-preview-audio");audio.controls=true;audio.hidden=true;audio.preload="none";
-  voiceSection.append(el("p","La prueba utiliza los valores actuales de esta ficha y consume créditos de ElevenLabs.","hint"),audio);
+  voiceSection.append(el("p","Velocidad, estabilidad, estilo e intensidad orientan la actuación y la síntesis según el modelo. Similitud, refuerzo e ID son acústicos, no cambian las palabras. La prueba consume créditos de ElevenLabs.","hint"),audio);
   form.append(voiceSection,buttons,state);card.append(banner,form);loadDraft(form,profile.settings);
   form.addEventListener("input",()=>{state.textContent="Cambios sin guardar";voiceLink.href="https://elevenlabs.io/voices/"+encodeURIComponent(form.elements.voice_id.value);});
   form.addEventListener("submit",async e=>{

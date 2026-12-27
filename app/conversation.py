@@ -43,12 +43,13 @@ def repetition(text,turns):
     return False
 
 
-def scene_direction(request,turns,profile,speaker,relationship=None,has_memory=False,at_boundary=False):
+def scene_direction(request,turns,profile,speaker,relationship=None,has_memory=False,at_boundary=False,thread=None):
     """Bounded local direction; JEV can choose among relevant acts, not move the cursor."""
     options=["advance","question","challenge","interpret","reassure","humor"]
     recent=[t for t in turns[-8:] if not t.comment_id and t.action in {"narrate","banter"}]
     last=recent[-1] if recent else None
-    # A question or contrast should never be carried over a chat interruption.
+    # Use only an immediate program exchange for emotion/contrast. A separate
+    # bounded narrative thread may preserve a real program question across chat.
     immediate=last if last is not None and turns and last is turns[-1] else None
     traits=profile.settings.interaction;cognition=profile.settings.cognition
     state=emotional_state(recent)
@@ -60,7 +61,8 @@ def scene_direction(request,turns,profile,speaker,relationship=None,has_memory=F
     if has_memory and request.source_kind!="factual":options.append("recall")
     if at_boundary:options.append("transition")
     mine=[t.decision.intent for t in recent if t.speaker==speaker and t.decision.intent]
-    if immediate and immediate.speaker!=speaker and immediate.dialogue.text.rstrip().endswith("?"):
+    pending=(thread or {}).get("pending_question")
+    if (pending and pending["speaker"]!=speaker) or (immediate and immediate.speaker!=speaker and immediate.dialogue.text.rstrip().endswith("?")):
         options=[k for k in options if k not in {"question","challenge","humor","recall","transition"}]
         options.extend(["answer","clarify"])
         recommended="answer";moment="reply";why="Pregunta pendiente del otro; responderla o aclarar el punto sin inventar una respuesta."
@@ -75,20 +77,26 @@ def scene_direction(request,turns,profile,speaker,relationship=None,has_memory=F
         options.extend(["concede","clarify"])
         recommended="concede" if cognition.openness>=.7 else "clarify"
         moment="consider";why="Responder al argumento y reconocer un punto válido si corresponde; no fingir que ambos coinciden."
+    elif (thread or {}).get("returning_from_chat"):
+        if "transition" not in options:options.append("transition")
+        recommended="transition";moment="transition";why="Volver al último detalle del programa sin volver a responder al chat ni anunciar el retorno."
     elif request.genre=="horror":
-        recommended="interpret";moment="suspense";why="Conservar la tensión sin anticipar la siguiente pista."
+        recommended="reassure" if cognition.empathy>=.7 and traits.fear_sensitivity>=.67 and last_emotion in {"surprised","afraid"} else "interpret"
+        moment="suspense";why="Conservar la tensión sin anticipar la siguiente pista."
     elif request.genre=="comedy" and cognition.playfulness>=.55:
         recommended="humor";moment="playful";why="Cabe complicidad breve vinculada a lo que se acaba de decir."
-    elif request.genre=="debate" or (cognition.assertiveness>=.7 and traits.impulsiveness>=.6 and immediate and immediate.speaker!=speaker):
+    elif request.genre=="debate" or (max(cognition.assertiveness,cognition.competitiveness)>=.7 and traits.impulsiveness>=.6 and immediate and immediate.speaker!=speaker):
         recommended="challenge";moment="contrast";why="Ofrecer una perspectiva propia si hay un argumento concreto, no un desacuerdo artificial."
     elif at_boundary:
         recommended="transition";moment="transition";why="Conectar lo que se acaba de conversar con el punto vigente sin anunciar un cambio técnico."
     elif cognition.playfulness>=.7 and last_emotion in {"happy","amused"}:
         recommended="humor";moment="playful";why="Cabe complicidad breve vinculada a lo que se acaba de decir."
+    elif immediate and immediate.speaker!=speaker and traits.curiosity>=.85 and traits.patience>=.55 and cognition.initiative<.5 and "question" not in mine[-2:]:
+        recommended="question";moment="explore";why="Una pregunta concreta puede aclarar el detalle actual, sin encadenar preguntas."
     else:
         recommended="advance" if cognition.initiative>=.5 else "interpret";moment="develop";why="Avanzar una idea concreta y variar quién inicia."
     if recommended not in options:recommended="interpret"
-    if moment not in {"reply","quiet","consider"} and len(mine)>=2 and mine[-1]==mine[-2]==recommended:
+    if moment not in {"reply","quiet","consider","transition"} and len(mine)>=2 and mine[-1]==mine[-2]==recommended:
         recommended="advance" if recommended!="advance" else "interpret"
         moment="variety";why="Evitar repetir la misma intención en las últimas intervenciones del personaje."
     return {"moment":moment,"recommended_intent":recommended,"reason":why,
