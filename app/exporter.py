@@ -130,7 +130,7 @@ def _render_scene(turn,main,reaction,pcm,mix="clean"):
             start=_samples(cue.start_ms);span=min(_samples(cue.duration_ms),_samples(duration)-start)
             total=_samples(duration)
             graph.append(f"[{source}:a]aformat=sample_fmts=fltp:sample_rates={RATE}:channel_layouts=mono,"
-                         f"atrim=end_sample={span},asetpts=N/SR/TB,volume={cue.gain},adelay={start}S,apad=whole_len={total},"
+                         f"atrim=end_sample={span},asetpts=N/SR/TB,volume={cue.gain},afade=t=in:ss=0:ns={min(span//3,2205)},afade=t=out:ss={max(0,span-min(span//3,3528))}:ns={min(span//3,3528)},adelay={start}S,apad=whole_len={total},"
                          f"atrim=end_sample={total},asetpts=N/SR/TB[sfx{j}]")
             parts.append(f"[sfx{j}]")
     joined="".join(parts)

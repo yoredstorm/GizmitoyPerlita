@@ -8,6 +8,7 @@ import re
 from .models import Acting, Dialogue, Emotion, Gesture, LookAt, Tone, Voice
 from .editorial_wire import EditorialResponseError, parse_response, required_text, _enum, _range
 from .dynamics import anchor_char, AUDIBLE
+from . import sound_prompt
 
 SCHEMA = {
     "text": "Intervención completa, 1–600 caracteres; obligatorio",
@@ -85,4 +86,5 @@ def decode(data,speaker,context):
             if start<=0 or not re.search(r"[.!?…][«»”\"]?\s*$",text[:start]) or any(x["start_char"]==start for x in beats):continue
             beats.append({"start_char":start,"tone":tone})
     return Dialogue(text=text,performance=performance,voice=spoken_voice,listener=listener,vocal_beats=sorted(beats,key=lambda x:x["start_char"]),
+                    sound_design=sound_prompt.decode(raw.get("sound_design"),text) if context.get("sound_enabled") else None,
                     camera=_enum(raw.get("camera"),("two_shot","speaker_closeup","listener_closeup","wide"),"speaker_closeup" if comment else "two_shot"),listener_cue=cue)

@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, media_identity
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -202,9 +202,11 @@ class Episode:
                 "airing_started":sum(bool(t.airing_started_at) for t in self.turns),
                 "airing_completed":sum(bool(t.airing_completed_at) for t in self.turns),
                 "sound_cues":sum(len(t.sound_cues) for t in self.turns),
+                "sound_ready":sum(len(t.sound_cues) for t in self.turns if t.audio is not None),
+                "sound_semantic_turns":sum(t.sound_report.source.startswith("novita") for t in self.turns),
                 "answered": sum(c.status == "answered" for c in self.comments),
-                "novita_input_tokens": sum(t.dialogue_input_tokens for t in self.turns)+(self.plan.planning_input_tokens if self.plan else 0),
-                "novita_output_tokens": sum(t.dialogue_output_tokens for t in self.turns)+(self.plan.planning_output_tokens if self.plan else 0),
+                "novita_input_tokens": sum(t.dialogue_input_tokens+t.sound_report.input_tokens for t in self.turns)+(self.plan.planning_input_tokens if self.plan else 0),
+                "novita_output_tokens": sum(t.dialogue_output_tokens+t.sound_report.output_tokens for t in self.turns)+(self.plan.planning_output_tokens if self.plan else 0),
                 "jev_input_tokens": sum(t.decision.input_tokens+(t.story.review_input_tokens if t.story else 0)+(t.script.review_input_tokens if t.script else 0) for t in self.turns)+(self.plan.review_input_tokens if self.plan else 0),
                 "jev_output_tokens": sum(t.decision.output_tokens+(t.story.review_output_tokens if t.story else 0)+(t.script.review_output_tokens if t.script else 0) for t in self.turns)+(self.plan.review_output_tokens if self.plan else 0),
                 "audio_turns": sum(t.audio is not None for t in self.turns),
@@ -266,6 +268,9 @@ class Episode:
             "previous_dialogue": previous,
             "audience_comment": {"name": comment.name, "text": comment.text} if comment else None,
             "last_heard_reaction": self.last_heard_reaction(),
+            "sound_enabled":self.request.sound_enabled,
+            "recent_sounds":soundstage.recent(self.turns) if self.request.sound_enabled else [],
+            "sound_feedback":self.store.sound_examples(self.request.mode,self.request.genre) if self.request.sound_enabled and self.store else [],
         }
         if self.request.fluid_dialogue:
             context["character_states"]=conversation.emotional_state(self.turns)
@@ -428,7 +433,7 @@ class Episode:
             fallback.output_tokens=generated.output_tokens
         return fallback,"script"
 
-    async def _build(self, decision_pair=None, buffered_chat=False, force_script=False):
+    async def _build(self, decision_pair=None, buffered_chat=False, force_script=False, allow_sound_lookup=True):
         if self.complete:
             raise ValueError("El episodio ya terminó.")
         self.require_plan()
@@ -454,6 +459,7 @@ class Episode:
         context=self.context(comment,reveal_story=action=="narrate")
         context["action"]=action
         context["interaction_kind"]=decision.interaction
+        if self.request.sound_enabled:context["sound_intent"]=decision.sound_intent
         if self.request.fluid_dialogue:
             context["intention"]=decision.intent
             context["floor"]=decision.floor
@@ -537,6 +543,7 @@ class Episode:
                     # be reused against another phrase anchor.
                     generated.dialogue.listener_cue=None
                     generated.dialogue.vocal_beats=[]
+                    generated.dialogue.sound_design=None
                 generated.dialogue.text=fragment.text
             source_ref=StoryReference(fragment_index=self.cursor+1,fragment_total=len(self.beats),
                 start_char=fragment.start,end_char=fragment.end,source_text=fragment.text,delivery=delivery,**review)
@@ -569,7 +576,38 @@ class Episode:
                 turn.voice_plan.phrase_tags=phrase_tags(generated.dialogue.vocal_beats)
         turn.studio_mix=self.request.sound_enabled
         if self.request.sound_enabled:
-            turn.sound_cues=soundstage.choose(turn,self.turns,self.id,self.request.sound_level,self.store.recent_sound_ids(self.id,self.request.mode) if self.store else ())
+            # Inline annotations from the actual dialogue/approved line cost
+            # no additional round trip. A legacy line or a literal fallback
+            # receives a bounded semantic pass if reserve permits.
+            from .models import SoundReport
+            design=turn.dialogue.sound_design
+            if design is not None:
+                design=sound_prompt.decode([x.model_dump() for x in design],turn.dialogue.text)
+            origin="novita_script" if actual_provider=="script" else "novita_dialogue"
+            ms=ti=to=0
+            if self.request.mode=="demo":
+                origin="demo";design=None
+            elif design is None and not force_script and allow_sound_lookup and not buffered_chat:
+                import asyncio
+                try:
+                    design,ms,ti,to=await asyncio.wait_for(providers.direct_sound(turn.dialogue.text,{
+                        **context,"emotion":turn.dialogue.performance.emotion,"tone":turn.dialogue.voice.tone}),timeout=9)
+                except (asyncio.TimeoutError,providers.ProviderError):
+                    design=None
+                origin="novita_director" if design is not None else "local_fallback"
+            elif design is None:
+                origin="local_fallback"
+            turn.sound_report=SoundReport(source=origin,status="planned" if design!=[] else "silence",
+                reason="Decisión explícita de silencio" if design==[] else "Respaldo conservador sin una anotación semántica válida" if origin=="local_fallback" else "Dirección semántica por intervención" if origin!="demo" else "Ensayo local sin proveedor",
+                latency_ms=ms,input_tokens=ti,output_tokens=to)
+            turn.sound_cues=soundstage.choose(turn,self.turns,self.id,self.request.sound_level,
+                self.store.recent_sound_ids(self.id,self.request.mode) if self.store else (),
+                design=design,source_kind=self.request.source_kind,feedback=context.get("sound_feedback",[]))
+            if not turn.sound_cues:
+                turn.sound_report.status="silence" if not turn.sound_report.warnings else "omitted"
+                if design!=[]:turn.sound_report.reason="No se encontró un efecto adecuado o se omitió para evitar repetición/ruido."
+            log_sound=__import__("logging").getLogger(__name__)
+            log_sound.info("Sonido planificado turno=%s fuente=%s estado=%s efectos=%s",turn.index,origin,turn.sound_report.status,[c.category for c in turn.sound_cues])
         return PreparedTurn(turn,candidate.id if candidate else None,{k:p.version for k,p in profiles.items()})
 
     def _discard_stale(self):

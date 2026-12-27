@@ -12,7 +12,9 @@
       "sha256": "f515e5010046aadaaa648a054d8049ad8c67b9febfe0463cf13ae384c79da8b3",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -19.8,
+      "peak_dbfs": -0.5
     },
     {
       "category": "applause",
@@ -25,7 +27,9 @@
       "sha256": "119f1343be350c538555487926435e3dcc297c27a746e2a6ef4aac129c960f59",
       "bytes": 48945,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -21.0,
+      "peak_dbfs": -1.4
     },
     {
       "category": "applause",
@@ -38,7 +42,9 @@
       "sha256": "e0690fe50beb803d3b4c5b0dfec86dfac21c5a47b3ef6ba1269a1a5279a3d298",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -20.8,
+      "peak_dbfs": -0.0
     },
     {
       "category": "applause",
@@ -51,7 +57,9 @@
       "sha256": "105ba05ab081f1ce4e00bf1a27d9e7168d2e8d1cce86561f30968de433c93b6d",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -26.2,
+      "peak_dbfs": -1.4
     },
     {
       "category": "laughter",
@@ -64,7 +72,9 @@
       "sha256": "94309b4f74f75e560750ddd7999e42c1bbb5b7cfe748f1561e833f240d6d8bc0",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -22.6,
+      "peak_dbfs": -6.1
     },
     {
       "category": "laughter",
@@ -77,7 +87,9 @@
       "sha256": "3e652dfff71a6916ede081b9e55dac4cbee85db1c4d5530b24bb052aabd363cd",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -31.2,
+      "peak_dbfs": -16.2
     },
     {
       "category": "laughter",
@@ -90,7 +102,9 @@
       "sha256": "f0efcf3ef27cdde2454df179452d036d10f4c85ebb08ec1cd39f3d685a25f914",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -23.3,
+      "peak_dbfs": -4.2
     },
     {
       "category": "laughter",
@@ -103,7 +117,9 @@
       "sha256": "bdc472c7260b73cbfb2b48572d91cbd341e79ae3924f7ac7cd5e8a8b44348c56",
       "bytes": 60857,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -19.3,
+      "peak_dbfs": -2.4
     },
     {
       "category": "rain",
@@ -116,7 +132,9 @@
       "sha256": "5d004752ee6f6dedcf50dd155340dadc368fcb836577e2249dc02332d615302a",
       "bytes": 120729,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -41.4,
+      "peak_dbfs": -22.3
     },
     {
       "category": "rain",
@@ -129,7 +147,9 @@
       "sha256": "1c976972d19412aa434e59721ed18a957df0d4d58e1a3fabe658b04a55aad01f",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -42.1,
+      "peak_dbfs": -27.5
     },
     {
       "category": "rain",
@@ -142,7 +162,9 @@
       "sha256": "b46e01ebfd3614e1a731371cf4f64e78dbcde19bdb542ca130ae92d9d595abc7",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -45.2,
+      "peak_dbfs": -29.0
     },
     {
       "category": "rain",
@@ -155,7 +177,9 @@
       "sha256": "395cd2f634df798137a96bf528f46055b1161ab223803df3068952a2ba8f6cab",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -40.8,
+      "peak_dbfs": -25.3
     },
     {
       "category": "wind",
@@ -168,7 +192,9 @@
       "sha256": "8802960f74bd086e5c66e51f2acd74781c27131f6c3ddc9f39fd13e65cea0b10",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -30.2,
+      "peak_dbfs": -19.8
     },
     {
       "category": "wind",
@@ -181,7 +207,9 @@
       "sha256": "24dd16216a99e255287555055cfcb085b9abeac6df709f70c14a0da14da31723",
       "bytes": 6626,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -43.6,
+      "peak_dbfs": -23.8
     },
     {
       "category": "wind",
@@ -194,7 +222,9 @@
       "sha256": "da1b4c3eea01cfd641d3693d18e87c85a4411bee28541c9ed66f2dd5c963d799",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -46.1,
+      "peak_dbfs": -27.3
     },
     {
       "category": "wind",
@@ -207,7 +237,9 @@
       "sha256": "982300b9017b5204ff6ed5402bf794986541a52e16de54b3e545cc3a0539c88b",
       "bytes": 6626,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -58.1,
+      "peak_dbfs": -38.3
     },
     {
       "category": "creak",
@@ -220,7 +252,9 @@
       "sha256": "84371fa3c1a636be220584b782bc792094e4ad44a6f46d9bf5c57adf68898742",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -31.6,
+      "peak_dbfs": -11.0
     },
     {
       "category": "creak",
@@ -233,7 +267,9 @@
       "sha256": "d73934896e817233b4872e481c8a3093ce76c6923c4f8402d99028e88853eb97",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -27.6,
+      "peak_dbfs": -8.7
     },
     {
       "category": "creak",
@@ -246,7 +282,9 @@
       "sha256": "17c3a22f52c69633c18c3345ae04c1e6ba67e5fbcfb662337ac26fadb4103739",
       "bytes": 36719,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -22.4,
+      "peak_dbfs": -1.4
     },
     {
       "category": "creak",
@@ -259,7 +297,9 @@
       "sha256": "2b56aec6aa86bbac294878aa31e880b81945f34ac8f17e0eff9f3cc789d9505d",
       "bytes": 36719,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -33.6,
+      "peak_dbfs": -11.3
     },
     {
       "category": "footsteps",
@@ -272,7 +312,9 @@
       "sha256": "a857d97afb3a074eca0c30c8eabcd04705913b4d342b4bbcf8502635fc587df2",
       "bytes": 36719,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -47.5,
+      "peak_dbfs": -25.9
     },
     {
       "category": "footsteps",
@@ -285,7 +327,9 @@
       "sha256": "b786e7f4ba1eb5c8cc7af9760a7674014b6562a5e47edf26e80e5921634287a8",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -33.2,
+      "peak_dbfs": -18.4
     },
     {
       "category": "footsteps",
@@ -298,7 +342,9 @@
       "sha256": "f3c4d2bcf636b10c214f2ae2003721ce26a55f2b09f5975340de238c84bcf6b7",
       "bytes": 36719,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -41.2,
+      "peak_dbfs": -12.7
     },
     {
       "category": "footsteps",
@@ -311,7 +357,9 @@
       "sha256": "95813f53c3951b6eda2d16ce833626c6ac551d48f4c36e65553433e61a3cd3c3",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -44.5,
+      "peak_dbfs": -20.5
     },
     {
       "category": "thunder",
@@ -324,7 +372,9 @@
       "sha256": "e96789904f574e5388eab6cb754cc0f2699f56b5f10b45b130e8af022f328e46",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -46.2,
+      "peak_dbfs": -25.3
     },
     {
       "category": "thunder",
@@ -337,7 +387,9 @@
       "sha256": "000998c8ed2c2114274a4e82bc199c9df30ec64783487e2a06ab37588f274d37",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -27.8,
+      "peak_dbfs": -10.9
     },
     {
       "category": "thunder",
@@ -350,7 +402,9 @@
       "sha256": "d99dd3ac5ffbff79da5a64a67d24f508feff1ffd7f6c52b35e14f909f6af56a1",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -32.1,
+      "peak_dbfs": -14.5
     },
     {
       "category": "thunder",
@@ -363,7 +417,9 @@
       "sha256": "9b694cb7312e64b42354bc86992a14093533f2f073f157cc4e2509406eb43c26",
       "bytes": 36719,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -30.3,
+      "peak_dbfs": -7.5
     },
     {
       "category": "heartbeat",
@@ -376,7 +432,9 @@
       "sha256": "b0578286a97f1444c6493600f448c7d6a397d70314022f14eee47f46e732550c",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -23.0,
+      "peak_dbfs": -0.6
     },
     {
       "category": "heartbeat",
@@ -389,7 +447,9 @@
       "sha256": "93706e5bfcbdcc16a1162b6974550aef391a4dce267afdecf252580ab3abf813",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -30.3,
+      "peak_dbfs": -8.2
     },
     {
       "category": "heartbeat",
@@ -402,7 +462,9 @@
       "sha256": "d6df6a7ee30103aed23c2135c5e22e159975f1716c782fb5a1102500ac22d6ab",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -21.4,
+      "peak_dbfs": -0.3
     },
     {
       "category": "heartbeat",
@@ -415,7 +477,9 @@
       "sha256": "c08189459a1aadb13326c3a44675acc32f6ede9d0844c298651a2b8a988b0d31",
       "bytes": 120729,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -20.9,
+      "peak_dbfs": -0.3
     },
     {
       "category": "knock",
@@ -428,7 +492,9 @@
       "sha256": "a8bfc57bb7828fd7ef73d4fd82db044d709908392dd830442d1dfe0ba97d5a55",
       "bytes": 60857,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -25.6,
+      "peak_dbfs": -4.0
     },
     {
       "category": "knock",
@@ -441,7 +507,9 @@
       "sha256": "b99a8a90b8874a1ee32ce74699d774609971c39dad2ad759645db9d251035236",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -24.9,
+      "peak_dbfs": -0.6
     },
     {
       "category": "knock",
@@ -454,7 +522,9 @@
       "sha256": "f19e0c8df99e2da94b475c667bd7da6c41da0e3c53292fcec324062ce56936c1",
       "bytes": 60857,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -35.1,
+      "peak_dbfs": -9.8
     },
     {
       "category": "knock",
@@ -467,7 +537,9 @@
       "sha256": "f0ea484714beec7f7d1de99186291e87aaddbd2957088c81a88bfacd44b60af2",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -24.3,
+      "peak_dbfs": -0.4
     },
     {
       "category": "chime",
@@ -480,7 +552,9 @@
       "sha256": "ca7211fa8ea9206071e5c4337888e6bb5bcc34b28b3cf4dac063951f9d768321",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -23.5,
+      "peak_dbfs": -5.2
     },
     {
       "category": "chime",
@@ -493,7 +567,9 @@
       "sha256": "72931b0edc8c81cebba9d0e7060c053a98c6ca14eb5506d0f5ea7677eb3b1b6e",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -27.0,
+      "peak_dbfs": -11.2
     },
     {
       "category": "chime",
@@ -506,7 +582,9 @@
       "sha256": "b24e34e41595f438eb69c7c843144f6d5485386d7cc12b89dc2415cdcf695b6f",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -21.7,
+      "peak_dbfs": -8.5
     },
     {
       "category": "chime",
@@ -519,7 +597,9 @@
       "sha256": "7749470a45c4f5546d98a7d92bb9155ceab4b5a8690f3d3fdc70d7b11a455585",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -32.7,
+      "peak_dbfs": -16.2
     },
     {
       "category": "room_tone",
@@ -532,7 +612,9 @@
       "sha256": "32762816c8c93a3f21a61e620c57c174be91015490e11be9dd9587f237f3e049",
       "bytes": 24808,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -44.1,
+      "peak_dbfs": -29.2
     },
     {
       "category": "room_tone",
@@ -545,7 +627,9 @@
       "sha256": "c7b9745e6c69a56cf686fb29cbec6d2dce6c472ff7331bbb65e58df93adbf453",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -46.2,
+      "peak_dbfs": -26.1
     },
     {
       "category": "room_tone",
@@ -558,7 +642,9 @@
       "sha256": "1607ea8a4a78aa35bf85b41f093785bde90d7f6049967e09dd19e7492d75f21c",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -44.4,
+      "peak_dbfs": -27.5
     },
     {
       "category": "room_tone",
@@ -571,7 +657,9 @@
       "sha256": "420cfcc17d70e0f1d14bb24ddad6de6c81c899fea66d42f9f40117ffa8f6500c",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -45.6,
+      "peak_dbfs": -28.9
     },
     {
       "category": "rustle",
@@ -584,7 +672,9 @@
       "sha256": "5af6a3a62366af5ffc7d3835fa2c9b48c8eb4202c1f6200ae2205b19ac5ebe8d",
       "bytes": 6626,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -22.1,
+      "peak_dbfs": -0.5
     },
     {
       "category": "rustle",
@@ -597,7 +687,9 @@
       "sha256": "650e2b690b2b7499cfb9c5ef5d20eb61044b3420c37c78fe80c3ca31490ae097",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -18.0,
+      "peak_dbfs": -3.8
     },
     {
       "category": "rustle",
@@ -610,7 +702,9 @@
       "sha256": "73310c15cf189244bc9f85b26e8866e3f9b11d2379511d58782d016e1496ec19",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -22.2,
+      "peak_dbfs": -0.3
     },
     {
       "category": "rustle",
@@ -623,7 +717,10 @@
       "sha256": "05645d4a8929b00df54fb7d6f66fa07253a424e29e26ba41e599916e3c85aacb",
       "bytes": 12896,
       "provider": "ElevenLabs",
-      "model": "eleven_text_to_sound_v2"
+      "model": "eleven_text_to_sound_v2",
+      "loudness_lufs": -26.7,
+      "peak_dbfs": -0.1
     }
-  ]
+  ],
+  "calibration": "FFmpeg ebur128, integrated LUFS and sample peak; local gain computed at scheduling; audio bytes unchanged."
 }
