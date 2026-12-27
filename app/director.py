@@ -123,7 +123,7 @@ class Episode:
                 ep.prepared=draft
             else:
                 store.discard_prepared(ep.id)
-        if ep.is_podcast and store and not ep.complete:
+        if store and not ep.complete:
             saved_queue=store.get_buffered(ep.id)
             if saved_queue:
                 from .live_buffer import ProgramBuffer
@@ -407,9 +407,9 @@ class Episode:
         else:
             decision,candidate=decision_pair if decision_pair is not None else await self.choose(profiles,speaker,other)
         action=decision.action
-        if (self.is_story or self.is_podcast) and action in {"answer_comment","comment_followup"}:
+        if (self.is_story or self.is_podcast or buffered_chat) and action in {"answer_comment","comment_followup"}:
             if action=="answer_comment":
-                speaker=self.request.narrator if buffered_chat and self.is_podcast else other
+                speaker=self.request.narrator if buffered_chat and self.is_podcast else "gizmito" if buffered_chat and not self.is_story else other
             else:
                 speaker="perlita" if self.turns[-1].speaker=="gizmito" else "gizmito"
             other="perlita" if speaker=="gizmito" else "gizmito"
@@ -421,7 +421,9 @@ class Episode:
             context["buffered_chat"]=True
             context["return_to_topic"]=self.request.title
             # A bridge uses what has already been heard, not future cached lines.
-            context["last_program_dialogue"]=[{"speaker":t.speaker,"text":t.dialogue.text} for t in self.turns if t.script][-3:]
+            if not self.is_story and not self.is_podcast:
+                context["guide"]="";context["current_section"]=""
+            context["last_program_dialogue"]=[{"speaker":t.speaker,"text":t.dialogue.text} for t in self.turns if t.action not in {"answer_comment","comment_followup"}][-3:]
         context["character_profiles"]={
             k:p.settings.model_dump(exclude={"voice","voice_id"}) for k,p in profiles.items()
         }
@@ -499,7 +501,7 @@ class Episode:
             comment_id=comment.id if comment else None,dialogue=generated.dialogue,decision=decision,
             dialogue_provider=actual_provider,
             dialogue_model=generated.model,dialogue_latency_ms=generated.latency_ms,
-            dialogue_input_tokens=generated.input_tokens,dialogue_output_tokens=generated.output_tokens,
+            dialogue_input_tokens=generated.input_tokens,dialogue_output_tokens=generated.output_tokens,dialogue_attempts=generated.attempts,
             created_at=now(),character_profile_version=profiles[speaker].version,
             voice_plan=voice_plan(profiles[speaker],generated.dialogue.voice,generated.dialogue.performance,self.request.genre,self.request.voice_direction=="expressive"),
             audience_recall=recall)

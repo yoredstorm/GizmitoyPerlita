@@ -176,3 +176,82 @@ class RollingBufferTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(t.speaker,t.dialogue.text) for t in e.turns],expected)
         self.assertEqual(self.store.get_buffered(e.id),[])
         self.assertEqual(e.buffer_status()["status"],"finished")
+
+    async def test_guide_short_warmup_delayed_chat_and_resume(self):
+        # Same settings as the real operator's report: one short free guide.
+        req=EpisodeRequest(title="Perlita la berrinchuda",guide="Perlita tiene muchos juguetes y no quiere prestarlos a Gizmito.",source_mode="guide",mode="demo",audio_enabled=True,dynamic_enabled=False)
+        e=Episode(req,store=self.store);self.store.save_episode(e)
+        b=ProgramBuffer(e);e.program_buffer=b;self.buffers.append(b)
+        gate=asyncio.Event();started=0
+        async def synth(text,plan):
+            nonlocal started
+            started+=1
+            if started>2:await gate.wait()
+            return result(text,12)
+        with patch.object(speech,"synthesize",side_effect=synth):
+            b.start()
+            await until(lambda:b.reserve()[0]==2)
+            self.assertTrue(b.status()["head_ready"])
+            self.assertFalse(b.status()["warmup_ready"])
+            self.assertFalse(e.turns)
+            gate.set()
+            await until(lambda:b.status()["warmup_ready"])
+            self.assertGreaterEqual(b.reserve()[0],3)
+            self.assertGreaterEqual(b.reserve()[1],25)
+            await b.consume();await b.consume()
+            self.assertEqual(e.cursor,0) # single section, still in progress
+            c=e.add_comment(CommentRequest(name="Carlos",text="¿Y el osito?"))
+            b.kick_chat()
+            await until(lambda:b.chat_ready())
+            key=b.main[0][0];expected=b.main[0][1].turn.dialogue.text
+            self.assertEqual((await b.consume()).action,"answer_comment")
+            self.assertEqual((await b.consume()).action,"comment_followup")
+            self.assertEqual(c.status,"answered")
+            self.assertEqual(b.main[0][0],key)
+            self.assertEqual((await b.consume()).dialogue.text,expected)
+            while not e.complete:
+                await until(lambda:b.status()["head_ready"])
+                await b.consume()
+            self.assertEqual(len(e.turns),7)
+            self.assertEqual(len([t for t in e.turns if t.action not in {"answer_comment","comment_followup"}]),5)
+            self.assertEqual(self.store.get_buffered(e.id),[])
+
+    async def test_story_queue_remains_literal_after_restore(self):
+        req=EpisodeRequest(title="Relato",guide="La puerta estaba cerrada. "+("La llave azul quedó en la mesa. "*40)+"Fin.",source_mode="story_read",mode="demo",audio_enabled=False)
+        e=Episode(req,store=self.store);self.store.save_episode(e)
+        b=ProgramBuffer(e);e.program_buffer=b;self.buffers.append(b)
+        b.start();await until(lambda:b.status()["warmup_ready"])
+        self.assertFalse(e.turns)
+        await b.consume()
+        b.pause();await until(lambda:b.producer is None)
+        e2=Episode.restore(self.store.get_episode(e.id),self.store)
+        b2=e2.program_buffer;self.buffers.append(b2)
+        b2.start()
+        while not e2.complete:
+            await until(lambda:b2.status()["head_ready"])
+            await b2.consume()
+        lines=[t for t in e2.turns if t.story]
+        self.assertEqual([t.dialogue.text for t in lines],[f.text for f in e2.story_fragments])
+        self.assertTrue(all(t.speaker==req.narrator for t in lines))
+
+    async def test_format_recovery_does_not_publish_failed_turn(self):
+        req=EpisodeRequest(title="Pauta libre",guide="Los juguetes de los dos hermanos.",source_mode="guide",mode="live",audio_enabled=False)
+        e=Episode(req,store=self.store);self.store.save_episode(e)
+        b=ProgramBuffer(e);e.program_buffer=b;self.buffers.append(b)
+        from app.director import demo_dialogue
+        calls=0
+        async def generate(speaker,ctx):
+            nonlocal calls
+            calls+=1
+            if calls==1:raise providers.DialogueFormatError("JSON truncado")
+            return demo_dialogue(speaker,ctx)
+        async def decide(ctx,comment):
+            return e.policy("narrate","ensayo")
+        with patch.object(providers,"generate",side_effect=generate),patch.object(providers,"decide",side_effect=decide):
+            b.start()
+            await until(lambda:b.status()["warmup_ready"])
+            self.assertEqual(len(e.turns),0)
+            self.assertIsNone(b.error)
+            first=await b.consume()
+            self.assertEqual(first.index,1)
+            self.assertGreater(calls,1)

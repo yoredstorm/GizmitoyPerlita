@@ -278,6 +278,7 @@ class Turn(StrictModel):
     dialogue_latency_ms: int = 0
     dialogue_input_tokens: int = 0
     dialogue_output_tokens: int = 0
+    dialogue_attempts: int = 1
     character_profile_version: int | None = None
     voice_plan: VoicePlan | None = None
     audience_recall: AudienceRecall | None = None

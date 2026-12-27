@@ -19,7 +19,7 @@ from . import providers, speech, dynamics, planner, exporter
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.8.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.8.1")
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
 
@@ -241,7 +241,6 @@ async def prefetch_mode(episode_id: str, req: AudioMode):
     return episode.snapshot()
 
 def program_buffer(episode):
-    if not episode.is_podcast:raise HTTPException(409,"La reserva editorial está disponible para podcasts dialogados.")
     try:episode.require_plan()
     except ValueError as exc:raise HTTPException(409,str(exc)) from None
     if episode.program_buffer is None:episode.program_buffer=ProgramBuffer(episode)

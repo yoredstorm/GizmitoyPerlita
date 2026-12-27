@@ -1,0 +1,77 @@
+"""Compact Novita format; only complete speech is mandatory.
+
+Optional animation/voice fields are server-owned defaults. Never manufacture
+dialogue from reasoning tokens, repair a cut sentence, or speak invalid cues.
+"""
+from typing import get_args
+from .models import Acting, Dialogue, Emotion, Gesture, LookAt, Tone, Voice
+from .editorial_wire import EditorialResponseError, parse_response, required_text, _enum, _range
+from .dynamics import anchor_char, AUDIBLE
+
+SCHEMA = {
+    "text": "Intervención completa, 1–600 caracteres; obligatorio",
+    "tone": list(get_args(Tone)),
+    "emotion": list(get_args(Emotion)),
+    "gesture": list(get_args(Gesture)),
+    "pace": "0.75–1.25 (opcional)",
+    "energy": "0–1 (opcional)",
+    "pause_after_ms": "100–2000 (opcional)",
+    "listener_cue": {"after_text": "cita literal intermedia con puntuación", "text": "réplica breve o cadena vacía", "tone": "opcional", "emotion": "opcional", "gesture": "opcional"}
+}
+
+
+def mapping(v):
+    return v if isinstance(v,dict) else {}
+
+
+def acting(raw,genre,comment=False,listener=False):
+    raw=mapping(raw)
+    horror=genre=="horror"
+    return Acting(
+        emotion=_enum(raw.get("emotion"),get_args(Emotion),"worried" if horror else "curious"),
+        intensity=_range(raw.get("intensity"),.45 if listener else .65,0,1),
+        gesture=_enum(raw.get("gesture"),get_args(Gesture),"head_tilt" if listener else "look_around" if horror else "nod"),
+        look_at=_enum(raw.get("look_at"),get_args(LookAt),"chat" if comment and not listener else "other_host"),
+        ears=_enum(raw.get("ears"),("neutral","up","back"),"back" if horror else "up"),
+        tail=_enum(raw.get("tail"),("still","slow","fast"),"still" if horror else "slow"))
+
+
+def voice(raw,genre,speaker):
+    raw=mapping(raw)
+    horror=genre=="horror"
+    return Voice(
+        tone=_enum(raw.get("tone"),get_args(Tone),"tense" if horror else "warm",
+                   {"whispers":"whisper","susurro":"whisper","tenso":"tense","serio":"serious","curioso":"curious"}),
+        pace=_range(raw.get("pace"),.92 if horror else .97 if speaker=="gizmito" else 1.06,.75,1.25),
+        pitch=_enum(raw.get("pitch"),("low","normal","high"),"normal"),
+        energy=_range(raw.get("energy"),.45 if horror else .65,0,1),
+        pause_after_ms=_range(raw.get("pause_after_ms"),500 if horror else 350,100,2000,integer=True))
+
+
+def decode(data,speaker,context):
+    payload=parse_response(data)
+    finish=data["choices"][0].get("finish_reason")
+    if finish in {"content_filter","tool_calls","function_call"}:
+        raise EditorialResponseError("Novita no terminó una intervención de texto")
+    if finish=="length":
+        raise EditorialResponseError("se alcanzó el límite de tokens (finish_reason=length)",truncated=True)
+    raw=mapping(payload.get("dialogue")) if "text" not in payload and "dialogue" in payload else payload
+    text=required_text(raw.get("text"),"intervención",600)
+    genre=context.get("genre","casual");comment=bool(context.get("audience_comment"))
+    other="perlita" if speaker=="gizmito" else "gizmito"
+    performance=acting({**raw,**mapping(raw.get("performance"))},genre,comment)
+    spoken_voice=voice({**raw,**mapping(raw.get("voice"))},genre,speaker)
+    listener=acting(raw.get("listener"),genre,listener=True)
+    cue=None
+    kind=context.get("interaction_kind","none")
+    c=mapping(raw.get("listener_cue"))
+    excerpt=c.get("after_text");reply=c.get("text","")
+    if kind!="none" and isinstance(excerpt,str) and 0<len(excerpt)<=240 and isinstance(reply,str) and len(reply)<=100:
+        anchor=anchor_char(text,excerpt)
+        max_words=5 if kind=="reaction" else 12
+        if anchor is not None and text[:anchor].endswith(excerpt) and (kind not in AUDIBLE or 0<len(reply.split())<=max_words):
+            cue={"after_text":excerpt,"text":reply if kind in AUDIBLE else "",
+                 "performance":acting({**c,**mapping(c.get("performance"))},genre,listener=True),
+                 "voice":voice({**c,**mapping(c.get("voice"))},genre,other)}
+    return Dialogue(text=text,performance=performance,voice=spoken_voice,listener=listener,
+                    camera=_enum(raw.get("camera"),("two_shot","speaker_closeup","listener_closeup","wide"),"speaker_closeup" if comment else "two_shot"),listener_cue=cue)

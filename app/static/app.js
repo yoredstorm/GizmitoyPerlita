@@ -110,8 +110,9 @@ function renderBuffer(){
   const queued=b.kind==="queue";
   $("buffer-heading").textContent=queued?"RESERVA DE EMISIÓN":"PRÓXIMA INTERVENCIÓN";
   $("buffer-chat").hidden=!queued||!b.chat_status||b.chat_status==="idle";
-  $("buffer-work").hidden=!queued||(!b.generating_text&&!b.synthesizing);
-  $("buffer-work").textContent=[b.generating_text?"Texto en preparación":null,b.synthesizing?"Voz: "+b.synthesizing+" en proceso":null].filter(Boolean).join(" · ");
+  const reserveError=b.generation_error||b.reserve_audio_error;
+  $("buffer-work").hidden=!queued||(!b.generating_text&&!b.synthesizing&&!reserveError);
+  $("buffer-work").textContent=[b.generating_text?"Texto en preparación":null,b.synthesizing?"Voz: "+b.synthesizing+" en proceso":null,reserveError?"Reserva: "+reserveError:null].filter(Boolean).join(" · ");
   if(queued){
     const chatLabels={pending:"Comentario en espera",preparing:"Preparando respuesta en segundo plano",ready:"Respuesta lista · entra en la próxima pausa",responding:"Atendiendo comentario",voice_error:"Respuesta pendiente de voz"};
     $("buffer-chat").textContent=chatLabels[b.chat_status]||"";
@@ -121,7 +122,7 @@ function renderBuffer(){
     }
   }
   $("buffer-state").textContent=text;
-  $("buffer-state").title=b.audio_error||"";
+  $("buffer-state").title=b.audio_error||reserveError||"";
   $("buffer-dot").className="buffer-dot "+b.status;
   $("metric-prefetch").textContent=episode?.metrics.prefetched_turns||0;
   $("metric-gap").textContent=gapLast===null?"—":(gapLast/1000).toFixed(2)+" s";
@@ -131,7 +132,7 @@ function resetBufferClient(){
   pauseQueue();prefetchJob=null;
   gapStart=null;gapExpected=null;gapLast=null;gapTotal=0;gapCount=0;
 }
-function podcastQueue(){return episode?.config.source_mode==="podcast"&&episode?.plan?.approved;}
+function rollingQueue(){return !!episode&&(episode.config.source_mode!=="podcast"||episode.plan?.approved);}
 function pauseQueue(){
   clearTimeout(queuePollTimer);queuePollTimer=null;
   const job=queueSession;queueSession=null;
@@ -151,7 +152,7 @@ function pollQueue(job){
   },900);
 }
 function startQueue(retry=false){
-  if(!podcastQueue()||episode.status==="finished"||!episode.config.prefetch_enabled)return null;
+  if(!rollingQueue()||episode.status==="finished"||!episode.config.prefetch_enabled)return null;
   if(queueSession?.id===episode.id)return queueSession;
   const job={id:episode.id,cancelled:false,warmed:false,promise:null};
   queueSession=job;
@@ -176,18 +177,19 @@ async function waitQueue(manual=false){
     const data=await api("/episodes/"+job.id+"/buffer");
     if(job.cancelled||queueSession!==job)return false;
     acceptQueue(job,data);
-    if(data.head_ready&&(!initial||data.warmup_ready||data.generation_error||performance.now()>=deadline)){
+    if(data.head_ready&&(!initial||data.warmup_ready)){
       job.warmed=true;renderBuffer();return true;
     }
+    if(initial&&(data.generation_error||data.reserve_audio_error))throw new Error("No se completó la precarga: "+(data.generation_error||data.reserve_audio_error));
     if(data.status==="failed"&&!data.head_ready)throw new Error(data.audio_error||data.generation_error||"No se pudo preparar la reserva.");
-    if(performance.now()>=deadline)throw new Error("La reserva todavía no tiene una voz lista. Reintenta o desactiva la anticipación.");
+    if(performance.now()>=deadline)throw new Error("La precarga no alcanzó la reserva requerida a tiempo. Reintenta para completar la reserva.");
     await new Promise(resolve=>setTimeout(resolve,450));
   }
   return false;
 }
 function startPrefetch(force=false){
   if(!episode||(episode.plan&&!episode.plan.approved)||episode.status==="finished"||(!force&&(!playing||!episode.config.prefetch_enabled)))return null;
-  if(podcastQueue()&&episode.config.prefetch_enabled){
+  if(rollingQueue()&&episode.config.prefetch_enabled){
     const job=startQueue();return job?.promise||null;
   }
   const id=episode.id,index=episode.turns.length+1;
@@ -207,7 +209,7 @@ function startPrefetch(force=false){
   return job.promise;
 }
 async function awaitPrefetch(){
-  if(!episode||podcastQueue()&&episode.buffer?.kind==="queue")return;
+  if(!episode||rollingQueue()&&episode.buffer?.kind==="queue")return;
   const index=episode.turns.length+1;
   if(prefetchJob?.id===episode.id&&prefetchJob.index===index)await prefetchJob.promise;
   else if(episode.buffer?.status==="preparing")await startPrefetch(true);
@@ -593,13 +595,13 @@ async function advance(manual=false){
     const pending=pendingAudio();
     if(pending){
       if(!manual&&playing){
-        const job=podcastQueue()?startQueue(true):null;
+        const job=rollingQueue()?startQueue(true):null;
         if(job)job.warmed=true;else startPrefetch();
       }
       await playTurn(pending,manual||playing,false,!manual);return;
     }
     if(episode.status==="finished"){stopAuto(false);return;}
-    const queued=podcastQueue()&&episode.config.prefetch_enabled&&(!manual||episode.buffer?.kind==="queue");
+    const queued=rollingQueue()&&episode.config.prefetch_enabled&&(!manual||episode.buffer?.kind==="queue");
     let next;
     if(queued){
       if(!await waitQueue(manual))return;
@@ -653,7 +655,7 @@ $("setup").addEventListener("submit",async e=>{
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
   }catch(error){showError(error);}finally{settingUp=false;refreshControls();}
 });
-$("play").addEventListener("click",()=>{if(playing){stopAuto();return;}if(busy||previewBusy)return;unlockScene();playing=true;refreshControls();if(podcastQueue()&&episode.config.prefetch_enabled)startQueue(true);advance(false);});
+$("play").addEventListener("click",()=>{if(playing){stopAuto();return;}if(busy||previewBusy)return;unlockScene();playing=true;refreshControls();if(rollingQueue()&&episode.config.prefetch_enabled)startQueue(true);advance(false);});
 $("step").addEventListener("click",()=>{unlockScene();advance(true);});
 $("audio-toggle").addEventListener("change",async()=>{
   if(!episode||busy)return;const enabled=$("audio-toggle").checked;stopAuto();busy=true;refreshControls();

@@ -234,6 +234,36 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             assert not errors,errors
             print("Browser passed: precise provider-format error, preserved inputs, retry enabled and no partial episode",flush=True)
             page.close()
+            # Regression: the actual report was FREE GUIDE, not a podcast plan.
+            page=browser.new_page(viewport={"width":1440,"height":900})
+            requests=[];errors=[];warmups=[]
+            page.on("request",lambda req:requests.append((req.method,req.url)))
+            page.on("pageerror",lambda err:errors.append(str(err)))
+            def record_buffer(res):
+                if res.request.method=="GET" and res.url.endswith("/buffer") and res.ok:
+                    warmups.append(res.json())
+            page.on("response",record_buffer)
+            page.goto("http://127.0.0.1:8765/")
+            page.locator("#source-mode").select_option("guide")
+            page.locator("#title").fill("Perlita la berrinchuda")
+            page.locator("#guide").fill("Perlita tiene muchos juguetes y no quiere prestarle ninguno a Gizmito, pero en el fondo se quieren mucho.")
+            page.locator("#audio-create").check()
+            page.locator("#create").click()
+            page.wait_for_function("!document.getElementById('play').disabled")
+            page.locator("#play").click()
+            page.wait_for_function("document.querySelectorAll('.turn').length>=1",timeout=30000)
+            assert any(s["warmup_ready"] and s["ready_turns"]>=3 for s in warmups),warmups
+            assert page.locator("#buffer-heading").inner_text()=="RESERVA DE EMISIÓN"
+            page.wait_for_function("document.querySelectorAll('.turn').length>=2",timeout=30000)
+            eid=page.evaluate("sessionStorage.getItem('gp-episode')")
+            path="http://127.0.0.1:8765/api/episodes/"+eid
+            cur=page.request.get(path).json()
+            assert cur["config"]["source_mode"]=="guide"
+            assert all(t["prefetched"] and t["audio"] for t in cur["turns"])
+            assert not any(m=="POST" and (u==path+"/prepare" or u==path+"/step" or u.endswith("/audio")) for m,u in requests),requests
+            assert not errors,errors
+            print("Browser passed: free guide, strict pre-roll, no legacy prepare/step or on-demand audio",flush=True)
+            page.close()
             # Podcast auto mode uses rolling reserve, not the legacy
             # one-turn prepare. The audio is mocked; browser uses real playback.
             page=browser.new_page(viewport={"width":1440,"height":900})
