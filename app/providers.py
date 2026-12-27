@@ -1,4 +1,5 @@
 """Provider adapters. Credentials stay in the Python process."""
+import asyncio
 import json
 import logging
 import os
@@ -41,21 +42,71 @@ def credentials_ready():
 def latency(start):
     return round((perf_counter() - start) * 1000)
 
+RETRYABLE_STATUS={429,503}
+POST_ATTEMPTS=4
+
+def provider_error_name(response):
+    try:
+        data=response.json()
+    except ValueError:
+        return ""
+    if not isinstance(data,dict):
+        return ""
+    err=data.get("error")
+    candidates=[]
+    if isinstance(err,dict):
+        candidates.extend(err.get(key) for key in ("code","type","name"))
+    candidates.extend(data.get(key) for key in ("code","name","reason"))
+    for value in candidates:
+        if isinstance(value,str) and value.strip():
+            return value.strip()
+    return ""
+
+def retry_wait_seconds(response, attempt):
+    raw=response.headers.get("retry-after") or response.headers.get("Retry-After")
+    try:
+        wait=float(raw)
+    except (TypeError, ValueError):
+        wait=min(8.0, 1.5*(2**attempt))
+    return max(0.4, min(8.0, wait))
+
+def http_error_message(label, response):
+    status=response.status_code
+    name=provider_error_name(response).upper()
+    if status==429:
+        if "TOKEN" in name:
+            return f"{label}: alcanzó el límite temporal de tokens por minuto. Espera un momento y vuelve a intentarlo."
+        return f"{label}: alcanzó el límite temporal de peticiones. Espera un momento y vuelve a intentarlo."
+    if status in {401,403}:
+        return f"{label}: HTTP {status}. Revisa la clave o el saldo."
+    if status==503:
+        return f"{label}: el servicio no está disponible ahora. Espera un momento y vuelve a intentarlo."
+    return f"{label}: HTTP {status}. Revisa la clave, saldo o disponibilidad."
+
 async def post(label, url, secret_name, payload, timeout):
     key = os.getenv(secret_name)
     if not key:
         raise ProviderError(f"Falta configurar {secret_name}.")
-    try:
-        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
-            response = await client.post(url, headers={"Authorization": f"Bearer {key}"}, json=payload)
-    except (httpx.HTTPError, ImportError) as exc:
-        raise ProviderError(f"{label}: conexión no disponible ({type(exc).__name__}).") from None
-    if response.status_code != 200:
-        raise ProviderError(f"{label}: HTTP {response.status_code}. Revisa la clave, saldo o disponibilidad.")
-    try:
-        return response.json()
-    except ValueError:
-        raise ProviderError(f"{label}: la respuesta no es JSON.") from None
+    last=None
+    for attempt in range(POST_ATTEMPTS):
+        try:
+            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+                response = await client.post(url, headers={"Authorization": f"Bearer {key}"}, json=payload)
+        except (httpx.HTTPError, ImportError) as exc:
+            raise ProviderError(f"{label}: conexión no disponible ({type(exc).__name__}).") from None
+        if response.status_code==200:
+            try:
+                return response.json()
+            except ValueError:
+                raise ProviderError(f"{label}: la respuesta no es JSON.") from None
+        last=response
+        if response.status_code not in RETRYABLE_STATUS or attempt==POST_ATTEMPTS-1:
+            break
+        wait=retry_wait_seconds(response, attempt)
+        logger.warning("%s HTTP %s intento=%s espera=%.1fs causa=%s",
+                       label, response.status_code, attempt+1, wait, provider_error_name(response) or "sin_codigo")
+        await asyncio.sleep(wait)
+    raise ProviderError(http_error_message(label, last))
 
 def usage_int(usage, key):
     value = usage.get(key, 0) if isinstance(usage,dict) else 0
@@ -185,12 +236,12 @@ MODO PODCAST AUTÓNOMO: esta intervención NO es una lectura del guion. El prese
     ]
     input_tokens=output_tokens=0
     cause="respuesta no utilizable"
-    for attempt,budget in enumerate((4500,7500),1):
+    for attempt,budget in enumerate((8000,12000),1):
         data = await post("Novita", NOVITA_URL, "NOVITA_API_KEY", {
             "model": NOVITA_MODEL, "messages": messages,
             "response_format": {"type": "json_object"},
             "temperature": .7 if attempt==1 else .4, "max_tokens": budget,
-        }, 70)
+        }, 90)
         u=data.get("usage") if isinstance(data,dict) else {}
         input_tokens+=usage_int(u,"prompt_tokens");output_tokens+=usage_int(u,"completion_tokens")
         try:
@@ -254,8 +305,8 @@ async def review_story(source,adapted):
 def editorial_budget(request,slots,*,retry=False):
     # Estimate output plus headroom for DeepSeek's reasoning tokens. Avoid
     # making guide length alone the limit; number of lines also matters.
-    estimated=7500+sum(s["line_count"] for s in slots)*480+len(request.guide)//4
-    return 16000 if retry else min(16000,max(10000,estimated))
+    estimated=12000+sum(s["line_count"] for s in slots)*640+len(request.guide)//3
+    return 24000 if retry else min(24000,max(16000,estimated))
 
 
 def editorial_batches(request,slots):
@@ -338,18 +389,23 @@ async def generate_idea(req: IdeaRequest, profiles):
             "Prefiere podcast y story cuando la idea sea un relato. premise: 2 a 5 frases.")
     payload={"genre_preferido":genre,"pista_del_operador":hint,"perfiles":profiles}
     last_error=None
-    for attempt in range(2):
+    # DeepSeek spends a large share of the budget on reasoning tokens.
+    for attempt,budget in enumerate((8000,12000)):
         data=await post("Novita",NOVITA_URL,"NOVITA_API_KEY",{"model":NOVITA_MODEL,"messages":[
             {"role":"system","content":system},
             {"role":"user","content":json.dumps(payload,ensure_ascii=False)},
-        ],"response_format":{"type":"json_object"},"temperature":.8 if attempt==0 else .4,"max_tokens":700},70)
+        ],"response_format":{"type":"json_object"},"temperature":.8 if attempt==0 else .4,"max_tokens":budget},90)
         try:
             idea=IdeaDraft.model_validate(normalize_idea_payload(parse_json_content(data), req.genre))
             if req.genre: idea=idea.model_copy(update={"genre":req.genre})
             return idea
         except (ProviderError, ValidationError, TypeError, ValueError) as e:
             last_error=e
-            logger.warning("Idea Novita rechazada intento=%s causa=%s", attempt+1, type(e).__name__)
+            finish=(data.get("choices") or [{}])[0].get("finish_reason") if isinstance(data,dict) else None
+            logger.warning("Idea Novita rechazada intento=%s max_tokens=%s finish_reason=%s causa=%s",
+                           attempt+1, budget, finish, str(e)[:180])
+    if isinstance(last_error, ProviderError):
+        raise last_error
     raise ProviderError("Novita respondió, pero la idea no pasó la validación. Prueba otra vez o escribe la idea a mano.") from None
 
 
@@ -364,11 +420,11 @@ async def generate_story(req: StoryRequest, profiles):
     payload={"title":req.title,"premise":req.premise,"genre":req.genre,
              "source_kind":req.source_kind,"source_mode":req.source_mode,"perfiles":profiles}
     last_error=None
-    for attempt in range(2):
+    for attempt,budget in enumerate((12000,16000)):
         data=await post("Novita",NOVITA_URL,"NOVITA_API_KEY",{"model":NOVITA_MODEL,"messages":[
             {"role":"system","content":system},
             {"role":"user","content":json.dumps(payload,ensure_ascii=False)},
-        ],"response_format":{"type":"json_object"},"temperature":.7 if attempt==0 else .4,"max_tokens":2200},90)
+        ],"response_format":{"type":"json_object"},"temperature":.7 if attempt==0 else .4,"max_tokens":budget},120)
         try:
             parsed=parse_json_content(data)
             if isinstance(parsed.get("historia"), dict) and "guide" not in parsed:
@@ -380,7 +436,11 @@ async def generate_story(req: StoryRequest, profiles):
             return story.model_copy(update={"title":req.title})
         except (ProviderError, ValidationError, TypeError, ValueError) as e:
             last_error=e
-            logger.warning("Historia Novita rechazada intento=%s causa=%s", attempt+1, type(e).__name__)
+            finish=(data.get("choices") or [{}])[0].get("finish_reason") if isinstance(data,dict) else None
+            logger.warning("Historia Novita rechazada intento=%s max_tokens=%s finish_reason=%s causa=%s",
+                           attempt+1, budget, finish, str(e)[:180])
+    if isinstance(last_error, ProviderError):
+        raise last_error
     raise ProviderError("Novita respondió, pero la historia no pasó la validación. Prueba otra vez o pega el texto a mano.") from None
 
 

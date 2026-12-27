@@ -138,6 +138,34 @@ class StoryIdeaTests(unittest.TestCase):
         self.assertEqual(data["source_mode"], "podcast")
         self.assertEqual(data["genre"], "horror")
 
+    def test_live_idea_retries_when_reasoning_truncates_json(self):
+        truncated = {"choices": [{"finish_reason": "length", "message": {"content": "{\"title\": \"El ruido"}}], "usage": {}}
+        payload = {
+            "title": "El ruido del copiloto",
+            "premise": "Gizmito oye un ruido suave en la moto y Perlita propone mirar juntos sin bajarse.",
+            "genre": "casual",
+            "source_kind": "story",
+            "source_mode": "podcast",
+        }
+        complete = {"choices": [{"finish_reason": "stop", "message": {"content": __import__("json").dumps(payload)}}], "usage": {}}
+        jev = {"answers": {"safety": {"choice": "safe"}, "coherence": {"choice": "coherent"}}, "usage": {}}
+        with patch.object(providers, "credentials_ready", return_value=(True, True)), \
+             patch.object(providers, "post", new=AsyncMock(side_effect=[truncated, complete, jev])) as post:
+            r = self.client.post("/api/ideas", json={"mode": "live", "genre": "casual"})
+        self.assertEqual(r.status_code, 200, r.text)
+        self.assertEqual(r.json()["title"], "El ruido del copiloto")
+        self.assertEqual(post.await_args_list[0].args[3]["max_tokens"], 8000)
+        self.assertEqual(post.await_args_list[1].args[3]["max_tokens"], 12000)
+
+    def test_live_idea_reports_token_limit_instead_of_generic_validation(self):
+        truncated = {"choices": [{"finish_reason": "length", "message": {"content": "{\"title\": \"El ruido"}}], "usage": {}}
+        with patch.object(providers, "credentials_ready", return_value=(True, True)), \
+             patch.object(providers, "post", new=AsyncMock(return_value=truncated)):
+            r = self.client.post("/api/ideas", json={"mode": "live", "genre": "casual"})
+        self.assertEqual(r.status_code, 502)
+        self.assertIn("límite de tokens", r.json()["detail"])
+        self.assertNotIn("no pasó la validación", r.json()["detail"])
+
     def test_idea_hint_accepts_workshop_length(self):
         hint = "Perlita no quiere prestar sus juguetes. " * 20
         self.assertGreater(len(hint), 400)

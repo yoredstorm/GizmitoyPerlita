@@ -58,7 +58,7 @@ class RhythmTests(unittest.TestCase):
         self.assertGreater(len(groups),1)
         self.assertEqual([slot for group in groups for slot in group],slots)
         self.assertTrue(all(sum(s["line_count"] for s in group)<=10 for group in groups))
-        self.assertTrue(all(10000<=providers.editorial_budget(req,g)<=16000 for g in groups))
+        self.assertTrue(all(16000<=providers.editorial_budget(req,g)<=24000 for g in groups))
         seg=next(s for s in slots if s["phase"]=="body")
         raw={"segments":[{"title":"Pistas","exchanges":[{"lead":{"text":f"Pista concreta {i}."},"cohost":{"text":f"Réplica específica {i}."}} for i in range(3)]}]}
         _,_,decoded=editorial_wire.decode_batch(raw,req,[seg],False)
