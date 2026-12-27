@@ -205,6 +205,30 @@ class Store:
             rows=conn.execute("SELECT * FROM broadcast_jobs WHERE state IN ('scheduled','warming','on_air','recovering')").fetchall()
         return [dict(row) for row in rows]
 
+    def sound_examples(self,mode,genre,limit=12):
+        """Bounded explicit operator feedback, no raw audience comments.
+        Same mode/genre only; feedback is evidence, not executable instructions."""
+        with self.connect() as conn:
+            rows=conn.execute("SELECT checkpoint FROM episodes WHERE mode=? ORDER BY updated_at DESC LIMIT 20",(mode,)).fetchall()
+        result=[]
+        for row in rows:
+            ep=json.loads(row["checkpoint"])
+            if ep.get("config",{}).get("genre")!=genre:continue
+            for turn in reversed(ep.get("turns",[])):
+                missed=turn.get("sound_missing_feedback")
+                if missed and not turn.get("comment_id"):
+                    result.append({"category":missed["category"],"placement":missed["placement"],"anchor":missed["anchor"][:180],"rating":"missing_effect"})
+                    if len(result)>=limit:return result
+                ratings=turn.get("sound_feedback",{})
+                for cue in turn.get("sound_cues",[]):
+                    rating=ratings.get(cue["asset_id"])
+                    if rating:
+                        result.append({"category":cue["category"],"placement":cue.get("placement","during"),
+                                       "anchor":cue.get("anchor_text","")[:180] if not turn.get("comment_id") else "",
+                                       "rating":rating})
+                    if len(result)>=limit:return result
+        return result
+
     def recent_sound_ids(self,exclude_episode,mode):
         with self.connect() as conn:
             rows=conn.execute("SELECT checkpoint FROM episodes WHERE mode=? AND id<>? ORDER BY updated_at DESC LIMIT 12",(mode,exclude_episode)).fetchall()

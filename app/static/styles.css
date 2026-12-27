@@ -427,3 +427,14 @@ footer{max-width:1570px;margin:auto;padding:0 clamp(16px,3vw,40px) 24px;display:
 #server-schedule{max-width:100%;background:#32323e;color:#fff;border:1px solid #63636d;border-radius:6px;padding:7px;font:inherit}
 #server-player{width:100%;margin-top:.5rem}
 #server-state{font-size:.82rem;line-height:1.4}
+
+.sound-monitor{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;color:#c6beb8;font-size:12px;padding:8px 0}
+.sound-monitor .sound-active{color:#f7c66a;font-weight:700}
+.timeline-segment.sound-segment{background:#cd963c;opacity:.92}
+.sound-detail{border-top:1px solid var(--line);padding:9px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.sound-detail p{margin:3px 0}.sound-detail select{max-width:100%;width:auto}
+.plan-sound{margin-top:8px;padding:8px 10px;border-left:2px solid #cd963c;background:#cd963c12}
+.plan-sound p{margin:3px 0}
+#sound-level-value{float:right;font-weight:600}
+
+.sound-missing{border-top:1px solid var(--line);padding:10px 0}.sound-missing summary{cursor:pointer;font-size:13px;font-weight:650}.sound-missing .sound-detail input{width:100%;max-width:100%}

@@ -20,12 +20,12 @@ from .live_buffer import ProgramBuffer
 from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
-                     IdeaRequest, StoryRequest)
+                     IdeaRequest, StoryRequest, SoundDirection)
 from . import providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.0.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.0.1")
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
 broadcasts: dict[str,Broadcast]={}
@@ -105,6 +105,31 @@ async def broadcast_stream(episode_id:str):
 class PlaybackReport(StrictModel):
     event: Literal["started","ended"]
     media_id: str | None = None
+
+class SoundRating(StrictModel):
+    asset_id: str
+    rating: Literal["correct","too_quiet","too_loud","wrong_effect","wrong_timing"]
+
+@app.post("/api/episodes/{episode_id}/turns/{index}/sound-feedback")
+async def rate_sound(episode_id:str,index:int,req:SoundRating):
+    ep=get_episode(episode_id)
+    async with ep.lock:
+        turn=get_turn(ep,index)
+        if not any(c.asset_id==req.asset_id for c in turn.sound_cues):raise HTTPException(404,"Efecto no encontrado en ese turno.")
+        turn.sound_feedback[req.asset_id]=req.rating
+        ep.store.save_episode(ep)
+    return {"asset_id":req.asset_id,"rating":req.rating}
+
+
+@app.post("/api/episodes/{episode_id}/turns/{index}/sound-missing")
+async def rate_missing_sound(episode_id:str,index:int,req:SoundDirection):
+    ep=get_episode(episode_id)
+    async with ep.lock:
+        turn=get_turn(ep,index)
+        if turn.dialogue.text.count(req.anchor)!=1:raise HTTPException(422,"Selecciona una frase exacta que aparezca una sola vez en la intervención.")
+        turn.sound_missing_feedback=req
+        ep.store.save_episode(ep)
+    return req
 
 @app.get("/api/sounds")
 async def sounds():
@@ -252,7 +277,7 @@ async def create(req: EpisodeRequest):
     episode = Episode(req,store=store)
     if episode.is_podcast:
         try:
-            episode.set_plan(await planner.create_plan(req,store.profiles()))
+            episode.set_plan(await planner.create_plan(req,store.profiles(),sound_feedback=store.sound_examples(req.mode,req.genre) if req.sound_enabled else None))
         except providers.ProviderError as e:
             raise HTTPException(502,str(e)) from None
         except ValueError as e:
@@ -315,7 +340,7 @@ async def regenerate_plan(episode_id:str,req:PlanApproval):
     episode=get_episode(episode_id)
     async with episode.lock:
         editable_plan(episode,req.expected_revision)
-        try:updated=await planner.create_plan(episode.request,episode.store.profiles(),episode.plan.revision+1)
+        try:updated=await planner.create_plan(episode.request,episode.store.profiles(),episode.plan.revision+1,sound_feedback=episode.store.sound_examples(episode.request.mode,episode.request.genre) if episode.request.sound_enabled else None)
         except providers.ProviderError as e:raise HTTPException(502,str(e)) from None
         except ValueError as e:raise HTTPException(422,str(e)) from None
         persist_plan(episode,updated)
@@ -329,7 +354,7 @@ async def refine_plan(episode_id:str,req:PlanRefine):
         instruction=req.instruction.strip()
         if len(instruction)<3:
             raise HTTPException(422,"Escribe una indicación de al menos tres caracteres para afinar el guion.")
-        try:updated=await planner.create_plan(episode.request,episode.store.profiles(),episode.plan.revision+1,instruction)
+        try:updated=await planner.create_plan(episode.request,episode.store.profiles(),episode.plan.revision+1,instruction,sound_feedback=episode.store.sound_examples(episode.request.mode,episode.request.genre) if episode.request.sound_enabled else None)
         except providers.ProviderError as e:raise HTTPException(502,str(e)) from None
         except ValueError as e:raise HTTPException(422,str(e)) from None
         persist_plan(episode,updated)

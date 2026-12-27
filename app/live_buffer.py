@@ -324,14 +324,14 @@ class ProgramBuffer:
                 # to autonomous delivery once the reserve has recovered.
                 force=bool(self.started and self.ep.is_autonomous and count<2 and seconds<LOW_SECONDS and self.ep.request.audio_enabled)
                 try:
-                    draft=await p._build(force_script=force)
+                    draft=await p._build(force_script=force,allow_sound_lookup=not (self.started and seconds<LOW_SECONDS))
                 except providers.DialogueFormatError:
                     # One bounded recovery while cached voices keep playing.
                     # Do not publish fabricated dialogue or bypass moderation.
                     log.warning("Reintentando producción de una intervención incompleta; reserva=%s turnos",count)
                     await asyncio.sleep(1.5)
                     if not self.active or self.closed or self.ep.complete:return
-                    draft=await p._build(force_script=force)
+                    draft=await p._build(force_script=force,allow_sound_lookup=not (self.started and seconds<LOW_SECONDS))
                 if self.closed or self.ep.complete:return
                 self.prune()
                 expected=self.keys_remaining()[len(self.main):]

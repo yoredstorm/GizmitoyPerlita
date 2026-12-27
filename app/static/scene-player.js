@@ -66,6 +66,16 @@ export class ScenePlayer {
     }
     return this.assetCache.get(id);
   }
+  stopEffectPreview(){
+    if(this.effectPreview){try{this.effectPreview.stop();}catch{}this.effectPreview.disconnect();this.effectPreview=null;}
+  }
+  async previewEffect(id,level=1){
+    this.stopEffectPreview();await this.unlock();
+    const buffer=await this.effectBuffer(id);if(!buffer)throw new Error("No se pudo cargar el efecto.");
+    const source=this.clock.createBufferSource(),gain=this.clock.createGain();
+    source.buffer=buffer;gain.gain.value=level;source.connect(gain);gain.connect(this.master);
+    this.effectPreview=source;source.onended=()=>{source.disconnect();gain.disconnect();if(this.effectPreview===source)this.effectPreview=null;};source.start();
+  }
   async decodeUrl(url){
     const res=await fetch(url);
     if(!res.ok)throw new Error("No se pudo cargar una pista de la escena.");

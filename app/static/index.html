@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c0d11">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=1.0.0">
+  <link rel="stylesheet" href="/styles.css?v=1.0.1">
 </head>
 <body>
 <header class="masthead">
@@ -78,7 +78,8 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <label for="voice-direction">Actuación vocal</label><select id="voice-direction"><option value="expressive" selected>Expresiva · Eleven v4</option><option value="classic">Clásica · voz habitual</option></select>
           <label class="switch-line" for="audio-create"><input type="checkbox" id="audio-create"><span>Generar voces con ElevenLabs<small>Consume créditos de audio.</small></span></label>
           <label class="switch-line" for="fluid-create"><input type="checkbox" id="fluid-create" checked><span>Dirección conversacional fluida<small>Intenciones, estado emocional y cesión de palabra.</small></span></label>
-          <label class="switch-line" for="sound-create"><input type="checkbox" id="sound-create" checked><span>Dirección sonora local<small>Efectos reutilizables de ElevenLabs, sin créditos adicionales.</small></span></label>
+          <label class="switch-line" for="sound-create"><input type="checkbox" id="sound-create" checked><span>Dirección sonora inteligente<small>La IA elige efectos y momentos; audios locales sin nuevos créditos de ElevenLabs.</small></span></label>
+          <label for="sound-level">Presencia sonora <span id="sound-level-value">100%</span></label><input type="range" id="sound-level" min="0" max="100" value="100" aria-label="Presencia sonora en emisión y exportación">
           <label class="switch-line" for="memory-create"><input type="checkbox" id="memory-create"><span>Recuerdos de ficción entre episodios<small>Solo historias aprobadas, no comentarios privados.</small></span></label>
           <button type="submit" id="create" class="button primary">Preparar episodio <span aria-hidden="true">→</span></button>
         </div>
@@ -136,6 +137,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <audio id="server-player" controls preload="none" hidden></audio>
         </details>
         <div class="scene-status"><span id="scene-mode">Conversación clásica</span><strong id="scene-now">Sin escena</strong><span><b id="metric-scenes">0</b> interacciones</span></div>
+        <div class="sound-monitor"><span id="sound-live">Dirección sonora en espera</span><span><b id="metric-sounds">0</b> efectos preparados</span></div>
       </section>
       <aside class="paper live-chat"><div class="section-head"><div><p class="kicker">AUDIENCIA EN VIVO</p><h2>Chat simulado</h2></div><span class="count" id="chat-count">0 pendientes</span></div>
         <form id="comment-form"><div class="chat-fields"><label for="comment-name">Espectador<input id="comment-name" maxlength="50" placeholder="Carlos" required></label><label for="comment-text">Mensaje<textarea id="comment-text" rows="2" maxlength="500" placeholder="¿Gizmito tiene licencia?" required></textarea></label></div><button type="submit" class="button primary" id="send-comment" disabled>Enviar comentario <span aria-hidden="true">↗</span></button></form>
@@ -152,8 +154,8 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
         <button id="download-plain" type="button" class="button outline">Solo texto TXT</button>
         <button id="copy-transcript" type="button" class="button outline">Copiar diálogo</button>
         <button id="complete-voices" type="button" class="button outline" hidden>Generar voces faltantes</button>
-        <button id="download-mp3" type="button" class="button primary" disabled>Descargar MP3 limpio</button>
-        <button id="download-live-mix" type="button" class="button outline" disabled>MP3 mezcla en vivo</button>
+        <button id="download-mp3" type="button" class="button outline" disabled>MP3 solo voces</button>
+        <button id="download-live-mix" type="button" class="button primary" disabled>MP3 con efectos</button>
       </div>
       <details open><summary>Transcripción completa</summary><textarea id="final-transcript" rows="8" readonly aria-label="Transcripción completa"></textarea></details>
       <p id="delivery-hint" class="hint"></p>
@@ -189,7 +191,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <section class="paper"><div id="archive-list"><p class="empty">Aún no hay episodios guardados.</p></div></section>
   </section>
 </main>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.0.0</span></footer>
-<script type="module" src="/app.js?v=1.0.0"></script>
+<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.0.1</span></footer>
+<script type="module" src="/app.js?v=1.0.1"></script>
 </body>
 </html>

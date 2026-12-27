@@ -198,6 +198,25 @@ class VocalBeat(StrictModel):
     start_char: int = Field(ge=1,le=599)
     tone: Tone
 
+SoundCategory = Literal["applause","laughter","rain","wind","creak","footsteps","thunder","heartbeat","knock","chime","room_tone","rustle"]
+SoundPlacement = Literal["before","during","after"]
+
+class SoundDirection(StrictModel):
+    category: SoundCategory
+    anchor: clean(1,240)
+    placement: SoundPlacement = "during"
+    intensity: Literal["subtle","normal","accent"] = "normal"
+    reason: clean(0,240) = ""
+
+class SoundReport(StrictModel):
+    source: Literal["off","novita_dialogue","novita_script","novita_director","local_fallback","demo"] = "off"
+    status: Literal["off","planned","silence","ready","partial","omitted"] = "off"
+    reason: str = ""
+    latency_ms: int = Field(default=0,ge=0)
+    input_tokens: int = Field(default=0,ge=0)
+    output_tokens: int = Field(default=0,ge=0)
+    warnings: list[str] = Field(default_factory=list,max_length=8)
+
 class Dialogue(StrictModel):
     text: clean(1, 600)
     performance: Acting
@@ -206,6 +225,7 @@ class Dialogue(StrictModel):
     camera: Literal["two_shot", "speaker_closeup", "listener_closeup", "wide"]
     listener_cue: ListenerCue | None = None
     vocal_beats: list[VocalBeat] = Field(default_factory=list,max_length=2)
+    sound_design: list[SoundDirection] | None = Field(default=None,max_length=2)
 
 class Comment(StrictModel):
     platform: Literal["sim","youtube","twitch","tiktok","external"] = "sim"
@@ -223,6 +243,7 @@ class Decision(StrictModel):
     interaction: InteractionKind = "none"
     interaction_reason: str | None = None
     floor: Literal["handoff","hold"] | None = None
+    sound_intent: Literal["silence","ambience","punctuate","reaction"] | None = None
     intent: ConversationIntent | None = None
     intent_confidence: float | None = Field(default=None,ge=0,le=1)
     intent_probabilities: dict[str,float] = Field(default_factory=dict)
@@ -278,6 +299,7 @@ class ScriptLine(StrictModel):
     pause_after_ms: int = Field(default=450, ge=100, le=2000)
     reaction_text: clean(0, 80) = ""
     reaction_anchor: clean(0, 200) = ""
+    sound_design: list[SoundDirection] | None = Field(default=None,max_length=2)
 
 class ScriptSegment(StrictModel):
     phase: Literal["opening","body","closing"]
@@ -324,8 +346,16 @@ class SoundCue(StrictModel):
     anchor_char: int = Field(default=0,ge=0)
     start_ms: int = Field(default=0,ge=0)
     duration_ms: int = Field(ge=0)
-    gain: float = Field(ge=0,le=.35)
+    gain: float = Field(ge=0,le=20)
     bed: bool = False
+    anchor_end_char: int | None = Field(default=None,ge=0)
+    anchor_text: str = ""
+    placement: SoundPlacement = "during"
+    intensity: Literal["subtle","normal","accent"] = "normal"
+    reason: str = ""
+    timing: Literal["planned","exact","boundary","legacy"] = "legacy"
+    hold_ms: int = Field(default=0,ge=0,le=2000)
+
 
 class Turn(StrictModel):
     schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"] = "1.1"
@@ -359,6 +389,9 @@ class Turn(StrictModel):
     airing_started_at: str | None = None
     airing_completed_at: str | None = None
     sound_cues: list[SoundCue] = Field(default_factory=list,max_length=2)
+    sound_report: SoundReport = Field(default_factory=SoundReport)
+    sound_feedback: dict[str,Literal["correct","too_quiet","too_loud","wrong_effect","wrong_timing"]] = Field(default_factory=dict)
+    sound_missing_feedback: SoundDirection | None = None
     studio_mix: bool = False
     character_state: dict = Field(default_factory=dict)
     created_at: str

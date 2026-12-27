@@ -85,7 +85,7 @@ def _range(value,default,lo,hi,integer=False):
     return round(n) if integer else n
 
 
-def decode_line(raw,speaker,slot,genre,agile=False):
+def decode_line(raw,speaker,slot,genre,agile=False,sound_enabled=False):
     # Plain text is sufficient. Invalid optional acting data never discards
     # an otherwise complete editorial line.
     if isinstance(raw,str):raw={"text":raw}
@@ -109,7 +109,9 @@ def decode_line(raw,speaker,slot,genre,agile=False):
     anchor=optional_text(raw.get("reaction_anchor"),"",200)
     if not reaction or not anchor or anchor not in text or len(reaction.split())>12:
         reaction=anchor=""
+    from . import sound_prompt
     return ScriptLine(speaker=speaker,text=text,tone=tone,emotion=emotion,gesture=gesture,
+                      sound_design=sound_prompt.decode(raw.get("sound_design"),text) if sound_enabled else None,
                       pace=pace,pause_after_ms=pause,reaction_text=reaction,reaction_anchor=anchor)
 
 
@@ -149,7 +151,7 @@ def decode_batch(payload,request,slots,require_summary=True):
         title=optional_text(item.get("title"),{"opening":"Apertura","body":f"Desarrollo {index-1}","closing":"Cierre"}[phase],120)
         objective=optional_text(item.get("objective"),"Desarrollar el tema con ambos presentadores.",400)
         segments.append(ScriptSegment(phase=phase,source_index=slot["source_index"],title=title,objective=objective,
-                        lines=[decode_line(line,who,index,request.genre,request.podcast_rhythm!="classic") for line,who in zip(lines,speakers)]))
+                        lines=[decode_line(line,who,index,request.genre,request.podcast_rhythm!="classic",request.sound_enabled) for line,who in zip(lines,speakers)]))
     return summary,caveats,segments
 
 

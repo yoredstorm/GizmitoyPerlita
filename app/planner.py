@@ -197,14 +197,14 @@ def dialog_from_line(line,genre,kind):
                        voice=Voice(tone="whisper" if genre=="horror" else "curious",pace=.88 if genre=="horror" else 1,
                                    pitch="normal",energy=.4,pause_after_ms=180))
     return Dialogue(text=line.text,performance=performance,voice=voice,listener=listener,
-                    camera="two_shot",listener_cue=cue)
+                    camera="two_shot",listener_cue=cue,sound_design=line.sound_design)
 
 
-async def create_plan(request,profiles,revision=1,instruction=""):
+async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=None):
     from . import providers
     blocks=source_blocks(request)
     if request.mode=="live":
-        draft,model,i,o=await providers.generate_podcast_plan(request,blocks,profiles,instruction)
+        draft,model,i,o=await providers.generate_podcast_plan(request,blocks,profiles,instruction,**({"sound_feedback":sound_feedback} if sound_feedback else {}))
         review,note,ri,ro=await providers.review_editorial(request,blocks,draft)
         provider="novita"
     else:
