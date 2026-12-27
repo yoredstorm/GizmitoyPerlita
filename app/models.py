@@ -13,6 +13,7 @@ Mode = Literal["demo", "live"]
 SourceMode = Literal["guide", "story_read", "story_adapt", "podcast"]
 SourceKind = Literal["story","topic","factual"]
 VoiceDirection = Literal["classic","expressive"]
+PodcastRhythm = Literal["classic","dynamic","extended"]
 Genre = Literal["casual", "horror", "comedy", "debate", "storytelling", "audience"]
 InteractionKind = Literal["none", "interrupt", "reaction", "overlap", "nonverbal", "suspense_pause"]
 
@@ -35,6 +36,7 @@ class EpisodeRequest(StrictModel):
     narrator: Character = "gizmito"
     source_kind: SourceKind = "topic"
     voice_direction: VoiceDirection = "classic"
+    podcast_rhythm: PodcastRhythm = "classic"  # preserve stored v0.5 plans
 
     @model_validator(mode="after")
     def validate_source(self):
@@ -221,7 +223,7 @@ class ScriptSegment(StrictModel):
     title: clean(1, 120)
     objective: clean(1, 400)
     source_index: int | None = Field(default=None, ge=1)
-    lines: list[ScriptLine] = Field(min_length=2,max_length=2)
+    lines: list[ScriptLine] = Field(min_length=2,max_length=6)
 
 class PlanDraft(StrictModel):
     summary: clean(1, 1600)
@@ -246,7 +248,7 @@ class EditorialPlan(StrictModel):
 class ScriptReference(StrictModel):
     revision: int = Field(ge=1)
     segment_index: int = Field(ge=1)
-    line_index: int = Field(ge=1,le=2)
+    line_index: int = Field(ge=1,le=6)
     source_index: int | None = None
 
 class Turn(StrictModel):

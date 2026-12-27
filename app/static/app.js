@@ -72,7 +72,7 @@ function refreshControls(){
   $("archive-new").disabled=busy||posting||settingUp;
   $("create").disabled=!!episode||settingUp||!config;
   $("create").textContent=settingUp?($("mode").value==="live"&&$("source-mode").value==="podcast"?"Preparando guion con IA…":"Preparando episodio…"):"Preparar episodio →";
-  for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","audio-create"]) $(id).disabled=!!episode||settingUp;
+  for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","podcast-rhythm","audio-create"]) $(id).disabled=!!episode||settingUp;
   if(!episode&&!config?.elevenlabs_configured)$("audio-create").disabled=true;
   if(!config)$("mode").disabled=true;
   renderSourceControls();
@@ -92,7 +92,7 @@ function refreshControls(){
   const label=settingUp?"Preparando episodio…":busy?"Generando…":awaiting?"Guion por aprobar":playing?"En marcha":episode?.status==="finished"?"Episodio terminado":episode?"En pausa":"Sin episodio";
   status.replaceChildren(dot,document.createTextNode(label));
   document.querySelectorAll(".profile-preview-button").forEach(b=>b.disabled=previewBusy||busy||!config?.elevenlabs_configured);
-  renderBuffer();updatePlanButtons();
+  renderBuffer();updatePlanButtons();renderDelivery();
 }
 function renderBuffer(){
   const b=episode?.buffer||{status:"idle"};
@@ -157,6 +157,9 @@ function renderSourceControls(){
   $("narrator-option").hidden=!(story||podcast);
   $("source-kind-option").hidden=!podcast;
   $("turns-option").hidden=story||podcast;
+  $("podcast-rhythm-option").hidden=!podcast;
+  const rhythm=$("podcast-rhythm").value;
+  $("rhythm-hint").textContent=rhythm==="classic"?"Dos intervenciones principales por bloque.":rhythm==="dynamic"?"Cuatro réplicas ágiles por bloque. Se generan por lotes cuando hace falta.":"Seis réplicas por bloque para explorar más ideas; aumenta el número de síntesis de voz.";
   $("narrator-label").textContent=podcast?"Conductor principal · ambos conversan":"Narrador principal";
   for(const option of $("narrator").options)option.textContent=podcast?(option.value==="gizmito"?"Gizmito inicia":"Perlita inicia"):(option.value==="gizmito"?"Gizmito · Perlita reacciona":"Perlita · Gizmito reacciona");
   $("guide").required=!podcast||kind==="story";
@@ -184,7 +187,7 @@ function renderPlan(){
   panel.open=!plan.approved;
   const edit=!plan.approved&&!episode.turns.length;
   const labels={grounded:"Fidelidad y naturalidad revisadas",needs_revision:"Requiere revisión",unavailable:"Revisión no disponible",demo:"Ensayo SIN IA"};
-  $("plan-status").textContent=(plan.approved?"Aprobado":"Borrador")+" · v"+plan.revision+" · "+labels[plan.review]+" · "+(plan.draft.segments.length*2)+" intervenciones previstas";
+  $("plan-status").textContent=(plan.approved?"Aprobado":"Borrador")+" · v"+plan.revision+" · "+labels[plan.review]+" · "+(plan.draft.segments.reduce((n,s)=>n+s.lines.length,0))+" intervenciones previstas";
   const root=$("plan-content");root.replaceChildren();
   const isDemo=episode.config.mode==="demo";
   const warning=el("div",isDemo?"ENSAYO SIN IA. Estas líneas son extractos y plantillas; no representan la capacidad de DeepSeek. "+(config?.live_available?"Usa «Rehacer esta pauta con IA» para obtener un guion interpretado.":"Configura Novita y JEV para preparar un guion real."):plan.review_note,
@@ -215,7 +218,14 @@ function renderPlan(){
         const g=el("label",label),select=el("select");for(const [value,display] of Object.entries(map)){const o=el("option",display);o.value=value;select.append(o);}
         select.value=l[key];select.disabled=!edit;select.addEventListener("change",()=>{l[key]=select.value;dirty();});g.append(select);controls.append(g);
       }
-      row.append(controls);block.append(row);
+      row.append(controls);
+      const acting=el("details",undefined,"plan-source");
+      acting.append(el("summary",l.reaction_text?"Interrupción prevista: "+l.reaction_text:"Ritmo y reacción opcional"));
+      const timing=el("label","Pausa después (ms)"),pause=el("input");pause.type="number";pause.min=100;pause.max=2000;pause.step=10;pause.value=l.pause_after_ms;pause.disabled=!edit;
+      pause.addEventListener("change",()=>{l.pause_after_ms=Math.min(2000,Math.max(100,Number(pause.value)||450));pause.value=l.pause_after_ms;dirty();});timing.append(pause);
+      acting.append(timing,field("Réplica breve del oyente",l.reaction_text||"",v=>l.reaction_text=v,1,80),
+        field("Frase exacta tras la cual interviene",l.reaction_anchor||"",v=>l.reaction_anchor=v,2,200));
+      row.append(acting);block.append(row);
     }
     root.append(block);
   }
@@ -522,7 +532,7 @@ $("scene-play").addEventListener("click",async()=>{
   try{await scene.unlock();await scene.play();}catch(error){showError(error);}
 });
 player.addEventListener("error",()=>{if(track){stopAuto(false);showError("No se pudo reproducir el audio guardado. Puedes reintentar desde el turno.");}});
-for(const id of ["source-mode","source-kind","mode","genre"])$(id).addEventListener("change",renderSourceControls);
+for(const id of ["source-mode","source-kind","mode","genre","podcast-rhythm"])$(id).addEventListener("change",renderSourceControls);
 $("guide").addEventListener("input",renderSourceControls);
 $("plan-approve").addEventListener("click",()=>planAction("approve"));
 $("plan-save").addEventListener("click",()=>planAction("save"));
@@ -536,7 +546,7 @@ $("plan-use-ai").addEventListener("click",()=>{
 $("setup").addEventListener("submit",async e=>{
   e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;refreshControls();
   try{
-    const next=await api("/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value});
+    const next=await api("/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value});
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
   }catch(error){showError(error);}finally{settingUp=false;refreshControls();}
 });
@@ -588,6 +598,66 @@ $("alignment").addEventListener("click",async()=>{
   }catch(error){showError(error);}
 });
 $("copy").addEventListener("click",async()=>{try{await navigator.clipboard.writeText($("json").textContent);toast("JSON copiado");}catch{showError("No se pudo copiar. Selecciona el JSON manualmente.");}});
+function finishedText(labeled=true){
+  if(!episode)return "";
+  const entries=[];
+  for(const t of episode.turns){
+    const i=t.interaction;
+    if(i?.text&&i.audio&&t.timeline?.some(e=>e.channel==="listener")){
+      const cut=i.after_char,chars=Array.from(t.dialogue.text);
+      entries.push([t.speaker,chars.slice(0,cut).join("")],[i.character,i.text],[t.speaker,chars.slice(cut).join("")]);
+    }else entries.push([t.speaker,t.dialogue.text]);
+  }
+  return entries.filter(([,txt])=>txt.trim()).map(([who,txt])=>(labeled?hostName(who)+": ":"")+txt.trim()).join("\n\n")+"\n";
+}
+function renderDelivery(){
+  const done=episode?.status==="finished",panel=$("episode-delivery");
+  panel.hidden=!done;
+  if(!done)return;
+  const count=episode.turns.length,missing=episode.turns.filter(t=>!t.audio).length;
+  const status=count+" intervenciones · "+(count-missing)+"/"+count+" audios guardados";
+  $("delivery-status").textContent=status;
+  const text=finishedText();
+  if($("final-transcript").value!==text)$("final-transcript").value=text;
+  $("download-mp3").disabled=busy||playing||previewBusy||!!missing||!config?.audio_export_available;
+  $("complete-voices").hidden=!missing||!config?.elevenlabs_configured;
+  $("complete-voices").disabled=busy||playing||previewBusy;
+  $("complete-voices").textContent="Generar "+missing+" voces faltantes";
+  $("delivery-hint").textContent=!config?.audio_export_available?"Para exportar MP3 instala FFmpeg o reconstruye el contenedor. El TXT ya está disponible.":
+    missing?"Puedes descargar el texto sin gastar créditos. Generar las voces pendientes usa ElevenLabs; el MP3 reutiliza todas las pistas guardadas.":"El MP3 combina las voces, reacciones, pausas y superposiciones guardadas, sin nuevas síntesis ni tiempos muertos de red.";
+}
+async function downloadEpisode(kind){
+  if(!episode||episode.status!=="finished"||busy)return;
+  const id=episode.id,isAudio=kind==="audio-completo";
+  clearError();
+  if(isAudio){busy=true;refreshControls();$("download-mp3").textContent="Mezclando MP3…";}
+  try{
+    const blob=await api("/episodes/"+id+"/"+kind,"GET",undefined,true);
+    const url=URL.createObjectURL(blob),a=el("a");a.href=url;a.download="episodio-"+id+(isAudio?".mp3":".txt");document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+  }catch(error){showError(error);}
+  finally{if(isAudio){busy=false;$("download-mp3").textContent="Descargar MP3 completo";refreshControls();}}
+}
+$("download-txt").addEventListener("click",()=>downloadEpisode("transcript?style=dialogue"));
+$("download-plain").addEventListener("click",()=>downloadEpisode("transcript?style=plain"));
+$("download-mp3").addEventListener("click",()=>downloadEpisode("audio-completo"));
+$("copy-transcript").addEventListener("click",async()=>{
+  try{await navigator.clipboard.writeText(finishedText());toast("Diálogo completo copiado");}
+  catch(error){$("final-transcript").focus();$("final-transcript").select();showError("Copia el texto seleccionado manualmente.");}
+});
+$("complete-voices").addEventListener("click",async()=>{
+  if(!episode||busy||playing)return;
+  const missing=episode.turns.filter(t=>!t.audio);
+  if(!missing.length||!confirm("Se generarán "+missing.length+" voces principales pendientes con ElevenLabs. También pueden generarse reacciones previstas. Se consumirán créditos. ¿Continuar?"))return;
+  busy=true;clearError();refreshControls();
+  try{
+    for(let i=0;i<missing.length;i++){
+      $("delivery-hint").textContent="Generando audio "+(i+1)+" de "+missing.length+"…";
+      await ensureAudio(missing[i]);
+    }
+    toast("Todas las voces están guardadas.");
+  }catch(error){showError(error);}
+  finally{busy=false;refreshControls();}
+});
 $("export").addEventListener("click",()=>{
   if(!episode)return;const blob=new Blob([JSON.stringify({...episode,playback_metrics:{last_gap_ms:gapLast,average_gap_ms:gapCount?Math.round(gapTotal/gapCount):null,samples:gapCount}},null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);
   const a=el("a");a.href=url;a.download="episodio-"+episode.id+".json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
@@ -732,7 +802,7 @@ $("forget-viewer").addEventListener("click",async()=>{
 
 // Episode archive
 function loadSetup(c){
-$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";
+$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";$("podcast-rhythm").value=c.podcast_rhythm||"classic";
 }
 async function openEpisode(id){
   if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();clearError();

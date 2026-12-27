@@ -16,11 +16,13 @@ class EditorialResponseError(ValueError):
         self.truncated=truncated
 
 
-def slots_for(blocks):
+def slots_for(blocks,request=None):
+    from .planner import lines_for
     count=len(blocks) or 3
-    return [{"phase":"opening","source_index":None,"slot":1},
-            *[{"phase":"body","source_index":i if blocks else None,"slot":i+1} for i in range(1,count+1)],
-            {"phase":"closing","source_index":None,"slot":count+2}]
+    n=lines_for(request,"body") if request else 2
+    return [{"phase":"opening","source_index":None,"slot":1,"line_count":2},
+            *[{"phase":"body","source_index":i if blocks else None,"slot":i+1,"line_count":n} for i in range(1,count+1)],
+            {"phase":"closing","source_index":None,"slot":count+2,"line_count":2}]
 
 
 def parse_response(data):
@@ -83,7 +85,7 @@ def _range(value,default,lo,hi,integer=False):
     return round(n) if integer else n
 
 
-def decode_line(raw,speaker,slot,genre):
+def decode_line(raw,speaker,slot,genre,agile=False):
     # Plain text is sufficient. Invalid optional acting data never discards
     # an otherwise complete editorial line.
     if isinstance(raw,str):raw={"text":raw}
@@ -102,7 +104,7 @@ def decode_line(raw,speaker,slot,genre):
     gesture=_enum(raw.get("gesture"),get_args(Gesture),"look_around" if horror else "idle",{
         "lookaround":"look_around","shiver":"tremble","trembling":"tremble","nodding":"nod"})
     pace=_range(raw.get("pace"),.9 if horror else 1,.75,1.25)
-    pause=_range(raw.get("pause_after_ms"),650 if horror else 450,100,2000,integer=True)
+    pause=_range(raw.get("pause_after_ms"),320 if agile and horror else 190 if agile else 650 if horror else 450,100,2000,integer=True)
     reaction=optional_text(raw.get("reaction_text"),"",80)
     anchor=optional_text(raw.get("reaction_anchor"),"",200)
     if not reaction or not anchor or anchor not in text or len(reaction.split())>12:
@@ -127,21 +129,27 @@ def decode_batch(payload,request,slots,require_summary=True):
     for item,slot in zip(raw,slots):
         index=slot["slot"];phase=slot["phase"]
         if not isinstance(item,dict):raise EditorialResponseError(f"bloque {index}: formato inválido")
-        # Compact form gives each speaker an explicit role. Accept the previous
-        # full-wire shape too, if the order of the two named speakers is valid.
-        if "lead" in item or "cohost" in item:
+        count=slot.get("line_count",2);speakers=[lead,cohost]*(count//2)
+        # Each exchange is a short lead/cohost pair. Preserve the legacy
+        # two-line wire contract for existing clients and classic episodes.
+        if "exchanges" in item:
+            pairs=item["exchanges"]
+            if not isinstance(pairs,list) or len(pairs)!=count//2 or not all(isinstance(pair,dict) for pair in pairs):
+                raise EditorialResponseError(f"bloque {index}: se requieren {count//2} intercambios de dos intervenciones")
+            lines=[pair.get(who) for pair in pairs for who in ("lead","cohost")]
+        elif count==2 and ("lead" in item or "cohost" in item):
             lines=[item.get("lead"),item.get("cohost")]
         else:
             lines=item.get("lines")
-            if not isinstance(lines,list) or len(lines)!=2:
-                raise EditorialResponseError(f"bloque {index}: se requieren dos intervenciones, una por personaje")
-            for line,who in zip(lines,(lead,cohost)):
+            if not isinstance(lines,list) or len(lines)!=count:
+                raise EditorialResponseError(f"bloque {index}: se requieren {count} intervenciones alternadas")
+            for line,who in zip(lines,speakers):
                 if isinstance(line,dict) and "speaker" in line and line["speaker"]!=who:
                     raise EditorialResponseError(f"bloque {index}: se esperaba a {who.capitalize()} en ese orden")
         title=optional_text(item.get("title"),{"opening":"Apertura","body":f"Desarrollo {index-1}","closing":"Cierre"}[phase],120)
         objective=optional_text(item.get("objective"),"Desarrollar el tema con ambos presentadores.",400)
         segments.append(ScriptSegment(phase=phase,source_index=slot["source_index"],title=title,objective=objective,
-                        lines=[decode_line(line,who,index,request.genre) for line,who in zip(lines,(lead,cohost))]))
+                        lines=[decode_line(line,who,index,request.genre,request.podcast_rhythm!="classic") for line,who in zip(lines,speakers)]))
     return summary,caveats,segments
 
 
@@ -163,7 +171,9 @@ def wire_contract():
         "segments":[{
             "title":"Título breve del bloque",
             "objective":"Objetivo breve",
-            "lead":{"text":"Intervención del conductor, máximo 600 caracteres",**direction},
-            "cohost":{"text":"Intervención propia del copresentador, máximo 600 caracteres",**direction},
+            "exchanges":[{
+                "lead":{"text":"Intervención del conductor, máximo 600 caracteres",**direction},
+                "cohost":{"text":"Intervención propia del copresentador, máximo 600 caracteres",**direction},
+            }],
         }],
     }

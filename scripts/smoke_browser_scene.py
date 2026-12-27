@@ -127,21 +127,29 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             page.locator("#create").click()
             page.locator("#plan-panel").wait_for()
             assert page.locator("#play").is_disabled()
-            assert page.locator(".script-line").count()==10
+            assert page.locator("#podcast-rhythm").input_value()=="dynamic"
+            assert page.locator(".script-line").count()==16
             page.locator(".script-line textarea").first.fill("Hoy conversaremos con calma sobre este tema.")
             assert page.locator("#plan-approve").is_disabled()
             page.locator("#plan-save").click()
             page.wait_for_function("!document.getElementById('plan-approve').disabled")
             page.locator("#plan-approve").click()
             page.wait_for_function("!document.getElementById('step').disabled")
-            for i in range(10):
+            for i in range(16):
                 page.locator("#step").click()
                 page.wait_for_function(f"document.querySelectorAll('.turn').length==={i+1}")
             eid=page.evaluate("sessionStorage.getItem('gp-episode')")
             result=page.request.get("http://127.0.0.1:8765/api/episodes/"+eid).json()
             assert result["status"]=="finished"
-            assert result["plan_progress"]["gizmito_lines"]==result["plan_progress"]["perlita_lines"]==5
+            assert result["plan_progress"]["gizmito_lines"]==result["plan_progress"]["perlita_lines"]==8
             assert result["turns"][0]["dialogue"]["text"]=="Hoy conversaremos con calma sobre este tema."
+            assert page.locator("#episode-delivery").is_visible()
+            assert "Hoy conversaremos con calma sobre este tema." in page.locator("#final-transcript").input_value()
+            assert not page.locator("#download-txt").is_disabled()
+            assert page.locator("#download-mp3").is_disabled()
+            with page.expect_download() as saved:
+                page.locator("#download-txt").click()
+            assert "Hoy conversaremos con calma sobre este tema." in saved.value.path().read_text(encoding="utf-8-sig")
             page.set_viewport_size({"width":390,"height":844})
             page.locator("#plan-panel summary").first.click()
             assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"),"podcast mobile overflow"
@@ -179,6 +187,7 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             assert page.locator("#source-kind").input_value()=="story"
             assert page.locator("#genre").input_value()=="horror"
             assert page.locator("#voice-direction").input_value()=="expressive"
+            assert page.locator("#podcast-rhythm").input_value()=="dynamic"
             assert page.evaluate("sessionStorage.getItem('gp-episode')") is None
             assert page.request.get("http://127.0.0.1:8765/api/episodes/"+old).status==200
             assert not errors,errors

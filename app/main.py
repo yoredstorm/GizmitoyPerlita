@@ -1,21 +1,26 @@
 from pathlib import Path
 import sqlite3
 import asyncio
+import shutil
+import tempfile
+from typing import Literal
+from starlette.background import BackgroundTask
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .director import Episode
 from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting)
-from . import providers, speech, dynamics, planner
+from . import providers, speech, dynamics, planner, exporter
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.5.2")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.6.0")
 episodes: dict[str, Episode] = {}
+export_lock=asyncio.Semaphore(1)
 
 class AudioMode(StrictModel):
     enabled: bool
@@ -59,7 +64,7 @@ async def config():
     return {"novita_configured": novita, "jev_configured": jev, "novita_model": providers.NOVITA_MODEL,
             "jev_model": providers.JEV_MODEL, "live_available": novita and jev,
             "elevenlabs_configured":speech.configured(),"elevenlabs_model":ELEVENLABS_MODEL,
-            "expressive_model":ELEVENLABS_EXPRESSIVE_MODEL,"storage":"sqlite"}
+            "expressive_model":ELEVENLABS_EXPRESSIVE_MODEL,"storage":"sqlite","audio_export_available":exporter.available()}
 
 @app.get("/api/schema")
 async def schema():
@@ -325,6 +330,36 @@ async def read_alignment(episode_id: str,index: int):
     if result is None:
         raise HTTPException(404,"Todavía no hay sincronización para esta intervención.")
     return result[1]
+
+@app.get("/api/episodes/{episode_id}/transcript")
+async def export_transcript(episode_id:str,style:Literal["dialogue","plain"]="dialogue"):
+    episode=get_episode(episode_id)
+    if not episode.complete:raise HTTPException(409,"Termina el episodio antes de exportar la transcripción completa.")
+    return Response(exporter.transcript(episode.turns,style=="dialogue"),media_type="text/plain",
+                    headers={"Content-Disposition":f'attachment; filename="episodio-{episode.id}.txt"',"Cache-Control":"no-store"})
+
+
+@app.get("/api/episodes/{episode_id}/audio-completo")
+async def export_audio(episode_id:str):
+    episode=get_episode(episode_id)
+    if not episode.complete:raise HTTPException(409,"Termina el episodio antes de exportar el audio.")
+    if episode.audio_busy:raise HTTPException(409,"Espera a que termine la generación de voces.")
+    missing=[t.index for t in episode.turns if not t.audio]
+    if missing:raise HTTPException(409,f"Faltan {len(missing)} audios. Genera las voces faltantes antes de exportar.")
+    if not exporter.available():raise HTTPException(503,"FFmpeg no está instalado en el servidor.")
+    if export_lock.locked():raise HTTPException(409,"Ya se está exportando un episodio. Intenta de nuevo al terminar.")
+    directory=tempfile.mkdtemp(prefix="gp-export-")
+    try:
+        async with export_lock,episode.lock:
+            path=await asyncio.to_thread(exporter.render_mp3,episode,directory)
+    except exporter.ExportError as e:
+        shutil.rmtree(directory,ignore_errors=True)
+        raise HTTPException(422,str(e)) from None
+    except BaseException:
+        shutil.rmtree(directory,ignore_errors=True)
+        raise
+    return FileResponse(path,media_type="audio/mpeg",filename=f"episodio-{episode.id}.mp3",
+                        headers={"Cache-Control":"no-store"},background=BackgroundTask(shutil.rmtree,directory,ignore_errors=True))
 
 @app.delete("/api/episodes/{episode_id}", status_code=204)
 async def delete(episode_id: str):

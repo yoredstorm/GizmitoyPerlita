@@ -48,6 +48,11 @@ def quality_issues(draft):
             seen.append((words,label))
     return issues
 
+def lines_for(request,phase):
+    if phase!="body":return 2
+    return {"classic":2,"dynamic":4,"extended":6}[request.podcast_rhythm]
+
+
 def validate_draft(draft, request, blocks):
     expected=len(blocks) if blocks else 3
     if len(draft.segments)!=expected+2:
@@ -59,8 +64,9 @@ def validate_draft(draft, request, blocks):
         source=idx if blocks and phase=="body" else None
         if segment.phase!=phase or segment.source_index!=source:
             raise ValueError("El guion debe respetar el orden de los bloques de la fuente.")
-        if [line.speaker for line in segment.lines]!=[lead,other]:
-            raise ValueError("Cada bloque debe incluir a ambos presentadores, en ese orden.")
+        expected_lines=lines_for(request,phase)
+        if [line.speaker for line in segment.lines]!=[lead,other]*(expected_lines//2):
+            raise ValueError(f"El bloque {idx+1} necesita {expected_lines} intervenciones alternadas de ambos presentadores.")
         for line in segment.lines:
             if line.reaction_text:
                 anchor=line.reaction_anchor
@@ -156,6 +162,24 @@ def demo_draft(request,blocks):
             segments.append(ScriptSegment(phase="body",title=title,objective=a,lines=[line(lead,a,"curious","curious"),line(other,b,"serious","curious")]))
     segments.append(ScriptSegment(phase="closing",title="Cierre",objective="Recapitular y despedirse sin agregar datos.",
         lines=[line(lead,"Hasta aquí nuestra conversación. Gracias por acompañarnos."),line(other,"¡Nos vemos en el próximo episodio, patitas!","warm","happy")]))
+    if request.podcast_rhythm!="classic":
+        for i,seg in enumerate(segments):
+            if seg.phase!="body":continue
+            note=blocks[seg.source_index-1] if seg.source_index else request.title
+            words=" ".join(note.split()).split()
+            # Demo only: excerpts from different points plus distinct questions.
+            for pair in range(1,lines_for(request,"body")//2):
+                start=min(len(words)-1,max(0,len(words)*pair//3))
+                detail=" ".join(words[start:start+16])[:160]
+                if pair==1:
+                    texts=(f"En esta parte me fijo en «{detail}».",
+                           f"¿Qué relación tiene ese detalle con lo que acabamos de comentar en el apartado {i}?")
+                else:
+                    texts=(f"Antes de cambiar de apartado, me quedo con «{detail}».",
+                           f"Dejemos esa pregunta abierta hasta terminar el apartado {i}.")
+                seg.lines.extend([line(lead,texts[0],"serious","curious",.92),
+                                  line(other,texts[1],"curious","curious",.99)])
+            for l in seg.lines:l.pause_after_ms=240 if not suspense else 380
     return PlanDraft(summary=f"Ensayo dialogado sobre {request.title}; los dos presentadores recorren los bloques en orden.",
                      caveats=caveats(request)+["Demostración local: usa extractos y preguntas, no un resumen semántico."],segments=segments)
 

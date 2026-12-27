@@ -99,8 +99,8 @@ class Episode:
 
     def scripted_action(self):
         if self.cursor==0 and self.turns_in_beat==0:return "intro"
-        if self.cursor==len(self.beats)-1 and self.turns_in_beat==1:return "outro"
-        return "narrate" if self.turns_in_beat==0 else "banter"
+        if self.cursor==len(self.beats)-1 and self.turns_in_beat==len(self.plan.draft.segments[self.cursor].lines)-1:return "outro"
+        return "narrate" if self.turns_in_beat%2==0 else "banter"
 
     def checkpoint(self):
         data = self.snapshot()
@@ -168,7 +168,7 @@ class Episode:
                 "fallback_fragments":sum(bool(t.story and t.story.delivery=="fallback_literal") for t in self.turns)
             } if self.is_story else None),
             "plan":self.plan.model_dump() if self.plan else None,
-            "plan_progress":({"lines_delivered":self.cursor*2+self.turns_in_beat,"lines_total":len(self.beats)*2,
+            "plan_progress":({"lines_delivered":sum(bool(t.script) for t in self.turns),"lines_total":sum(len(s.lines) for s in self.plan.draft.segments),
                               "segments_delivered":self.cursor,"segments_total":len(self.beats),
                               "gizmito_lines":sum(bool(t.script and t.speaker=="gizmito") for t in self.turns),
                               "perlita_lines":sum(bool(t.script and t.speaker=="perlita") for t in self.turns)}
@@ -258,6 +258,20 @@ class Episode:
         if self.is_story and self.cursor==len(self.beats)-1:
             # Preserve the final reveal without overlapping spoken reactions.
             allowed=[x for x in allowed if x in {"none","suspense_pause","nonverbal"}]
+        if self.is_podcast and self.request.podcast_rhythm!="classic" and not candidate:
+            # The approved script is the conversation. Avoid an additional
+            # network round-trip for each short reply. A reviewed cue can fire
+            # if the personality, frequency and anchor permit it.
+            line=self.script_line()
+            kind="none"
+            anchor=dynamics.anchor_char(line.text,line.reaction_anchor) if line.reaction_anchor else None
+            if self.cursor>0 and line.reaction_text and anchor is not None and line.text[:anchor].endswith(line.reaction_anchor):
+                preferred=("interrupt","reaction","overlap") if self.request.genre in {"horror","debate"} else ("overlap","reaction","interrupt") if self.request.genre=="comedy" else ("reaction","interrupt","overlap")
+                kind=next((k for k in preferred if k in allowed and (k!="reaction" or len(line.reaction_text.split())<=5)),"none")
+            decision=self.policy(self.scripted_action(),"Réplica del guion aprobado; sin espera de una nueva inferencia.")
+            decision.interaction=kind
+            decision.interaction_reason="Reacción prevista y revisada en el guion." if kind!="none" else "Intercambio directo entre presentadores."
+            return decision,None
         decision_context=self.context(candidate,reveal_story=not bool(candidate))
         decision_context.update({"speaker":speaker,"listener":other,"interaction_options":allowed,
                                  "interaction_profiles":{k:p.settings.interaction.model_dump() for k,p in profiles.items()}})
@@ -478,7 +492,7 @@ class Episode:
             self.resume_required=False
             self.cooldown=max(0,self.cooldown-1)
             self.turns_in_beat+=1
-            if self.turns_in_beat==2:
+            if self.turns_in_beat==len(self.plan.draft.segments[self.cursor].lines):
                 self.cursor+=1
                 self.turns_in_beat=0
             if self.cursor>=len(self.beats):

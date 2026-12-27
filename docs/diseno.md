@@ -1,4 +1,4 @@
-# Diseño del estudio · v0.5.2
+# Diseño del estudio · v0.6.0
 
 ## Presentadores y versiones
 
@@ -107,3 +107,14 @@ El navegador espera la configuración antes de habilitar la preparación. Si las
 ### Protocolo editorial resiliente (v0.5.2)
 
 `editorial_wire` decodifica el JSON compacto de Novita (resumen y lista ordenada de bloques con los parlamentos lead/cohost). El servidor reconstruye fases, índices de fuente y personajes, valida cantidad y contenido, normaliza metadatos opcionales de actuación y descarta anclas de reacción inválidas. No recorta ni inventa parlamentos. Los errores de formato se distinguen de errores HTTP y de naturalidad; el diagnóstico y logs omiten la respuesta cruda, credenciales y material de referencia. Hay un intento normal, una corrección dirigida (se omite si el proveedor indica fin por límite de tokens), y para respuestas estructuralmente inválidas de más de tres bloques, recuperación por lotes de hasta tres bloques, con un máximo de tres lotes. El lote posterior recibe la cola del diálogo previo. Se valida el resultado completo y solo después se revisa con JEV y persiste. No se llama a ElevenLabs durante preproducción ni se cambia a ensayo local ante errores. Los tokens de intentos anteriores y recuperación se acumulan en las métricas del plan exitoso. Los turnos 1.4 y el esquema de almacenamiento no cambian.
+
+
+### Ritmo y lotes adaptativos (v0.6.0)
+
+El ritmo define el número de líneas por bloque de desarrollo: clásico (2), ágil (4), extendido (6). La apertura y el cierre mantienen dos líneas. Las fichas de personaje y el género orientan el texto, la actuación, pausas y las reacciones opcionales. El formato compacto admite `exchanges` como pares alternados; el cursor y progreso cuentan las líneas efectivas del guion. Los episodios almacenados sin ritmo conservan el modo clásico. Las réplicas tienen ancla textual exacta; en emisión ágil/extendida, el director selecciona una reacción permitida sin pedir una decisión remota en cada diálogo ya revisado. Se mantiene JEV para revisión editorial y decisiones sobre chat, junto con la anticipación y persistencia del turno.
+
+El estimador fija un presupuesto entre 10.000 y 16.000 tokens y agrupa material extenso o muchas réplicas antes de solicitar la generación. El tamaño del lote limita tanto bloques como líneas; un límite de longitud divide el lote de nuevo. Los reintentos de corrección están acotados a diez llamadas de generación por preparación; no se persiste un guion parcial ni se recortan las intervenciones. La validación global comprueba el resultado concatenado, incluyendo repeticiones entre lotes.
+
+### Entrega final
+
+Los endpoints de entrega operan sobre turnos publicados, no sobre líneas previstas. La transcripción incluye reacciones audibles en el orden de sus anclas. El MP3 utiliza FFmpeg para mezclar pistas cacheadas según los canales y posiciones de cada escena, normalizar su formato, agregar las pausas previstas y concatenarlas sin latencia de proveedores. Solo se habilita si todas las voces principales están guardadas; completar voces faltantes es una operación explícita. Las rutas no sintetizan audio y eliminan archivos temporales al completar la respuesta.

@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 0.6.0:** preparación adaptativa del guion por tamaño y número de réplicas, con presupuesto de tokens ajustable por lote y subdivisión si se alcanza el límite. Nuevo ritmo ágil (4 réplicas por bloque) o extendido (6), con interacciones breves y pausas variables. Al finalizar, transcripción del diálogo realmente emitido y MP3 continuo a partir de las pistas guardadas, sin volver a sintetizarlas.
+
 **Versión 0.5.2:** preparación de guiones más tolerante a respuestas del modelo: contrato compacto, índices y hablantes asignados por el servidor, corrección de parámetros opcionales y recuperación por bloques si el JSON llega incompleto. Los fallos distinguen errores HTTP de validación de contenido e indican el bloque/campo afectado cuando es posible.
 
 **Versión 0.5.1:** el estudio selecciona IA real automáticamente si Novita y JEV están configurados; el ensayo sin IA queda claramente identificado. Los guiones reales pasan un control de repeticiones y relleno, una corrección automática si se detectan y una revisión JEV de fidelidad y naturalidad. Se conserva todo lo anterior.
@@ -54,7 +56,16 @@ python -m pip install -r requirements.txt
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --env-file .env
 ```
 
+Para exportar MP3 completo en una instalación Python local, instala FFmpeg y añádelo al PATH (Docker ya lo incluye).
+
 Omite `--env-file .env` si deseas usar la demo sin claves. La base local se crea en `data/podcast.sqlite3` (o en `PODCAST_DATA_DIR`).
+
+## Entrega del episodio terminado
+
+Al llegar al final, el estudio muestra la transcripción cronológica de las intervenciones emitidas, incluidos comentarios respondidos y reacciones habladas efectivamente incorporadas. Puedes copiarla, guardar un TXT con nombres o uno sin etiquetas de hablante, o descargar un MP3 continuo. El MP3 mezcla las voces de los dos personajes, sus reacciones audibles y las pausas intencionales; excluye el tiempo que tardaron las APIs. Usa las pistas existentes, no solicita voces nuevas. Si faltan audios, la opción **Completar voces faltantes** requiere confirmación porque puede consumir créditos de ElevenLabs. FFmpeg es necesario para el MP3 y ya está instalado en la imagen Docker. No se mezcla música de fondo.
+
+- `GET /api/episodes/{id}/transcript?style=dialogue|plain`
+- `GET /api/episodes/{id}/audio-completo`
 
 ## Las cuatro secciones
 
@@ -84,15 +95,15 @@ Las voces de biblioteca necesitan los permisos correspondientes en la cuenta de 
 
 1. Selecciona **Podcast dialogado · guion previo** en Cómo usar el texto y **DeepSeek + JEV · IA real** en Conversación. Desde v0.5.1 este modo es el predeterminado cuando ambos proveedores están configurados. Si no están disponibles, se muestran las variables faltantes: el **Ensayo técnico · sin IA** es extractivo, no interpreta historias. Si abriste un guion de demo, puedes pulsar **Rehacer esta pauta con IA** para conservar el título, texto y configuración, y preparar un nuevo episodio sin sobreescribir el anterior.
 2. Elige tipo de material: historia de ficción, tema general o actualidad. Para ficción, pega el relato completo; para un tema o titular, el material puede quedar vacío. Si quieres hechos de actualidad, aporta fuentes fechadas.
-3. Selecciona el género, el conductor que inicia y actuación vocal expresiva o clásica. **Preparar episodio** solicita un resumen y un guion completo. El ensayo sin IA usa extractos distintos del soporte para cada personaje y reacciones variadas; no es una interpretación semántica.
-4. En **Guion editorial**, consulta el resumen, los bloques y ambas voces. Puedes editar sus textos, tonos y emociones, guardar y revisar o regenerar. La revisión de JEV es probabilística, no una comprobación de fuentes externas. Además de la fidelidad, comprueba participación y naturalidad; el validador local rechaza frases de relleno conocidas y parlamentos duplicados o casi idénticos en guiones reales, y DeepSeek dispone de un intento de corrección automático. Si no pasa, la preparación devuelve un error en lugar de sustituirlo silenciosamente por una demo. Desde v0.5.2, los índices y hablantes los determina Python; los parámetros opcionales de actuación incorrectos se normalizan sin alterar el texto. Cuando Novita responde con JSON incompleto, se intenta recuperar el guion por lotes de hasta tres bloques; puede tardar más y consumir tokens adicionales. Los parlamentos faltantes o demasiado largos nunca se rellenan ni truncan. Si falla, el mensaje precisa qué validación ocurrió y los logs del servicio muestran la etapa y causa, sin la respuesta original ni credenciales.
+3. Selecciona el género, el conductor que inicia, el ritmo (Clásico: 2; Ágil: 4, predeterminado en el estudio; Extendido: 6 intervenciones por bloque de desarrollo) y actuación vocal expresiva o clásica. Apertura y cierre llevan dos intervenciones cada uno. **Preparar episodio** solicita un resumen y un guion completo. El ensayo sin IA usa extractos distintos del soporte para cada personaje y reacciones variadas; no es una interpretación semántica.
+4. En **Guion editorial**, consulta el resumen, los bloques y ambas voces. Puedes editar sus textos, tonos y emociones, guardar y revisar o regenerar. La revisión de JEV es probabilística, no una comprobación de fuentes externas. Además de la fidelidad, comprueba participación y naturalidad; el validador local rechaza frases de relleno conocidas y parlamentos duplicados o casi idénticos en guiones reales, y DeepSeek dispone de un intento de corrección automático. Si no pasa, la preparación devuelve un error en lugar de sustituirlo silenciosamente por una demo. Desde v0.5.2, los índices y hablantes los determina Python; los parámetros opcionales de actuación incorrectos se normalizan sin alterar el texto. Desde v0.6.0, la preparación estima el presupuesto a partir del material y las réplicas, y divide los guiones largos antes de llamar al proveedor en vez de esperar un JSON truncado. Ajusta el máximo solicitado entre 10.000 y 16.000 tokens por llamada; si se trunca, subdivide los lotes con un límite de reintentos. Puede tardar más y consumir tokens adicionales. Los parlamentos faltantes o demasiado largos nunca se rellenan ni truncan. Si falla, el mensaje precisa qué validación ocurrió y los logs del servicio muestran la etapa y causa, sin la respuesta original ni credenciales.
 
 Para diagnóstico local:
 ```bash
 docker compose logs --tail=100 podcast
 ```
  Si advierte de un problema o no está disponible, la aprobación requiere confirmación manual.
-5. **Aprobar guion** habilita Automático, Siguiente y comentarios. Cada bloque incluye exactamente una intervención principal por personaje (apertura, 1–5 bloques según material o tres para titular sin soporte, cierre). Las líneas se reproducen tal como se aprobaron, no se regeneran durante la emisión. JEV dirige las interrupciones opcionales y modera las intervenciones del público; estas no consumen líneas del guion. El progreso y versión quedan registrados incluso tras reiniciar.
+5. **Aprobar guion** habilita Automático, Siguiente y comentarios. Los bloques de desarrollo incluyen 2, 4 o 6 intervenciones alternadas, según el ritmo (1–5 bloques según material o tres para titular sin soporte). Las líneas se reproducen tal como se aprobaron, no se regeneran durante la emisión. El editor incluye pausas y réplicas opcionales con ancla textual. En ritmo ágil/extendido el director ejecuta las reacciones planificadas, ya revisadas editorialmente, sin consultar JEV en cada réplica; JEV mantiene la revisión del guion y la moderación del público; estas no consumen líneas del guion. El progreso y versión quedan registrados incluso tras reiniciar.
 
 Ejemplos: para un cuento de terror, usa Historia o relato de ficción + género Historias de terror; para «El Niño y el calor en Perú», usa Actualidad / tema factual, material vacío o fuentes. Sin fuentes no hay investigación automática: el guion puede explicar conceptos de fondo, formular preguntas y discutir hipótesis, pero no debe afirmar temperaturas, alertas, fechas ni hechos actuales sin respaldo. El resumen puede revelar el final al operador; no es una línea del programa.
 

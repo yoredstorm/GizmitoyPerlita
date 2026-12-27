@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f0e8">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=0.5.2">
+  <link rel="stylesheet" href="/styles.css?v=0.6.0">
 </head>
 <body>
 <header class="masthead">
@@ -56,6 +56,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <select id="genre"><option value="casual">Podcast casual</option><option value="horror">Historias de terror</option><option value="comedy">Comedia</option><option value="debate">Debate</option><option value="storytelling">Cuentacuentos</option><option value="audience">Preguntas del público</option></select>
           <label class="switch-line" for="dynamic-create"><input type="checkbox" id="dynamic-create" checked><span>Conversación dinámica<small>Interrupciones, reacciones y pausas. Las reacciones habladas usan créditos adicionales.</small></span></label>
           <div id="turns-option"><label for="turns-per-beat">Turnos por apartado</label><select id="turns-per-beat"><option value="2">2 · ágil</option><option value="3" selected>3 · equilibrado</option><option value="4">4 · detallado</option><option value="5">5 · extenso</option><option value="6">6 · muy extenso</option></select></div>
+          <div id="podcast-rhythm-option" hidden><label for="podcast-rhythm">Ritmo del guion</label><select id="podcast-rhythm"><option value="classic">Clásico · 2 intervenciones por bloque</option><option value="dynamic" selected>Ágil · 4 réplicas por bloque</option><option value="extended">Extendido · 6 réplicas por bloque</option></select><p class="hint" id="rhythm-hint">Apertura y cierre: 2 intervenciones. Los bloques extensos se preparan por lotes.</p></div>
           <label for="voice-direction">Actuación vocal</label><select id="voice-direction"><option value="expressive" selected>Expresiva · Eleven v4</option><option value="classic">Clásica · voz habitual</option></select>
           <label class="switch-line" for="audio-create"><input type="checkbox" id="audio-create"><span>Generar voces con ElevenLabs<small>Consume créditos de audio.</small></span></label>
           <button type="submit" id="create" class="button primary">Preparar episodio <span aria-hidden="true">→</span></button>
@@ -109,6 +110,18 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <section class="stat-strip" aria-label="Métricas de sesión">
       <div><span>Intervenciones</span><strong id="metric-turns">0</strong></div><div><span>Chat atendido</span><strong id="metric-answered">0</strong></div><div><span>Recuerdos usados</span><strong id="metric-recall">0</strong></div><div><span>Audios</span><strong id="metric-audio">0</strong></div><div><span>Tokens Novita</span><strong id="metric-novita">0</strong></div><div><span>Tokens JEV</span><strong id="metric-jev">0</strong></div>
     </section>
+    <section id="episode-delivery" class="paper episode-delivery" hidden aria-label="Episodio terminado">
+      <div class="section-head"><div><p class="kicker">PRODUCCIÓN</p><h2>Episodio terminado</h2><p class="hint" id="delivery-status"></p></div></div>
+      <div class="delivery-actions">
+        <button id="download-txt" type="button" class="button outline">Descargar diálogo TXT</button>
+        <button id="download-plain" type="button" class="button outline">Solo texto TXT</button>
+        <button id="copy-transcript" type="button" class="button outline">Copiar diálogo</button>
+        <button id="complete-voices" type="button" class="button outline" hidden>Generar voces faltantes</button>
+        <button id="download-mp3" type="button" class="button primary" disabled>Descargar MP3 completo</button>
+      </div>
+      <details open><summary>Transcripción completa</summary><textarea id="final-transcript" rows="8" readonly aria-label="Transcripción completa"></textarea></details>
+      <p id="delivery-hint" class="hint"></p>
+    </section>
     <div class="journal-layout">
       <section class="paper transcript-panel">
         <div class="section-head"><div><p class="kicker">REGISTRO</p><h2>Conversación</h2></div><button id="export" class="button outline small-button" disabled>Exportar JSON</button></div>
@@ -141,6 +154,6 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
   </section>
 </main>
 <footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.5</span></footer>
-<script type="module" src="/app.js?v=0.5.2"></script>
+<script type="module" src="/app.js?v=0.6.0"></script>
 </body>
 </html>
