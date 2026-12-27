@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 0.8.0:** reserva de emisión continua para podcast automático: hasta ocho intervenciones futuras, texto y voces en paralelo, precarga inicial, cola independiente de comentarios y retorno natural al tema. Guarda la reserva en SQLite y muestra los segundos realmente disponibles. Conserva el guion fijo/autónomo y las exportaciones de 0.7.
+
 **Versión 0.7.0:** MP3 limpio por defecto (sin superposición de voces), mezcla en vivo opcional y sincronización de FFmpeg corregida a nivel de muestras. Nuevo modo **Podcast autónomo**: los presentadores toman decisiones de intención según su personalidad y lo que escucharon, DeepSeek adapta cada punto aprobado y JEV revisa la adaptación antes de emitir. El guion fijo sigue disponible y los episodios anteriores se conservan.
 
 **Versión 0.6.0:** preparación adaptativa del guion por tamaño y número de réplicas, con presupuesto de tokens ajustable por lote y subdivisión si se alcanza el límite. Nuevo ritmo ágil (4 réplicas por bloque) o extendido (6), con interacciones breves y pausas variables. Al finalizar, transcripción del diálogo realmente emitido y MP3 continuo a partir de las pistas guardadas, sin volver a sintetizarlas.
@@ -157,14 +159,14 @@ Los nuevos campos son compatibles con las fichas y episodios existentes. Los epi
 
 ## Anticipación y continuidad
 
-- **Anticipar** está activado por defecto para el modo automático. Se prepara una sola intervención futura, incluyendo su audio si las voces están activadas.
-- El estudio muestra el estado de preparación, las intervenciones anticipadas y la pausa real última/media entre audios. Esta pausa se mide en el navegador entre el fin de un turno o escena y el inicio del siguiente; incluye la pausa expresiva y cualquier espera.
-- La intervención preparada se guarda en SQLite, pero no se publica ni avanza la guía ni la memoria del espectador hasta que llega su turno. Puede reutilizarse tras recargar o reiniciar.
-- Si llegan comentarios después de comenzar la preparación, se mantienen en cola para la próxima oportunidad del director. La anticipación por sí sola no interrumpe un audio en reproducción; las interrupciones dentro de una escena son decididas y sincronizadas por el motor dinámico.
-- Si desactivas Anticipar o pausas, no se solicitan más intervenciones futuras; la que ya estaba en curso puede terminar y se conserva para reutilizarla. Editar las personalidades o borrar un recuerdo relevante puede invalidar la intervención preparada.
-- Para comparar el resultado, deja avanzar varios turnos con voces y Anticipar activados, revisa la pausa media y repite en un episodio nuevo con Anticipar desactivado.
+- **Anticipar** está activado por defecto. Para **Podcast dialogado** en Automático (v0.8), el servidor prepara una cola de hasta ocho intervenciones editoriales con objetivo de 40 segundos listos. Genera texto secuencialmente sobre el historial previsto, mientras sintetiza voces en paralelo (límite existente de dos síntesis simultáneas).
+- Al empezar, espera una reserva de al menos tres intervenciones y 25 segundos, o seis intervenciones listas (o todo lo que queda del episodio). Sin voces basta con tres textos. El arranque puede tardar más; después se publica solo la cabecera lista, sin esperar a que se complete todo el lote. La reserva se repone mientras suena el programa. Ante presión sostenida y reserva baja, el modo autónomo puede usar el punto aprobado como respaldo para evitar nuevas inferencias, marcado como tal.
+- Los comentarios tienen una cola separada: JEV modera, se preparan ambas respuestas y voces en segundo plano, y solo se insertan si las dos están listas, entre intercambios completos. La segunda voz enlaza naturalmente con el tema ya emitido; luego se vuelve al mismo punto editorial sin descartar las voces anticipadas. Al llegar al cierre no se obliga al programa a esperar un comentario tardío.
+- El monitor muestra textos preparados, turnos listos, segundos de reserva, etapa de texto/voz, estado del comentario y pausas reales entre audios. Las pausas medidas incluyen la pausa expresiva, no solo latencia.
+- La reserva está en SQLite: cada posición editorial se almacena con su texto y pistas; los índices de publicación y URLs se asignan al emitir, de modo que un comentario no desordena los audios. Los turnos previstos no avanzan la guía ni escriben memoria de espectadores. Pausar detiene nuevas preparaciones; las ya iniciadas pueden terminar y se reutilizan. Los cambios de personalidad invalidan los borradores afectados.
+- Para otros modos de fuente se mantiene el anticipador de una intervención. Al desactivar Anticipar no se generan nuevas posiciones de reserva. Los episodios pueden continuar con la generación manual.
 
-La espera inicial sigue existiendo. La anticipación reduce el silencio cuando los proveedores terminan antes de que acabe la intervención actual; no garantiza una pausa fija con proveedores lentos. Puede consumir hasta una intervención adicional si abandonas el programa o invalidas el búfer, además de los posibles reintentos. No aumenta el número de intervenciones emitidas.
+La precarga reduce los silencios por latencia intermitente, pero no garantiza emisión sin esperas si los proveedores son más lentos que el consumo durante un periodo prolongado. Puede adelantar el gasto de hasta ocho intervenciones más un intercambio del chat si abandonas el episodio (y eventuales reintentos). No sintetiza una segunda vez las pistas guardadas; una respuesta tardía puede no emitirse si llega el cierre. La aprobación editorial y la alternancia se mantienen.
 
 ## Cómo probar la memoria
 

@@ -234,6 +234,41 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             assert not errors,errors
             print("Browser passed: precise provider-format error, preserved inputs, retry enabled and no partial episode",flush=True)
             page.close()
+            # Podcast auto mode uses rolling reserve, not the legacy
+            # one-turn prepare. The audio is mocked; browser uses real playback.
+            page=browser.new_page(viewport={"width":1440,"height":900})
+            errors=[];page.on("pageerror",lambda err:errors.append(str(err)))
+            page.goto("http://127.0.0.1:8765/")
+            page.locator("#source-mode").select_option("podcast")
+            page.locator("#source-kind").select_option("topic")
+            page.locator("#title").fill("Programa con reserva")
+            page.locator("#audio-create").check()
+            page.locator("#create").click();page.locator("#plan-approve").wait_for()
+            page.locator("#plan-approve").click()
+            page.wait_for_function("!document.getElementById('play').disabled")
+            page.locator("#play").click()
+            page.wait_for_function("document.getElementById('buffer-heading').textContent==='RESERVA DE EMISIÓN' && document.querySelectorAll('.turn').length>=1",timeout=30000)
+            eid=page.evaluate("sessionStorage.getItem('gp-episode')")
+            path="http://127.0.0.1:8765/api/episodes/"+eid
+            status=page.request.get(path+"/buffer").json()
+            assert status["kind"]=="queue" and status["text_turns"]>=2,status
+            # Comment may be posted while playback/production is active.
+            page.locator("#comment-name").fill("Ana")
+            page.locator("#comment-text").fill("¡Qué interesante!")
+            page.locator("#send-comment").click()
+            page.wait_for_function("document.querySelectorAll('.turn').length>=5",timeout=35000)
+            cur=page.request.get(path).json()
+            assert cur["plan_progress"]["lines_delivered"]>=2
+            assert all(t.get("audio") for t in cur["turns"])
+            page.locator("#play").click()
+            page.wait_for_function("!document.getElementById('step').disabled",timeout=15000)
+            paused=page.request.get(path+"/buffer").json()
+            assert not paused["active"],paused
+            page.set_viewport_size({"width":390,"height":844})
+            assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
+            assert not errors,errors
+            print("Browser passed: rolling podcast pre-roll, ready audio, comments, pause, mobile",flush=True)
+            page.close()
             browser.close()
     finally:
         proc.terminate();proc.wait(timeout=5)

@@ -1,4 +1,4 @@
-# Diseño del estudio · v0.7.0
+# Diseño del estudio · v0.8.0
 
 ## Presentadores y versiones
 
@@ -45,7 +45,7 @@ Las pruebas de voces consumen créditos. La ausencia de clave y los errores de p
 
 ## Búfer de anticipación
 
-El cliente automático solicita `POST /api/episodes/{id}/prepare` después de confirmar una intervención, en paralelo con la síntesis y reproducción de su audio. El director conserva un solo borrador futuro con decisión, texto, plan de voz, versiones de fichas, audio y alineamientos disponibles. El índice esperado evita solicitudes duplicadas. Los bloqueos del director y los de audio por intervención son independientes; el semáforo limita a dos síntesis simultáneas por episodio.
+En los modos no editoriales, el cliente automático solicita `POST /api/episodes/{id}/prepare` después de confirmar una intervención, en paralelo con la síntesis y reproducción de su audio. El director conserva un solo borrador futuro con decisión, texto, plan de voz, versiones de fichas, audio y alineamientos disponibles. El índice esperado evita solicitudes duplicadas. Los bloqueos del director y los de audio por intervención son independientes; el semáforo limita a dos síntesis simultáneas por episodio.
 
 Preparar no publica el evento, no avanza el apartado ni confirma recuerdos. El siguiente `step` valida el borrador, promueve audio y texto y guarda el avance y la memoria en una única transacción. Una nueva ejecución puede recuperar el borrador. Si falla la síntesis futura, se conserva el texto y se reintenta al llegar al turno. Los cambios de ficha o la eliminación de memoria relacionada pueden invalidarlo.
 
@@ -127,3 +127,10 @@ Los endpoints de entrega operan sobre turnos publicados, no sobre líneas previs
 ### MP3 limpio y mezcla en vivo
 
 `mix=clean` (predeterminado) convierte las reacciones habladas que coincidían con el narrador en secuencias sin superposición; mantiene todos los segmentos fuente, el ancla de la reacción y breves pausas alrededor. `mix=live` conserva la línea temporal original. La mezcla de cada evento usa cortes, retardo y relleno en muestras a 44,1 kHz. Se regeneran las marcas PTS antes y después del retardo para impedir que el recorte de FFmpeg mueva segmentos al comienzo. Las pruebas con dos frecuencias de señal verifican energía separada en la exportación limpia y superpuesta solo en la mezcla en vivo. Las pistas cacheadas y la escena original no se alteran.
+
+
+### Reserva editorial continua (v0.8)
+
+El nuevo `ProgramBuffer` separa la producción y la publicación: `POST /api/episodes/{id}/buffer` activa la reserva, `GET .../buffer` informa sobre disponibilidad, `POST .../buffer/step` compromete únicamente el turno listo con índice esperado idempotente, y `POST .../buffer/pause` suspende nuevas tareas. El productor proyecta el cursor y el historial con los borradores narrativos sin publicar ni modificar la sesión real. La generación de texto es secuencial para conservar coherencia; la síntesis avanza en paralelo limitada por el semáforo del episodio. No se mantiene el bloqueo de publicación durante llamadas remotas. Objetivo de 40 segundos, máximo ocho posiciones; arranque con tres turnos y 25 segundos, seis turnos, o el resto del episodio. Si el ritmo autónomo cae bajo el umbral de reserva durante la emisión, se puede usar una línea del guion aprobado sin inferencias adicionales.
+
+La tabla `buffered_turns` contiene borradores y pistas independientes por posición editorial estable o ID de comentario. Al publicar se reasignan índices y URLs, se compromete la sesión y el audio/memoria y se elimina esa posición en la misma transacción. Una restauración recupera la reserva y un eventual segundo turno de chat aún pendiente. La cola de chat toma solo el historial ya emitido; actúa sobre un comentario moderado, prepara las dos respuestas, sintetiza las dos voces y espera un límite entre intercambios antes de insertarlas. El segundo presentador enlaza con el tema; se continúa la cola previa sin volver a sintetizar las voces. No se interrumpe una escena a mitad, ni se garantiza disponibilidad ante un proveedor crónicamente lento. El navegador precarga al pulsar Automático, consulta la reserva sin bloquear el productor y obtiene únicamente la cabecera lista. Los modos no editoriales conservan su búfer anterior.

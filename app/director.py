@@ -72,6 +72,7 @@ class Episode:
     prepared: PreparedTurn | None = field(default=None, repr=False)
     preparing: bool = False
     plan: EditorialPlan | None = None
+    program_buffer: Any = field(default=None,repr=False)
 
     def __post_init__(self):
         self.story_fragments=story.split_story(self.request.guide) if self.is_story else []
@@ -122,6 +123,11 @@ class Episode:
                 ep.prepared=draft
             else:
                 store.discard_prepared(ep.id)
+        if ep.is_podcast and store and not ep.complete:
+            saved_queue=store.get_buffered(ep.id)
+            if saved_queue:
+                from .live_buffer import ProgramBuffer
+                ep.program_buffer=ProgramBuffer(ep,saved_queue)
         return ep
 
     def load_state(self, data):
@@ -141,6 +147,7 @@ class Episode:
         return any(lock.locked() for lock in self.audio_locks.values())
 
     def buffer_status(self):
+        if self.program_buffer is not None:return self.program_buffer.status()
         draft=self.prepared
         if self.complete:
             status="finished"
@@ -388,18 +395,21 @@ class Episode:
             fallback.output_tokens=generated.output_tokens
         return fallback,"script"
 
-    async def _build(self):
+    async def _build(self, decision_pair=None, buffered_chat=False, force_script=False):
         if self.complete:
             raise ValueError("El episodio ya terminó.")
         self.require_plan()
         profiles=self.store.profiles() if self.store else default_profiles()
         speaker=self.script_line().speaker if self.is_podcast else self.request.narrator if self.is_story else ("gizmito" if not self.turns or self.turns[-1].speaker=="perlita" else "perlita")
         other="perlita" if speaker=="gizmito" else "gizmito"
-        decision,candidate=await self.choose(profiles,speaker,other)
+        if force_script:
+            decision,candidate=self.policy(self.scripted_action(),"Reserva baja: se prioriza la pauta aprobada."),None
+        else:
+            decision,candidate=decision_pair if decision_pair is not None else await self.choose(profiles,speaker,other)
         action=decision.action
         if (self.is_story or self.is_podcast) and action in {"answer_comment","comment_followup"}:
             if action=="answer_comment":
-                speaker=other
+                speaker=self.request.narrator if buffered_chat and self.is_podcast else other
             else:
                 speaker="perlita" if self.turns[-1].speaker=="gizmito" else "gizmito"
             other="perlita" if speaker=="gizmito" else "gizmito"
@@ -407,6 +417,11 @@ class Episode:
         context=self.context(comment,reveal_story=action=="narrate")
         context["action"]=action
         context["interaction_kind"]=decision.interaction
+        if buffered_chat and comment:
+            context["buffered_chat"]=True
+            context["return_to_topic"]=self.request.title
+            # A bridge uses what has already been heard, not future cached lines.
+            context["last_program_dialogue"]=[{"speaker":t.speaker,"text":t.dialogue.text} for t in self.turns if t.script][-3:]
         context["character_profiles"]={
             k:p.settings.model_dump(exclude={"voice","voice_id"}) for k,p in profiles.items()
         }
@@ -422,7 +437,11 @@ class Episode:
             script_ref=ScriptReference(revision=self.plan.revision,segment_index=self.cursor+1,line_index=self.turns_in_beat+1,
                                        source_index=self.plan.draft.segments[self.cursor].source_index)
             actual_provider="script"
-            if self.is_autonomous:
+            if self.is_autonomous and force_script:
+                script_ref.delivery="fallback"
+                script_ref.adaptation_note="Reserva de emisión baja; se conserva el punto aprobado para mantener continuidad."
+                generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,"none"),self.plan.model)
+            elif self.is_autonomous:
                 # Supply only this approved point, not the entire story or
                 # the plan summary; prior turns are already in context.
                 context.update({"autonomous_turn":True,"speaker":speaker,"listener":other,
@@ -562,7 +581,7 @@ class Episode:
                 self.preparing=False
             return self.buffer_status()
 
-    def _publish(self,draft,persisted):
+    def _publish(self,draft,persisted,buffered_slot=None):
         turn=draft.turn
         if turn.index!=len(self.turns)+1:
             raise ValueError("La intervención preparada quedó desactualizada.")
@@ -629,7 +648,7 @@ class Episode:
         if self.store:
             try:
                 if persisted:
-                    self.store.save_episode(self,turn,comment,prepared=draft)
+                    self.store.save_episode(self,turn,comment,prepared=draft,buffered_slot=buffered_slot)
                 else:
                     self.store.save_episode(self,turn,comment)
             except Exception:
@@ -674,6 +693,8 @@ def demo_dialogue(speaker: str, context: dict[str, Any]):
         emotion, gesture, tone = "happy", "wag_tail", "warm"
     elif action == "comment_followup":
         text = f"¡Gracias por participar, {comment['name']}! Me encanta que nos acompañen. Luego seguimos con el tema que teníamos preparado."
+        if context.get("buffered_chat"):
+            text=f"¡Gracias, {comment['name']}! Y, volviendo a {context['title']}, quiero escuchar cómo sigue esto."
         emotion, gesture, tone = "amused", "nod", "playful"
     elif action == "resume_guide":
         text = f"Bueno, retomemos donde nos quedamos. La guía menciona: «{excerpt}». ¿Seguimos, hermanito?"

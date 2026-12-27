@@ -1,0 +1,384 @@
+"""Bounded, rolling podcast production queue.
+
+Narrative slots are stable editorial positions, not publication indices. Chat
+can therefore be inserted without throwing away prepared text or speech.
+No forecast is published, advances the cursor or writes audience memory.
+"""
+import asyncio
+import copy
+import logging
+from time import perf_counter, monotonic
+
+from . import dynamics, providers, speech
+from .director import Episode, PreparedTurn
+from .profiles import default_profiles
+
+log=logging.getLogger(__name__)
+MAX_TURNS=8
+TARGET_SECONDS=40
+START_SECONDS=25
+START_TURNS=6
+LOW_SECONDS=9
+
+
+def slot_for(turn):
+    s=turn.script
+    return f"m:{s.segment_index:02}:{s.line_index:02}"
+
+
+class ProgramBuffer:
+    def __init__(self, episode, saved=()):
+        self.ep=episode
+        self.main=[]
+        self.chat=[]
+        self.active=False
+        self.started=bool(episode.turns)
+        self.producer=None
+        self.chat_task=None
+        self.audio_jobs={}
+        self.error=None
+        self.chat_retry_at=0.
+        self.closed=False
+        for key,row in saved:
+            draft=PreparedTurn.restore(row)
+            (self.main if key.startswith("m:") else self.chat).append((key,draft))
+        self.main.sort(key=lambda e:e[0])
+        self.chat.sort(key=lambda e:e[0])
+
+    def keys_remaining(self):
+        if not self.ep.plan or self.ep.complete:return []
+        return [f"m:{i+1:02}:{j+1:02}"
+                for i,s in enumerate(self.ep.plan.draft.segments) if i>=self.ep.cursor
+                for j in range(len(s.lines)) if i>self.ep.cursor or j>=self.ep.turns_in_beat]
+
+    def ready(self,draft):
+        return not self.ep.request.audio_enabled or bool(draft.turn.audio and draft.mp3 is not None)
+
+    def reserve(self):
+        count=0;seconds=0.
+        for _,draft in self.main:
+            if not self.ready(draft):break
+            t=draft.turn;count+=1
+            seconds+=(t.timeline_duration_ms/1000 if t.timeline_duration_ms is not None else
+                      t.audio.duration_seconds if t.audio else max(1,len(t.dialogue.text.split())*.4))
+            seconds+=t.dialogue.voice.pause_after_ms/1000
+        return count,round(seconds,1)
+
+    def chat_ready(self):
+        return bool(self.chat) and all(self.ready(d) for _,d in self.chat)
+
+    def boundary(self):
+        # Insert after a complete exchange, never between narration and reply,
+        # in the introduction or after the closing has started.
+        e=self.ep
+        return 0<e.cursor<len(e.beats) and e.turns_in_beat%2==0 and (
+            e.cursor<len(e.beats)-1 or e.turns_in_beat==0) and e.cooldown==0
+
+    def next_entry(self):
+        e=self.ep
+        if e.active_comment_id:
+            return self.chat[0] if self.chat and self.chat[0][1].turn.comment_id==e.active_comment_id else None
+        if self.chat_ready() and self.boundary():
+            return self.chat[0]
+        return self.main[0] if self.main else None
+
+    def status(self):
+        e=self.ep;count,seconds=self.reserve()
+        next_item=self.next_entry();head=next_item[1] if next_item else None
+        working=bool(self.producer and not self.producer.done()) or bool(self.audio_jobs)
+        chat_work=bool(self.chat_task and not self.chat_task.done())
+        error=(head.audio_error if head and not self.ready(head) else None) or (self.error if not head else None)
+        if e.complete:status="finished"
+        elif not e.plan or not e.plan.approved:status="awaiting_approval"
+        elif head and self.ready(head):status="ready"
+        elif error:status="failed"
+        elif working or chat_work:status="preparing"
+        elif head:status="text_ready"
+        else:status="idle"
+        remaining=len(self.keys_remaining())
+        warm=(count>=3 and (seconds>=START_SECONDS or not e.request.audio_enabled)) or count>=START_TURNS or (remaining>0 and count==remaining)
+        if e.active_comment_id:warm=bool(head and self.ready(head))
+        chat_status=("responding" if e.active_comment_id else "ready" if self.chat_ready() else
+                     "voice_error" if any(d.audio_error for _,d in self.chat) else "preparing" if chat_work or self.chat else "pending" if any(c.status=="pending" for c in e.comments) else "idle")
+        return {"kind":"queue","status":status,"index":len(e.turns)+1 if head or working else None,
+                "speaker":head.turn.speaker if head else None,"audio_ready":bool(head and head.turn.audio),
+                "preparation_ms":head.turn.preparation_ms if head else None,"audio_error":error,
+                "ready_turns":count,"text_turns":len(self.main),"ready_seconds":seconds,
+                "target_seconds":TARGET_SECONDS,"max_turns":MAX_TURNS,"warmup_ready":bool(warm and head and self.ready(head)),
+                "head_ready":bool(head and self.ready(head)), "active":self.active,
+                "chat_status":chat_status,"chat_ready_turns":sum(self.ready(d) for _,d in self.chat),
+                "generation_error":self.error,"generating_text":bool(self.producer and not self.producer.done()),
+                "synthesizing":len(self.audio_jobs)}
+
+    def versions(self):
+        return {k:p.version for k,p in (self.ep.store.profiles() if self.ep.store else default_profiles()).items()}
+
+    def save(self,entries):
+        if self.ep.store:self.ep.store.save_buffered(self.ep.id,entries)
+
+    def drop(self,entries):
+        if entries and self.ep.store:self.ep.store.discard_buffered(self.ep.id,[k for k,_ in entries])
+
+    def prune(self):
+        """Keep a contiguous prefix with the current plan and personality."""
+        e=self.ep;expected=self.keys_remaining();versions=self.versions()
+        n=0
+        for i,(k,d) in enumerate(self.main):
+            if i>=len(expected) or k!=expected[i] or d.profile_versions!=versions or not d.turn.script or d.turn.script.revision!=e.plan.revision:
+                break
+            n+=1
+        stale=self.main[n:];self.main=self.main[:n];self.drop(stale)
+        if self.chat:
+            cid=self.chat[0][1].turn.comment_id
+            c=next((c for c in e.comments if c.id==cid),None)
+            valid=bool(c and c.status=="pending" and all(d.turn.comment_id==cid for _,d in self.chat))
+            if valid and not e.active_comment_id:
+                valid=len(self.chat)==2 and all(d.profile_versions==versions for _,d in self.chat)
+                # Forgetting an audience memory invalidates unpublished replies.
+                if valid and e.store:
+                    for _,d in self.chat:
+                        r=d.turn.audience_recall
+                        if r and r.returning:
+                            fresh,_=e.store.recall(e.request.mode,c.name,d.turn.speaker,c.id)
+                            if fresh.previous_replies<r.previous_replies:valid=False
+            elif valid and e.active_comment_id:
+                valid=cid==e.active_comment_id and len(self.chat)==1 and self.chat[0][1].turn.action=="comment_followup"
+            if not valid:
+                self.drop(self.chat);self.chat=[]
+
+    def project(self,forecast=False):
+        e=self.ep
+        p=Episode(e.request,store=e.store,id=e.id,plan=e.plan)
+        p.turns=list(e.turns);p.cursor=e.cursor;p.turns_in_beat=e.turns_in_beat
+        p.cooldown=e.cooldown;p.complete=e.complete
+        if forecast:
+            # No pending comments enter a forecast. This keeps moderation
+            # independent and makes the editorial positions stable.
+            for _,d in self.main:self.project_publish(p,d)
+        else:
+            p.comments=[c.model_copy(deep=True) for c in e.comments]
+            p.active_comment_id=e.active_comment_id;p.resume_required=e.resume_required
+        return p
+
+    @staticmethod
+    def project_publish(p,draft):
+        store=p.store;p.store=None
+        d=copy.copy(draft);d.turn=draft.turn.model_copy(deep=True)
+        d.turn.index=len(p.turns)+1
+        try:p._publish(d,False)
+        finally:p.store=store
+
+    def _contains(self,key,draft):
+        return not self.closed and any(k==key and d is draft for k,d in self.main+self.chat)
+
+    def _audio(self,key,draft):
+        if not self.ep.request.audio_enabled or self.ready(draft) or draft.audio_error or key in self.audio_jobs or len(self.audio_jobs)>=2:return
+        self.audio_jobs[key]=asyncio.create_task(self._synthesize(key,draft))
+
+    async def _synthesize(self,key,draft):
+        start=perf_counter()
+        try:
+            for attempt in range(2):
+                if not self._contains(key,draft):return
+                try:scene=await dynamics.synthesize_scene(draft.turn,self.ep.audio_slots)
+                except speech.SpeechError as exc:
+                    if attempt==0 and (exc.status==429 or exc.status>=500) and self.active:
+                        await asyncio.sleep(1.5);continue
+                    draft.audio_error=str(exc);break
+                else:
+                    if not self._contains(key,draft):return
+                    dynamics.attach_scene(self.ep.id,draft.turn,scene)
+                    draft.mp3=scene.main.mp3;draft.alignment=scene.main.alignment
+                    if scene.reaction:
+                        draft.reaction_mp3=scene.reaction.mp3;draft.reaction_alignment=scene.reaction.alignment
+                    draft.audio_error=None;break
+            if self._contains(key,draft):
+                draft.turn.preparation_ms=(draft.turn.preparation_ms or 0)+round((perf_counter()-start)*1000)
+                self.save([(key,draft)])
+        except asyncio.CancelledError:raise
+        except Exception:
+            log.exception("Error de audio en reserva de emisión")
+            if self._contains(key,draft):draft.audio_error="No se pudo guardar o preparar la voz de la reserva."
+        finally:
+            if self.audio_jobs.get(key) is asyncio.current_task():self.audio_jobs.pop(key,None)
+            if not self.closed:self.kick()
+
+    def start(self,retry=False):
+        self.ep.require_plan()
+        if self.ep.complete or self.closed or not self.ep.request.prefetch_enabled:return self.status()
+        self.active=True
+        self.prune()
+        # Reuse a single unpublished editorial turn left by older versions.
+        d=self.ep.prepared
+        if d and d.turn.script and not self.main and d.profile_versions==self.versions() and slot_for(d.turn) in self.keys_remaining()[:1]:
+            key=slot_for(d.turn);self.save([(key,d)]);self.main.append((key,d))
+            if self.ep.store:self.ep.store.discard_prepared(self.ep.id)
+            self.ep.prepared=None
+        elif d and self.ep.active_comment_id and not self.chat and d.turn.action=="comment_followup" and d.turn.comment_id==self.ep.active_comment_id:
+            key=f"c:{d.turn.comment_id}:2";self.save([(key,d)]);self.chat=[(key,d)]
+            if self.ep.store:self.ep.store.discard_prepared(self.ep.id)
+            self.ep.prepared=None
+        if retry:
+            self.error=None;self.chat_retry_at=0.
+            for _,d in self.main+self.chat:d.audio_error=None
+        self.kick()
+        return self.status()
+
+    def pause(self):
+        self.active=False
+        return self.status()
+
+    def close(self):
+        self.active=False;self.closed=True
+        for task in [self.producer,self.chat_task,*self.audio_jobs.values()]:
+            if task and not task.done():task.cancel()
+
+    def needs_main(self):
+        count,seconds=self.reserve()
+        return (self.active and self.ep.request.prefetch_enabled and not self.closed and not self.ep.complete and not self.error and
+                len(self.main)<MAX_TURNS and len(self.main)<len(self.keys_remaining()) and
+                (seconds<TARGET_SECONDS or count<3))
+
+    def kick(self):
+        if not self.active or self.closed or self.ep.complete:return
+        # Existing text may be voiced even when anticipation is switched off
+        # to finish paid/cached material; no additional editorial slots then.
+        if self.ep.request.prefetch_enabled:
+            count,seconds=self.reserve()
+            ordered=self.chat+self.main if self.ep.active_comment_id or count>=3 or seconds>=15 else self.main+self.chat
+            for k,d in ordered:self._audio(k,d)
+        if self.needs_main() and (not self.producer or self.producer.done()):
+            self.producer=asyncio.create_task(self._produce())
+        self.kick_chat()
+
+    async def _produce(self):
+        try:
+            while self.needs_main():
+                self.prune()
+                p=self.project(forecast=True)
+                if p.complete:break
+                start=perf_counter()
+                count,seconds=self.reserve()
+                # Under sustained pressure prioritize an approved line rather
+                # than wait for three more LLM calls. The next point returns
+                # to autonomous delivery once the reserve has recovered.
+                force=bool(self.started and self.ep.is_autonomous and count<2 and seconds<LOW_SECONDS and self.ep.request.audio_enabled)
+                draft=await p._build(force_script=force)
+                if self.closed or self.ep.complete:return
+                self.prune()
+                expected=self.keys_remaining()[len(self.main):]
+                if not draft.turn.script or not expected or slot_for(draft.turn)!=expected[0] or draft.profile_versions!=self.versions():
+                    continue
+                draft.turn.prefetched=True;draft.turn.preparation_ms=round((perf_counter()-start)*1000)
+                key=expected[0];self.save([(key,draft)]);self.main.append((key,draft))
+                if self.active and self.ep.request.prefetch_enabled:self._audio(key,draft)
+                self.kick_chat()
+        except asyncio.CancelledError:raise
+        except providers.ProviderError as exc:self.error=str(exc)
+        except Exception:
+            log.exception("Error de producción de reserva")
+            self.error="No se pudo preparar la siguiente intervención de la reserva."
+        finally:self.producer=None
+
+    def kick_chat(self):
+        e=self.ep
+        if not self.active or self.closed or e.complete or self.chat or not e.request.prefetch_enabled:return
+        if self.chat_task and not self.chat_task.done():return
+        if monotonic()<self.chat_retry_at:return
+        count,seconds=self.reserve()
+        pending=any(c.status=="pending" for c in e.comments)
+        # Give narrative speech priority; a late comment cannot block it.
+        if e.active_comment_id or (self.started and pending and 0<e.cursor<len(e.beats)-1 and e.cooldown==0 and count>=2):
+            self.chat_task=asyncio.create_task(self._prepare_chat())
+
+    async def _prepare_chat(self):
+        e=self.ep
+        try:
+            p=self.project();profiles=p.store.profiles() if p.store else default_profiles()
+            entries=[]
+            if p.active_comment_id:
+                d=await p._build(buffered_chat=True)
+                d.turn.prefetched=True
+                entries=[(f"c:{d.turn.comment_id}:2",d)]
+            else:
+                speaker=p.request.narrator;other="perlita" if speaker=="gizmito" else "gizmito"
+                legacy=e.prepared
+                prior=next((c for c in p.comments if legacy and c.id==legacy.turn.comment_id and c.status=="pending"),None)
+                if legacy and prior and legacy.turn.action=="answer_comment" and legacy.profile_versions==self.versions():
+                    decision,candidate=legacy.turn.decision.model_copy(deep=True),prior
+                else:
+                    legacy=None
+                    decision,candidate=await p.choose(profiles,speaker,other)
+                if not candidate or decision.comment_verdict not in {"respond","skip","reject"}:
+                    self.chat_retry_at=monotonic()+8;return
+                if decision.comment_verdict!="respond":
+                    # Moderation can finish ahead without inventing a spoken
+                    # response or writing persistent viewer memory.
+                    c=next((x for x in e.comments if x.id==candidate.id),None)
+                    if c and c.status=="pending" and not e.complete:
+                        previous=c.status;c.status="rejected" if decision.comment_verdict=="reject" else "skipped"
+                        try:
+                            if e.store:e.store.save_episode(e)
+                        except Exception:c.status=previous;raise
+                    return
+                if self.closed or e.complete or e.cursor>=len(e.beats)-1:return
+                start=perf_counter()
+                first=legacy if legacy else await p._build(decision_pair=(decision,candidate),buffered_chat=True)
+                first.turn.prefetched=True
+                if not legacy:first.turn.preparation_ms=round((perf_counter()-start)*1000)
+                self.project_publish(p,first)
+                start=perf_counter()
+                second=await p._build(buffered_chat=True)
+                second.turn.prefetched=True;second.turn.preparation_ms=round((perf_counter()-start)*1000)
+                entries=[(f"c:{candidate.id}:1",first),(f"c:{candidate.id}:2",second)]
+            if self.closed or e.complete or (not e.active_comment_id and e.cursor>=len(e.beats)-1 and e.turns_in_beat>0):return
+            if any(d.profile_versions!=self.versions() for _,d in entries) or self.chat:return
+            self.save(entries);self.chat=entries
+            if e.prepared and e.prepared is entries[0][1]:
+                if e.store:e.store.discard_prepared(e.id)
+                e.prepared=None
+            if self.active and e.request.prefetch_enabled:self.kick()
+        except asyncio.CancelledError:raise
+        except providers.ProviderError:
+            # The main stream continues; try the still-pending comment later.
+            self.chat_retry_at=monotonic()+10
+        except Exception:
+            log.exception("Error preparando comentario en reserva")
+            self.chat_retry_at=monotonic()+10
+        finally:self.chat_task=None
+
+    def reindex(self,draft):
+        d=copy.copy(draft);t=draft.turn.model_copy(deep=True);d.turn=t
+        t.index=len(self.ep.turns)+1
+        for meta,channel in ((t.audio,"audio"),(t.interaction.audio if t.interaction else None,"reaction")):
+            if meta:
+                path=f"/api/episodes/{self.ep.id}/turns/{t.index}/{channel}"
+                meta.audio_url=path;meta.alignment_url=path+"/alignment"
+        return d
+
+    async def consume(self,allow_text=False,expected_index=None):
+        e=self.ep
+        async with e.lock:
+            e.require_plan()
+            if expected_index is not None and expected_index!=len(e.turns)+1:return None
+            if e.complete:raise ValueError("El episodio ya terminó.")
+            self.prune()
+            entry=self.next_entry()
+            if not entry:raise ValueError("La reserva todavía está preparando el siguiente turno.")
+            key,original=entry
+            if not self.ready(original) and (not allow_text or key in self.audio_jobs):
+                raise ValueError(original.audio_error or "La voz del siguiente turno aún no está lista.")
+            # Once a chat reply has begun, the second voice is already cached
+            # and stays next even if the program has many ready turns.
+            queue=self.main if key.startswith("m:") else self.chat
+            queue.remove(entry)
+            draft=self.reindex(original)
+            try:turn=e._publish(draft,True,buffered_slot=key)
+            except Exception:
+                queue.insert(0,entry);raise
+            self.started=True
+            if e.complete:
+                self.active=False
+                self.drop(self.main+self.chat);self.main=[];self.chat=[]
+        self.kick()
+        return turn

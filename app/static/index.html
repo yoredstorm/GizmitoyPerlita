@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5f0e8">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=0.7.0">
+  <link rel="stylesheet" href="/styles.css?v=0.8.0">
 </head>
 <body>
 <header class="masthead">
@@ -88,7 +88,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <label class="transport-toggle" for="prefetch-toggle"><input id="prefetch-toggle" type="checkbox" checked disabled><span>Anticipar</span></label>
         </div>
         <div class="buffer-monitor" aria-live="polite">
-          <div class="buffer-main"><span id="buffer-dot" class="buffer-dot"></span><div><span>PRÓXIMA INTERVENCIÓN</span><strong id="buffer-state">En espera</strong></div></div>
+          <div class="buffer-main"><span id="buffer-dot" class="buffer-dot"></span><div><span id="buffer-heading">PRÓXIMA INTERVENCIÓN</span><strong id="buffer-state">En espera</strong><span id="buffer-work" hidden></span><span id="buffer-chat" hidden></span></div></div>
           <div class="buffer-metric"><span>Turnos anticipados</span><strong id="metric-prefetch">0</strong></div>
           <div class="buffer-metric"><span>Última pausa real</span><strong id="metric-gap">—</strong></div>
           <div class="buffer-metric"><span>Pausa media</span><strong id="metric-gap-avg">—</strong></div>
@@ -156,6 +156,6 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
   </section>
 </main>
 <footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 0.5</span></footer>
-<script type="module" src="/app.js?v=0.7.0"></script>
+<script type="module" src="/app.js?v=0.8.0"></script>
 </body>
 </html>

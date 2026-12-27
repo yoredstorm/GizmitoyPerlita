@@ -53,6 +53,10 @@ class Store:
             CREATE TABLE IF NOT EXISTS prepared_turns(
               episode_id TEXT PRIMARY KEY, draft TEXT NOT NULL,
               mp3 BLOB, alignment TEXT, reaction_mp3 BLOB, reaction_alignment TEXT);
+            CREATE TABLE IF NOT EXISTS buffered_turns(
+              episode_id TEXT NOT NULL, slot TEXT NOT NULL, draft TEXT NOT NULL,
+              mp3 BLOB, alignment TEXT, reaction_mp3 BLOB, reaction_alignment TEXT,
+              PRIMARY KEY(episode_id,slot));
             CREATE TABLE IF NOT EXISTS reaction_audio_assets(
               episode_id TEXT NOT NULL, turn_index INTEGER NOT NULL,
               mp3 BLOB NOT NULL, alignment TEXT NOT NULL,
@@ -112,7 +116,7 @@ class Store:
             (episode.id, episode.request.title, episode.request.mode,
              "finished" if episode.complete else "ready", now(), dumps(checkpoint)))
 
-    def save_episode(self, episode, turn=None, comment=None, prepared=None):
+    def save_episode(self, episode, turn=None, comment=None, prepared=None, buffered_slot=None):
         # Checkpoint and accepted memory are committed in one transaction.
         with self.connect() as conn:
             self._save_episode(conn, episode)
@@ -127,7 +131,32 @@ class Store:
                 if prepared.reaction_mp3 is not None and turn.interaction and turn.interaction.audio:
                     conn.execute("INSERT OR REPLACE INTO reaction_audio_assets VALUES (?,?,?,?)",
                                  (episode.id,turn.index,prepared.reaction_mp3,dumps(prepared.reaction_alignment)))
-                conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode.id,))
+                if buffered_slot is None:
+                    conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode.id,))
+                else:
+                    conn.execute("DELETE FROM buffered_turns WHERE episode_id=? AND slot=?", (episode.id,buffered_slot))
+
+    def save_buffered(self, episode_id, entries):
+        """Persist unpublished text and audio; never advance the checkpoint or memory."""
+        with self.connect() as conn:
+            for slot,prepared in entries:
+                conn.execute("""INSERT INTO buffered_turns(episode_id,slot,draft,mp3,alignment,reaction_mp3,reaction_alignment)
+                    VALUES(?,?,?,?,?,?,?) ON CONFLICT(episode_id,slot) DO UPDATE SET draft=excluded.draft,
+                    mp3=excluded.mp3,alignment=excluded.alignment,reaction_mp3=excluded.reaction_mp3,reaction_alignment=excluded.reaction_alignment""",
+                    (episode_id,slot,dumps(prepared.record()),prepared.mp3,
+                     dumps(prepared.alignment) if prepared.alignment is not None else None,
+                     prepared.reaction_mp3,dumps(prepared.reaction_alignment) if prepared.reaction_alignment is not None else None))
+
+    def get_buffered(self, episode_id):
+        with self.connect() as conn:
+            rows=conn.execute("SELECT * FROM buffered_turns WHERE episode_id=? ORDER BY slot",(episode_id,)).fetchall()
+        return [(r["slot"],(json.loads(r["draft"]),r["mp3"],json.loads(r["alignment"]) if r["alignment"] else None,
+                r["reaction_mp3"],json.loads(r["reaction_alignment"]) if r["reaction_alignment"] else None)) for r in rows]
+
+    def discard_buffered(self, episode_id, slots=None):
+        with self.connect() as conn:
+            if slots is None:conn.execute("DELETE FROM buffered_turns WHERE episode_id=?",(episode_id,))
+            else:conn.executemany("DELETE FROM buffered_turns WHERE episode_id=? AND slot=?",[(episode_id,s) for s in slots])
 
     def save_prepared(self, episode, prepared):
         with self.connect() as conn:
@@ -168,6 +197,7 @@ class Store:
             conn.execute("DELETE FROM audio_assets WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM reaction_audio_assets WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode_id,))
+            conn.execute("DELETE FROM buffered_turns WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM episodes WHERE id=?", (episode_id,))
 
     def recall(self, mode, name, speaker, exclude_comment):

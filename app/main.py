@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse, Response, FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .director import Episode
+from .live_buffer import ProgramBuffer
 from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting)
@@ -18,7 +19,7 @@ from . import providers, speech, dynamics, planner, exporter
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.7.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="0.8.0")
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
 
@@ -26,6 +27,12 @@ class AudioMode(StrictModel):
     enabled: bool
 
 class PrepareRequest(StrictModel):
+    expected_index: int = Field(ge=1)
+
+class BufferStart(StrictModel):
+    retry: bool = False
+
+class BufferStep(StrictModel):
     expected_index: int = Field(ge=1)
 
 class PlanUpdate(StrictModel):
@@ -225,6 +232,7 @@ async def prefetch_mode(episode_id: str, req: AudioMode):
     episode=get_episode(episode_id)
     previous=episode.request
     episode.request=previous.model_copy(update={"prefetch_enabled":req.enabled})
+    if not req.enabled and episode.program_buffer:episode.program_buffer.pause()
     try:
         episode.store.save_episode(episode)
     except Exception:
@@ -232,10 +240,48 @@ async def prefetch_mode(episode_id: str, req: AudioMode):
         raise
     return episode.snapshot()
 
+def program_buffer(episode):
+    if not episode.is_podcast:raise HTTPException(409,"La reserva editorial está disponible para podcasts dialogados.")
+    try:episode.require_plan()
+    except ValueError as exc:raise HTTPException(409,str(exc)) from None
+    if episode.program_buffer is None:episode.program_buffer=ProgramBuffer(episode)
+    return episode.program_buffer
+
+@app.post("/api/episodes/{episode_id}/buffer")
+async def start_buffer(episode_id:str,req:BufferStart|None=None):
+    episode=get_episode(episode_id)
+    if episode.lock.locked():raise HTTPException(409,"Espera a que termine la intervención en curso.")
+    return program_buffer(episode).start(retry=bool(req and req.retry))
+
+@app.get("/api/episodes/{episode_id}/buffer")
+async def read_buffer(episode_id:str):
+    episode=get_episode(episode_id)
+    buffer=program_buffer(episode)
+    if buffer.active:buffer.kick()
+    return buffer.status()
+
+@app.post("/api/episodes/{episode_id}/buffer/pause")
+async def pause_buffer(episode_id:str):
+    episode=get_episode(episode_id)
+    if episode.program_buffer:return episode.program_buffer.pause()
+    return episode.buffer_status()
+
+@app.post("/api/episodes/{episode_id}/buffer/step")
+async def buffered_step(episode_id:str,req:BufferStep):
+    episode=get_episode(episode_id)
+    buffer=program_buffer(episode)
+    if req.expected_index!=len(episode.turns)+1:
+        return episode.snapshot()
+    try:await buffer.consume(expected_index=req.expected_index)
+    except ValueError as exc:raise HTTPException(409,str(exc)) from None
+    return episode.snapshot()
+
 @app.post("/api/episodes/{episode_id}/prepare")
 async def prepare(episode_id: str, req: PrepareRequest | None = None):
     episode=get_episode(episode_id)
     try:
+        if episode.program_buffer and (episode.program_buffer.active or episode.program_buffer.main or episode.program_buffer.chat):
+            return episode.program_buffer.status()
         return await episode.prepare(req.expected_index if req else None)
     except providers.ProviderError as exc:
         raise HTTPException(502,str(exc)) from None
@@ -245,7 +291,10 @@ async def prepare(episode_id: str, req: PrepareRequest | None = None):
 @app.post("/api/episodes/{episode_id}/comments", status_code=201)
 async def add_comment(episode_id: str, req: CommentRequest):
     try:
-        return get_episode(episode_id).add_comment(req)
+        episode=get_episode(episode_id)
+        comment=episode.add_comment(req)
+        if episode.program_buffer:episode.program_buffer.kick_chat()
+        return comment
     except ValueError as e:
         raise HTTPException(409, str(e)) from None
 
@@ -255,7 +304,11 @@ async def step(episode_id: str):
     if episode.lock.locked():
         raise HTTPException(409, "Ya hay una generación en curso.")
     try:
-        await episode.step()
+        buffer=episode.program_buffer
+        if buffer and (buffer.next_entry() or buffer.active):
+            await buffer.consume(allow_text=not episode.request.prefetch_enabled)
+        else:
+            await episode.step()
     except providers.ProviderError as e:
         raise HTTPException(502, str(e)) from None
     except ValueError as e:
@@ -366,6 +419,7 @@ async def delete(episode_id: str):
     episode = get_episode(episode_id)
     if episode.lock.locked() or episode.audio_busy:
         raise HTTPException(409, "Espera a que termine la generación en curso.")
+    if episode.program_buffer:episode.program_buffer.close()
     episode.store.delete_episode(episode_id)
     episodes.pop(episode_id,None)
 

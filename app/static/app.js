@@ -15,6 +15,7 @@ let track=null,previewBusy=false,previewUrls=new Map(),profiles=null,defaults=nu
 let audienceRequest=0,historyRequest=0,toastTimer=null;
 let planRenderKey=null,planDraft=null,planDirty=false,planBusy=false;
 const scene=new ScenePlayer({onUpdate:updateScene,onStarted:playbackStarted,onEnded:finishTrack});
+let queueSession=null,queuePollTimer=null,queuePausePromise=Promise.resolve();
 let prefetchJob=null, gapStart=null, gapExpected=null, gapLast=null, gapTotal=0, gapCount=0;
 function el(tag,text,cls) {
   const node=document.createElement(tag);
@@ -41,7 +42,7 @@ async function api(path,method="GET",body,raw=false){
 }
 function pausePreviews(){ for(const a of document.querySelectorAll(".profile-preview-audio"))a.pause(); }
 function stopAuto(pause=true){
-  playing=false;clearTimeout(timer);timer=null;
+  playing=false;clearTimeout(timer);timer=null;pauseQueue();
   gapStart=null;gapExpected=null;
   if(pause&&!player.paused)player.pause();
   if(pause)scene.pause();
@@ -106,6 +107,19 @@ function renderBuffer(){
   else if(b.status==="failed")text="Se reintentará al avanzar";
   else if(episode&&!enabled)text="Anticipación desactivada";
   else if(episode&&playing)text="Esperando siguiente turno";
+  const queued=b.kind==="queue";
+  $("buffer-heading").textContent=queued?"RESERVA DE EMISIÓN":"PRÓXIMA INTERVENCIÓN";
+  $("buffer-chat").hidden=!queued||!b.chat_status||b.chat_status==="idle";
+  $("buffer-work").hidden=!queued||(!b.generating_text&&!b.synthesizing);
+  $("buffer-work").textContent=[b.generating_text?"Texto en preparación":null,b.synthesizing?"Voz: "+b.synthesizing+" en proceso":null].filter(Boolean).join(" · ");
+  if(queued){
+    const chatLabels={pending:"Comentario en espera",preparing:"Preparando respuesta en segundo plano",ready:"Respuesta lista · entra en la próxima pausa",responding:"Atendiendo comentario",voice_error:"Respuesta pendiente de voz"};
+    $("buffer-chat").textContent=chatLabels[b.chat_status]||"";
+    if(episode?.status!=="finished"){
+      const count=(b.ready_turns||0)+" listos · "+(b.ready_seconds||0).toFixed(1)+" s";
+      text=(b.status==="failed"?"Reserva con error":playing&&queueSession&&!queueSession.warmed?"Preparando arranque":b.head_ready?"Reserva lista":b.status==="preparing"?"Preparando reserva":"Reserva en espera")+" · "+count+" / "+(b.text_turns||0)+" textos";
+    }
+  }
   $("buffer-state").textContent=text;
   $("buffer-state").title=b.audio_error||"";
   $("buffer-dot").className="buffer-dot "+b.status;
@@ -114,11 +128,68 @@ function renderBuffer(){
   $("metric-gap-avg").textContent=gapCount?(gapTotal/gapCount/1000).toFixed(2)+" s":"—";
 }
 function resetBufferClient(){
-  prefetchJob=null;
+  pauseQueue();prefetchJob=null;
   gapStart=null;gapExpected=null;gapLast=null;gapTotal=0;gapCount=0;
+}
+function podcastQueue(){return episode?.config.source_mode==="podcast"&&episode?.plan?.approved;}
+function pauseQueue(){
+  clearTimeout(queuePollTimer);queuePollTimer=null;
+  const job=queueSession;queueSession=null;
+  if(job){job.cancelled=true;queuePausePromise=Promise.resolve(job.promise).catch(()=>{}).then(()=>api("/episodes/"+job.id+"/buffer/pause","POST")).catch(()=>{});}
+}
+function acceptQueue(job,data){
+  if(queueSession!==job||job.cancelled||episode?.id!==job.id)return;
+  episode.buffer=data;renderBuffer();
+}
+function pollQueue(job){
+  clearTimeout(queuePollTimer);
+  if(queueSession!==job||job.cancelled||!playing||episode?.status==="finished")return;
+  queuePollTimer=setTimeout(async()=>{
+    if(queueSession!==job||job.cancelled)return;
+    try{const data=await api("/episodes/"+job.id+"/buffer");acceptQueue(job,data);}catch{}
+    pollQueue(job);
+  },900);
+}
+function startQueue(retry=false){
+  if(!podcastQueue()||episode.status==="finished"||!episode.config.prefetch_enabled)return null;
+  if(queueSession?.id===episode.id)return queueSession;
+  const job={id:episode.id,cancelled:false,warmed:false,promise:null};
+  queueSession=job;
+  job.promise=queuePausePromise.then(()=>job.cancelled?null:api("/episodes/"+job.id+"/buffer","POST",{retry})).then(data=>{
+    if(job.cancelled||!data)return null;
+    acceptQueue(job,data);pollQueue(job);return data;
+  }).catch(error=>{
+    if(queueSession===job){episode.buffer={kind:"queue",status:"failed",audio_error:error.message};renderBuffer();}
+    throw error;
+  });
+  // A playback callback may start the queue without awaiting it.
+  job.promise.catch(()=>{});
+  return job;
+}
+async function waitQueue(manual=false){
+  const job=startQueue(true);
+  if(!job)return false;
+  await job.promise;
+  const initial=!job.warmed&&!manual;
+  const deadline=performance.now()+(initial?150000:120000);
+  while(queueSession===job&&!job.cancelled&&episode?.id===job.id&&(manual||playing)){
+    const data=await api("/episodes/"+job.id+"/buffer");
+    if(job.cancelled||queueSession!==job)return false;
+    acceptQueue(job,data);
+    if(data.head_ready&&(!initial||data.warmup_ready||data.generation_error||performance.now()>=deadline)){
+      job.warmed=true;renderBuffer();return true;
+    }
+    if(data.status==="failed"&&!data.head_ready)throw new Error(data.audio_error||data.generation_error||"No se pudo preparar la reserva.");
+    if(performance.now()>=deadline)throw new Error("La reserva todavía no tiene una voz lista. Reintenta o desactiva la anticipación.");
+    await new Promise(resolve=>setTimeout(resolve,450));
+  }
+  return false;
 }
 function startPrefetch(force=false){
   if(!episode||(episode.plan&&!episode.plan.approved)||episode.status==="finished"||(!force&&(!playing||!episode.config.prefetch_enabled)))return null;
+  if(podcastQueue()&&episode.config.prefetch_enabled){
+    const job=startQueue();return job?.promise||null;
+  }
   const id=episode.id,index=episode.turns.length+1;
   if(prefetchJob?.id===id&&prefetchJob.index===index)return prefetchJob.promise;
   if(!force&&(episode.buffer?.status==="ready"||
@@ -136,7 +207,7 @@ function startPrefetch(force=false){
   return job.promise;
 }
 async function awaitPrefetch(){
-  if(!episode)return;
+  if(!episode||podcastQueue()&&episode.buffer?.kind==="queue")return;
   const index=episode.turns.length+1;
   if(prefetchJob?.id===episode.id&&prefetchJob.index===index)await prefetchJob.promise;
   else if(episode.buffer?.status==="preparing")await startPrefetch(true);
@@ -521,14 +592,31 @@ async function advance(manual=false){
   try{
     const pending=pendingAudio();
     if(pending){
-      if(!manual&&playing)startPrefetch();
+      if(!manual&&playing){
+        const job=podcastQueue()?startQueue(true):null;
+        if(job)job.warmed=true;else startPrefetch();
+      }
       await playTurn(pending,manual||playing,false,!manual);return;
     }
     if(episode.status==="finished"){stopAuto(false);return;}
-    await awaitPrefetch();
-    // Pausing during an in-flight preparation leaves the unpublished turn cached.
-    if(!manual&&!playing)return;
-    const next=await api("/episodes/"+episode.id+"/step","POST");
+    const queued=podcastQueue()&&episode.config.prefetch_enabled&&(!manual||episode.buffer?.kind==="queue");
+    let next;
+    if(queued){
+      if(!await waitQueue(manual))return;
+      // Only the ready head is committed; the background worker is free
+      // to keep filling later slots. Idempotent index prevents double steps.
+      if(!manual&&!playing)return;
+      const id=episode.id,expected_index=episode.turns.length+1;
+      try{next=await api("/episodes/"+id+"/buffer/step","POST",{expected_index});}
+      catch(error){
+        if(error.status!==409||!await waitQueue(manual))throw error;
+        next=await api("/episodes/"+id+"/buffer/step","POST",{expected_index});
+      }
+    }else{
+      await awaitPrefetch();
+      if(!manual&&!playing)return;
+      next=await api("/episodes/"+episode.id+"/step","POST");
+    }
     mergeSnapshot(next);
     const t=episode.turns.at(-1);
     if(!manual&&playing)startPrefetch();
@@ -536,7 +624,7 @@ async function advance(manual=false){
       if(manual||playing)await playTurn(t,true,false,!manual);
     }else{scheduleSilent();}
   }catch(error){showError(error);stopAuto();}
-  finally{busy=false;renderStage();refreshControls();}
+  finally{if(manual)pauseQueue();busy=false;renderStage();refreshControls();}
 }
 player.addEventListener("playing",playbackStarted);
 player.addEventListener("pause",()=>{if(track?.kind==="turn"&&playing&&!player.ended&&!busy)stopAuto(false);renderStage();});
@@ -565,7 +653,7 @@ $("setup").addEventListener("submit",async e=>{
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
   }catch(error){showError(error);}finally{settingUp=false;refreshControls();}
 });
-$("play").addEventListener("click",()=>{if(playing){stopAuto();return;}if(busy||previewBusy)return;unlockScene();playing=true;refreshControls();advance(false);});
+$("play").addEventListener("click",()=>{if(playing){stopAuto();return;}if(busy||previewBusy)return;unlockScene();playing=true;refreshControls();if(podcastQueue()&&episode.config.prefetch_enabled)startQueue(true);advance(false);});
 $("step").addEventListener("click",()=>{unlockScene();advance(true);});
 $("audio-toggle").addEventListener("change",async()=>{
   if(!episode||busy)return;const enabled=$("audio-toggle").checked;stopAuto();busy=true;refreshControls();
@@ -582,6 +670,7 @@ $("prefetch-toggle").addEventListener("change",async()=>{
     // that might have just been committed in the background.
     episode.config.prefetch_enabled=next.config.prefetch_enabled;
     if(enabled&&playing)startPrefetch();
+    if(!enabled)pauseQueue();
     refreshControls();toast(enabled?"Anticipación activada":"No se prepararán nuevos turnos");
   }catch(error){showError(error);refreshControls();}
 });
