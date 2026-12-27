@@ -4,7 +4,7 @@ async function moduleFile(name){
   const s=await readFile(new URL("../app/static/"+name,import.meta.url),"utf8");
   return import("data:text/javascript;base64,"+Buffer.from(s).toString("base64"));
 }
-const {ScenePlayer,signalLevels,requiresScene,singleVoiceScene}=await moduleFile("scene-player.js");
+const {ScenePlayer,signalLevels,requiresScene,singleVoiceScene,productionEnvelope,envelopeLevel}=await moduleFile("scene-player.js");
 const {waveform}=await moduleFile("audio-monitor.js");
 const buffer=(values,rate=1000)=>({duration:values.length/rate,length:values.length,sampleRate:rate,numberOfChannels:1,getChannelData:()=>values});
 const values=new Float32Array(1000);values.fill(.5,500,800);
@@ -23,10 +23,10 @@ assert.equal(waveform([{buffer:sound,start_ms:200,end_ms:500,source_start_ms:0,g
 assert.ok(Math.abs(signalLevels(new Float32Array([.1,-.1])).rms+20)<.001);
 assert.equal(signalLevels(new Float32Array(100)).peak,-100);
 const starts=[];
-const parameter=()=>({value:1,setTargetAtTime(){},setValueAtTime(){},linearRampToValueAtTime(){}});
+const parameter=()=>({value:1,calls:[],setTargetAtTime(...a){this.calls.push(["target",...a]);},setValueAtTime(...a){this.calls.push(["set",...a]);},linearRampToValueAtTime(...a){this.calls.push(["ramp",...a]);}});
 class AudioNode{
   constructor(){this.gain=parameter();}
-  connect(){} disconnect(){} stop(){}
+  connect(n){this.connection=n;} disconnect(){} stop(){}
   start(...args){starts.push(args);}
 }
 class Context{
@@ -109,3 +109,28 @@ assert.equal(Math.round(starts.at(-1)[2]*1000),2200);
 assert.equal(player.waveTracks().find(t=>t.lane==="ambience").loop_phase_ms,500);
 player.reset();
 console.log("Director de escena: bucle, fase, forma de onda repetida y cobertura de pausa OK.");
+// Production of the opening: full local audience gain before the first
+// words, ducking to 28% exactly at voice start, then a natural fade out.
+const opening={category:"audience_open",asset_id:"audience_open_01",production:"opening",start_ms:0,duration_ms:4200,gain:.5,source_start_ms:0,
+  fade_in_ms:180,fade_out_ms:1800,duck_start_ms:750,duck_end_ms:1100,duck_gain:.28};
+const points=productionEnvelope(opening);
+assert.equal(envelopeLevel(points,600),1);
+assert.equal(envelopeLevel(points,1100),.28);
+assert.ok(envelopeLevel(points,3300)<.28);
+assert.equal(envelopeLevel(points,4200),0);
+const appl=buffer(new Float32Array(7000).fill(.4));
+const intro={...derived,timeline_duration_ms:4200,timeline:[{...derived.timeline[0],start_ms:1100,end_ms:2900}],sound_cues:[opening]};
+player.effectBuffer=async()=>appl;
+await player.load(intro,{main:voice});player.setMix("effects",1);
+await player.play();
+const applauseSource=player.sources.at(-1),automation=applauseSource.connection.gain.calls;
+assert.ok(automation.some(x=>x[0]==="ramp"&&Math.abs(x[1]-.14)<.00001&&Math.abs(x[2]-(player.startedAt+1.1))<.00001));
+assert.ok(automation.some(x=>x[0]==="ramp"&&x[1]===0&&Math.abs(x[2]-(player.startedAt+4.2))<.00001));
+const introTracks=player.waveTracks(),crowd=introTracks.find(t=>t.lane==="effects");
+assert.ok(crowd.envelope);
+const introWave=waveform([crowd],4200,42);
+assert.ok(introWave.highs[5]>.19);
+assert.ok(introWave.highs[13]<.06&&introWave.highs[13]>.05);
+assert.ok(introWave.highs[35]<.035);
+player.reset();
+console.log("Público simulado: pre-roll, ducking del saludo, fundido y waveform según la envolvente OK.");

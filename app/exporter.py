@@ -133,13 +133,21 @@ def _render_scene(turn,main,reaction,pcm,mix="clean"):
             offset=_samples(cue.source_start_ms)
             fade_in=min(span//3,_samples(cue.fade_in_ms if cue.fade_in_ms is not None else 120 if cue.bed else 25))
             fade_out=min(span//3,_samples(cue.fade_out_ms if cue.fade_out_ms is not None else 120 if cue.bed else 65))
+            duck_filter=""
+            if cue.production in {"opening","closing"}:
+                d0=max(fade_in,min(span,_samples(cue.duck_start_ms))) if cue.duck_gain<1 else fade_in
+                d1=max(d0,min(span,_samples(cue.duck_end_ms))) if cue.duck_gain<1 else d0
+                fade_out=min(max(0,span-d1),_samples(cue.fade_out_ms if cue.fade_out_ms is not None else 65))
+                if d1>d0 and cue.duck_gain<1:
+                    a,b=d0/RATE,d1/RATE
+                    duck_filter=f",volume='if(lt(t,{a}),1,if(lt(t,{b}),1-({1-cue.duck_gain})*(t-{a})/({b-a}),{cue.duck_gain}))':eval=frame"
             if cue.loop_length_ms:
                 loop=max(1,_samples(cue.loop_length_ms));phase=_samples(cue.loop_phase_ms)%loop
                 clip=(f"atrim=start_sample={offset}:end_sample={offset+loop},asetpts=N/SR/TB,"
                       f"apad=whole_len={loop},aloop=loop=-1:size={loop},atrim=start_sample={phase}:end_sample={phase+span}")
             else:clip=f"atrim=start_sample={offset}:end_sample={offset+span}"
             graph.append(f"[{source}:a]aformat=sample_fmts=fltp:sample_rates={RATE}:channel_layouts=mono,"
-                         f"{clip},asetpts=N/SR/TB,volume={cue.gain},afade=t=in:ss=0:ns={fade_in},afade=t=out:ss={span-fade_out}:ns={fade_out},adelay={start}S,apad=whole_len={total},"
+                         f"{clip},asetpts=N/SR/TB,volume={cue.gain}{duck_filter},afade=t=in:ss=0:ns={fade_in},afade=t=out:ss={span-fade_out}:ns={fade_out},adelay={start}S,apad=whole_len={total},"
                          f"atrim=end_sample={total},asetpts=N/SR/TB[sfx{j}]")
             parts.append(f"[sfx{j}]")
     joined="".join(parts)

@@ -269,6 +269,7 @@ class Episode:
             "audience_comment": {"name": comment.name, "text": comment.text} if comment else None,
             "last_heard_reaction": self.last_heard_reaction(),
             "sound_enabled":self.request.sound_enabled,
+            "studio_audience":soundstage.audience_mode(self.request),
             "recent_sounds":soundstage.recent(self.turns) if self.request.sound_enabled else [],
             "sound_feedback":self.store.sound_examples(self.request.mode,self.request.genre) if self.request.sound_enabled and self.store else [],
         }
@@ -579,6 +580,7 @@ class Episode:
         turn.studio_mix=self.request.sound_enabled
         if self.request.sound_enabled:
             turn.sound_policy_version="scene_v1"
+            turn.studio_audience=soundstage.audience_mode(self.request)
             # Inline annotations from the actual dialogue/approved line cost
             # no additional round trip. A legacy line or a literal fallback
             # receives a bounded semantic pass if reserve permits.
@@ -592,6 +594,8 @@ class Episode:
                 origin="demo"
                 # A prepared demo script has the same local editorial cues.
                 if not self.is_podcast:design=None
+            elif design is None and turn.studio_audience!="off" and action in {"intro","outro"}:
+                design=[];origin="local_fallback"  # the local bookend does not need another LLM request
             elif design is None and not force_script and allow_sound_lookup and not buffered_chat:
                 import asyncio
                 try:

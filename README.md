@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.1.0 · Podcast con público:** 28 efectos originales de ElevenLabs añadidos y masterizados localmente (160 archivos SFX), cuatro variantes por familia, apertura con pre-roll de aplausos y ducking de la bienvenida, despedida con fundido, ambiente de cabina y reacciones semánticas contextualizadas. Selector de formato y diagnóstico en el monitor, sin llamadas de generación de efectos en vivo. [Guía de producción](docs/produccion-publico-1.1.0.md).
+
 **Versión 1.0.5 · Director de escena:** ambiente continuo entre intervenciones, 12 bases ambientales derivadas de las 120 variantes originales (132 archivos locales), dos capas sonoras, cooldown de 8 s y 30 s, fundidos y fase de bucle sincronizados en Web Audio y FFmpeg. Marcas manuales de guion y diagnóstico en el monitor. [Guía del director de escena](docs/director-escena-1.0.5.md).
 
 **Versión 1.0.4 · Monitor multipista y audibilidad:** ondas de audio decodificado, medición de señal por canal, diagnóstico de efectos planificados/cargados/ejecutados, calibración del fragmento realmente utilizado de los 120 sonidos y espera editorial Novita configurable (240 s por lectura). [Guía del monitor](docs/monitor-audio-1.0.4.md).

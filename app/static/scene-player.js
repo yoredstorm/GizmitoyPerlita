@@ -40,6 +40,28 @@ export function singleVoiceScene(turn){
   return {...turn,timeline_duration_ms:length,timeline:[{kind:"speech",channel:"main",character:turn.speaker,start_ms:0,end_ms:length,source_start_ms:0,gain:(turn.voice_plan?.output_gain??1)*(turn.audio.normalization_gain??1)}]};
 }
 
+// Relative envelope in milliseconds. The opening duck finishes at
+// the welcome; the final fade is independent. FFmpeg uses the same times.
+export function productionEnvelope(cue,duration=cue.duration_ms){
+  const total=Math.max(0,duration),fi=Math.min(total/3,cue.fade_in_ms??25);
+  const duck=cue.duck_gain<1&&cue.duck_end_ms>cue.duck_start_ms;
+  const d0=duck?Math.max(fi,Math.min(total,cue.duck_start_ms)):fi;
+  const d1=duck?Math.max(d0,Math.min(total,cue.duck_end_ms)):d0;
+  const held=duck?cue.duck_gain:1;
+  const fo=Math.min(Math.max(0,total-d1),cue.fade_out_ms??65);
+  const points=[[0,0],[fi,1],[d0,1],[d1,held],[total-fo,held],[total,0]];
+  const merged=[];for(const pt of points){if(merged.length&&merged.at(-1)[0]===pt[0])merged[merged.length-1]=pt;else merged.push(pt);}
+  return merged;
+}
+export function envelopeLevel(points,ms){
+  if(ms<=points[0][0])return points[0][1];
+  for(let i=1;i<points.length;i++){
+    const [x,y]=points[i], [a,b]=points[i-1];
+    if(ms<=x)return b+(y-b)*((ms-a)/(x-a));
+  }
+  return points.at(-1)[1];
+}
+
 export function signalLevels(samples){
   let sum=0,peak=0;
   for(const x of samples){sum+=x*x;peak=Math.max(peak,Math.abs(x));}
@@ -210,9 +232,15 @@ export class ScenePlayer {
       source.buffer=buffer;
       if(looping){source.loop=true;source.loopStart=region;source.loopEnd=region+loop;}
       source.connect(gain);gain.connect(this.buses[cue.bed?"ambience":"effects"]);
-      const fadeIn=Math.min(from>start+.001 ? .05 : (cue.fade_in_ms??(cue.bed?120:25))/1000,span/3),fadeOut=Math.min((cue.fade_out_ms??(cue.bed?120:65))/1000,span/3);
-      gain.gain.setValueAtTime(0,when);gain.gain.linearRampToValueAtTime(cue.gain,when+fadeIn);
-      gain.gain.setValueAtTime(cue.gain,when+span-fadeOut);gain.gain.linearRampToValueAtTime(0,when+span);
+      if(cue.production==="opening"||cue.production==="closing"){
+        const elapsed=(from-start)*1000,points=productionEnvelope(cue,elapsed+span*1000);
+        gain.gain.setValueAtTime(cue.gain*envelopeLevel(points,elapsed),when);
+        for(const [at,level] of points)if(at>elapsed)gain.gain.linearRampToValueAtTime(cue.gain*level,when+(at-elapsed)/1000);
+      }else{
+        const fadeIn=Math.min(from>start+.001 ? .05 : (cue.fade_in_ms??(cue.bed?120:25))/1000,span/3),fadeOut=Math.min((cue.fade_out_ms??(cue.bed?120:65))/1000,span/3);
+        gain.gain.setValueAtTime(0,when);gain.gain.linearRampToValueAtTime(cue.gain,when+fadeIn);
+        gain.gain.setValueAtTime(cue.gain,when+span-fadeOut);gain.gain.linearRampToValueAtTime(0,when+span);
+      }
       source.onended=()=>{source.disconnect();gain.disconnect();};
       try{source.start(when,offset,span);telemetry.status="scheduled";this.sources.push(source);}
       catch{telemetry.status="error";source.disconnect();gain.disconnect();}
@@ -245,7 +273,7 @@ export class ScenePlayer {
     return speech.concat((this.turn?.sound_cues||[]).filter(c=>this.effectBuffers[c.asset_id]).map(c=>({
       lane:c.bed?"ambience":"effects",bus:c.bed?"ambience":"effects",buffer:this.effectBuffers[c.asset_id],
       start_ms:c.start_ms,end_ms:c.start_ms+c.duration_ms,source_start_ms:c.source_start_ms||0,
-      gain:c.gain*this.mix[c.bed?"ambience":"effects"],loop_length_ms:c.loop_length_ms||0,loop_phase_ms:c.loop_phase_ms||0,cue:c
+      gain:c.gain*this.mix[c.bed?"ambience":"effects"],loop_length_ms:c.loop_length_ms||0,loop_phase_ms:c.loop_phase_ms||0,envelope:["opening","closing"].includes(c.production)?productionEnvelope(c):null,cue:c
     })));
   }
   sampleMeters(){

@@ -42,6 +42,7 @@ class EpisodeRequest(StrictModel):
     fluid_dialogue: bool = False
     sound_enabled: bool = False
     sound_level: float = Field(default=1,ge=0,le=1)
+    audience_mode: Literal["off","auto","bookends","live"] = "off"  # existing API clients and saved episodes retain their mix
     track_playback: bool = False
     cross_episode_memory: bool = False
     adaptive_buffer: bool = True
@@ -200,7 +201,8 @@ class VocalBeat(StrictModel):
 
 SoundCategory = Literal["applause","laughter","rain","wind","creak","footsteps","thunder","heartbeat","knock","chime","room_tone","rustle",
     "door_open","door_close","scratch","dog_bark","dog_whine","toy_squeak","collar","bowl","clock","object_drop",
-    "switch","water","forest","night","traffic","motor","phone","suspense"]
+    "switch","water","forest","night","traffic","motor","phone","suspense",
+    "audience_open","audience_close","audience_applause","audience_laugh","audience_gasp","audience_cheer","audience_room"]
 SoundPlacement = Literal["before","during","after"]
 
 class SoundDirection(StrictModel):
@@ -376,6 +378,10 @@ class SoundCue(StrictModel):
     continuation: bool = False
     fade_in_ms: int | None = Field(default=None,ge=0,le=3000)
     fade_out_ms: int | None = Field(default=None,ge=0,le=3000)
+    production: Literal["opening","closing","reaction","room"] | None = None
+    duck_start_ms: int = Field(default=0,ge=0)
+    duck_end_ms: int = Field(default=0,ge=0)
+    duck_gain: float = Field(default=1,ge=0.01,le=1)
 
 
 class Turn(StrictModel):
@@ -419,5 +425,6 @@ class Turn(StrictModel):
     sound_feedback: dict[str,Literal["correct","too_quiet","too_loud","wrong_effect","wrong_timing"]] = Field(default_factory=dict)
     sound_missing_feedback: SoundDirection | None = None
     studio_mix: bool = False
+    studio_audience: Literal["off","bookends","live"] = "off"
     character_state: dict = Field(default_factory=dict)
     created_at: str

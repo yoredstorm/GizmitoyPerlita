@@ -56,7 +56,7 @@ def build(assets,seed):
 
 def main():
     path=ROOT/"manifest.json";manifest=json.loads(path.read_text())
-    originals=[a for a in manifest["assets"] if not a.get("scene_loop")]
+    originals=[a for a in manifest["assets"] if not (a.get("scene_loop") and a["category"] in CATEGORIES)]
     derived=[]
     for cat in CATEGORIES:
         assets=[a for a in originals if a["category"]==cat]

@@ -105,7 +105,7 @@ class SoundPolicy105(unittest.IsolatedAsyncioTestCase):
 
     def test_bed_sources_and_length(self):
         assets=soundstage.catalog()
-        beds=[a for a in assets.values() if a.get("scene_loop")]
+        beds=[a for a in assets.values() if a.get("scene_loop") and a.get("model")=="local_crossfade"]
         self.assertEqual(len(beds),12)
         for item in beds:
             self.assertEqual(item["duration_ms"],12000)

@@ -21,7 +21,9 @@ LABELS={"applause":"Aplausos","laughter":"Risas","rain":"Lluvia","wind":"Viento"
         "dog_bark":"Ladridos","dog_whine":"Gemidos caninos","toy_squeak":"Juguete chillón",
         "collar":"Collar y placas","bowl":"Plato y croquetas","clock":"Reloj","object_drop":"Objeto cayendo",
         "switch":"Interruptor","water":"Agua","forest":"Bosque y aves","night":"Noche e insectos",
-        "traffic":"Calle y tráfico","motor":"Motor de moto","phone":"Teléfono vibrando","suspense":"Tensión ambiental"}
+        "traffic":"Calle y tráfico","motor":"Motor de moto","phone":"Teléfono vibrando","suspense":"Tensión ambiental",
+        "audience_open":"Público · bienvenida","audience_close":"Público · despedida","audience_applause":"Público · aplausos breves",
+        "audience_laugh":"Público · risas","audience_gasp":"Público · sorpresa","audience_cheer":"Público · celebración","audience_room":"Público · ambiente de estudio"}
 PATTERNS={
     "knock":r"\b(?:toc[.… ]+toc|llam(?:aron|ó|aba) a (?:la|nuestra|mi) puerta|golpe[a-zóí]* (?:en |a )?(?:la|mi|nuestra) puerta)\b",
     "footsteps":r"\b(?:paso[s]?|pisada[s]?|uñas|patitas|tic[.… ]+tic|alguien caminaba)\b",
@@ -50,8 +52,11 @@ PATTERNS={
     "phone":r"\b(?:celular|teléfono|móvil)\b[^.!?;…]{0,35}\b(?:vibr[óo]|vibraba|zumb[óo]|zumbaba)\b",
     "suspense":r"\b(?:me quedé petrificado|se me heló la sangre|un escalofrío me recorrió|el frío me recorrió la espalda|se me atascó el aire|me quedé helado)\b",
 }
-AMBIENT={"rain","wind","room_tone","heartbeat","clock","forest","night","traffic","suspense"}
-LOOPABLE={"rain","wind","room_tone","forest","night","traffic"}
+AMBIENT={"rain","wind","room_tone","heartbeat","clock","forest","night","traffic","suspense","audience_room"}
+LOOPABLE={"rain","wind","room_tone","forest","night","traffic","audience_room"}
+AUDIENCE_REACTIONS={"audience_applause","audience_laugh","audience_gasp","audience_cheer"}
+AUDIENCE_PRODUCTION={"audience_open","audience_close","audience_room"}
+AUDIENCE_COOLDOWN_MS=18000
 GLOBAL_COOLDOWN_MS=8000
 ASSET_COOLDOWN_MS=30000
 MAX_BED_MS=30000
@@ -109,6 +114,7 @@ def clip_calibration(asset,cue,span,over_voice=False,whisper=False):
     target=(-29 if over_voice else -26) if cue.bed else (-25 if over_voice else -22)
     target+= {"subtle":-3,"normal":0,"accent":3}[cue.intensity]+cue.calibration_adjust_db
     if whisper:target-=2
+    if cue.production=="room":target=-36+cue.calibration_adjust_db
     ceiling=(-10 if cue.bed else -8 if over_voice else -5)
     gain=min(20,10**((target-rms)/20),10**((ceiling-peak)/20))*level
     cue.gain=round(gain,4)
@@ -188,12 +194,98 @@ def local_design(turn,source_kind="topic",*,body_only=False):
         if anchor:return [SoundDirection(category="laughter",anchor=anchor,placement="after",intensity="normal",reason="Remate cómico")]
     return []
 
+def audience_mode(request):
+    """The audience is theatrical sound design, never actual viewers.
+    Auto is restrained for horror, debate and factual programmes."""
+    mode=getattr(request,"audience_mode","off")
+    if mode=="off":return "off"
+    serious=request.genre in {"horror","debate"} or request.source_kind=="factual"
+    literal_story=request.source_mode in {"story_read","story_adapt"}
+    if mode=="auto":
+        if serious:return "off"
+        if literal_story or request.genre=="storytelling" or request.source_kind=="story":return "bookends"
+        return "live"
+    return "bookends" if serious or literal_story or mode=="bookends" else "live"
+
+def _audience_reaction_ok(turn,category,source_kind,anchor):
+    if getattr(turn,"studio_audience","off")!="live" or turn.action not in NARRATIVE_ACTIONS:
+        return False
+    if turn.genre not in {"casual","comedy","audience","storytelling"} or source_kind=="factual":return False
+    emotion=turn.dialogue.performance.emotion
+    if emotion in {"sad","worried","afraid","annoyed"}:return False
+    if re.search(r"\b(?:muerte|falleci[a-zó]*|accidente|enferm[a-zó]*|tragedia|desastre|dolor|violencia|víctima[s]?|abuso|suicidio)\b",turn.dialogue.text,re.I):return False
+    if category=="audience_laugh":return emotion=="amused"
+    if category=="audience_gasp":return emotion=="surprised"
+    # Applause or cheers only for a personal, harmless achievement; never
+    # manufacture approval for a claim or a viewer's message.
+    return emotion in {"happy","amused","relieved","surprised"} and bool(re.search(
+        r"\b(?:lo logramos|lo logré|ganamos|gané|felicitaciones|felicidades|celebramos|cumpleaños|aniversario|qué alegría|conseguimos|conseguí|por fin lo hice|bravo|bien hecho)\b",anchor,re.I))
+
+def _bookend_anchor(text,end=False):
+    words=list(re.finditer(r"\S+",text))
+    for n in range(min(len(words),10),0,-1):
+        group=words[-n:] if end else words[:n]
+        anchor=text[group[0].start():group[-1].end()]
+        if len(anchor)<=240 and text.count(anchor)==1:return anchor
+    return text if len(text)<=240 else None
+
+def production_design(turn,proposals,source_kind):
+    """Local format layer: no tokens, no dependence on model bookends.
+    It respects manual narrative cues and allows silence in the story."""
+    mode=getattr(turn,"studio_audience","off")
+    original=[p for p in proposals if p.category not in AUDIENCE_PRODUCTION]
+    if mode=="off":return [p for p in original if p.category not in AUDIENCE_REACTIONS]
+    text=turn.dialogue.text
+    action=turn.action
+    if action in {"intro","outro"}:
+        end=action=="outro";anchor=_bookend_anchor(text,end)
+        if anchor:
+            return [SoundDirection(category="audience_close" if end else "audience_open",
+                anchor=anchor,placement="after" if end else "before",intensity="accent",
+                reason="Producción: despedida con público simulado" if end else "Producción: bienvenida con público simulado")]
+    # Do not manufacture audience approval of chat or factual/serious statements.
+    if mode!="live" or action not in NARRATIVE_ACTIONS:
+        return [p for p in original if p.category not in AUDIENCE_REACTIONS|{"applause","laughter"}]
+    design=[]
+    for p in original:
+        if p.category in {"applause","laughter"} and p.reason!="Marca manual del operador":
+            cat="audience_applause" if p.category=="applause" else "audience_laugh"
+            p=p.model_copy(update={"category":cat,"asset_id":None,"placement":"after"})
+        if p.category in AUDIENCE_REACTIONS:
+            if not _audience_reaction_ok(turn,p.category,source_kind,p.anchor):continue
+            p=p.model_copy(update={"placement":"after","scope":"moment"})
+        design.append(p)
+    # Natural non-verbal public response when the performance itself gives
+    # a strong signal, even if an autonomous model omitted a sound annotation.
+    # Explicit scene action wins; no universal laugh track.
+    if not any(p.category not in AMBIENT for p in design) and source_kind=="topic":
+        anchor=_bookend_anchor(text,True)
+        emotion=turn.dialogue.performance.emotion
+        gesture=getattr(turn.dialogue.performance,"gesture",None)
+        cat="audience_laugh" if emotion=="amused" and gesture=="laugh" else "audience_cheer" if emotion in {"happy","relieved"} else "audience_gasp" if emotion=="surprised" and re.search(r"¡|!",text) else None
+        if cat and anchor and _audience_reaction_ok(turn,cat,source_kind,anchor):
+            design.append(SoundDirection(category=cat,anchor=anchor,placement="after",intensity="subtle",scope="moment",
+                     reason="Producción: reacción de público simulada acorde a la actuación"))
+    # Presence of a studio, not a new narrative cue every line. A narrated
+    # ambience always wins and the low studio bed is never used in a story.
+    if source_kind=="topic" and not any(p.category in AMBIENT or p.scope=="stop" for p in design):
+        anchor=_bookend_anchor(text)
+        if anchor:design.append(SoundDirection(category="audience_room",anchor=anchor,placement="during",
+                    intensity="subtle",scope="scene",reason="Producción: ambiente suave de estudio con público simulado"))
+    return design
+
 def _valid(turn,p,source_kind):
     text=turn.dialogue.text
     if text.count(p.anchor)!=1:return "Ancla no literal o ambigua"
     if p.asset_id:
         asset=catalog().get(p.asset_id)
         if not asset or asset["category"]!=p.category:return "Variante no disponible para esta categoría"
+    if p.category in AUDIENCE_PRODUCTION:
+        mode=getattr(turn,"studio_audience","off")
+        allowed=(p.category=="audience_open" and turn.action=="intro" or p.category=="audience_close" and turn.action=="outro") if p.category!="audience_room" else mode=="live" and turn.action in NARRATIVE_ACTIONS
+        return None if mode!="off" and allowed and p.reason.startswith("Producción:") else "El ambiente y las cortinas del público los dirige el motor"
+    if p.category in AUDIENCE_REACTIONS:
+        return None if _audience_reaction_ok(turn,p.category,source_kind,p.anchor) and p.scope!="stop" else "Reacción de público no apropiada para este momento o formato"
     if p.scope=="stop":
         return None if p.category in LOOPABLE and source_kind!="factual" and turn.action in NARRATIVE_ACTIONS else "Silencio de ambiente fuera de contexto"
     if p.scope=="scene" and p.category not in LOOPABLE:return "Solo un ambiente de escenario puede continuar en bucle"
@@ -293,7 +385,7 @@ def enrich_script(draft, request, *, fill=True):
     for segment in draft.segments:
         for idx,line in enumerate(segment.lines):
             action="intro" if segment.phase=="opening" and idx==0 else "outro" if segment.phase=="closing" and idx==len(segment.lines)-1 else "narrate" if idx%2==0 else "banter"
-            turn=SimpleNamespace(action=action,genre=request.genre,dialogue=SimpleNamespace(
+            turn=SimpleNamespace(action=action,genre=request.genre,studio_audience=audience_mode(request),dialogue=SimpleNamespace(
                 text=line.text,performance=SimpleNamespace(emotion=line.emotion)))
             design=line.sound_design
             missing=design is None
@@ -361,10 +453,14 @@ def _carry(turn,previous,candidates):
     same_block=old.beat_index==turn.beat_index
     adjacent_story=bool(old.story and turn.story and turn.story.fragment_index==old.story.fragment_index+1)
     transition=re.search(r"\b(?:al día siguiente|horas después|días después|mucho más tarde|en otro lugar)\b",turn.dialogue.text,re.I)
-    if not old.audio or not (same_block or adjacent_story) or transition or old.action not in NARRATIVE_ACTIONS or old.ambient_stop:return None
+    if not old.audio or old.action not in NARRATIVE_ACTIONS or old.ambient_stop:return None
+    studio_room=bool(getattr(turn,"studio_audience","off")=="live" and any(c.category=="audience_room" for c in old.sound_cues) and any(c.category=="audience_room" for c in candidates))
+    if not studio_room and (not (same_block or adjacent_story) or transition):return None
     bed=next((c for c in old.sound_cues if c.loop_length_ms and c.start_ms+c.duration_ms>=_length(old)+old.sound_tail_ms-5),None)
     if not bed or bed.elapsed_bed_ms+bed.duration_ms>=MAX_BED_MS-500:return None
     new_beds=[c for c in candidates if c.bed]
+    if new_beds and bed.category!="audience_room" and all(c.category=="audience_room" for c in new_beds):
+        candidates[:]=[c for c in candidates if c.category!="audience_room"];new_beds=[]
     if new_beds and not all(c.category==bed.category and c.loop_length_ms and (c.reason!="Marca manual del operador" or c.asset_id==bed.asset_id) for c in new_beds):return None
     if new_beds:
         candidates[:]=[c for c in candidates if not c.bed]
@@ -392,6 +488,7 @@ def choose(turn,previous,episode_id,level=1,prior_ids=(),design=None,source_kind
     No network, no additional TTS, no model-selected arbitrary URLs."""
     text=turn.dialogue.text;last=[c for t in previous for c in getattr(t,"sound_cues",[])]
     proposals=local_design(turn,source_kind) if design is None else design
+    proposals=production_design(turn,proposals,source_kind)
     cues=[]
     turn.sound_report.requested=len(proposals)
     turn.sound_report.selected=0
@@ -418,6 +515,7 @@ def choose(turn,previous,episode_id,level=1,prior_ids=(),design=None,source_kind
         if (not modern or turn.action in {"intro","outro"}) and any(c.category==cat for t in previous[-1:] for c in t.sound_cues) and (cat in AMBIENT or design is None):
             continue
         if any(c.category==cat for c in cues):continue
+        # Studio ambience is never a story Foley cue.
         scene_bed=modern and cat in LOOPABLE and p.scope!="moment" and turn.action in NARRATIVE_ACTIONS and (p.scope=="scene" or turn.genre in {"horror","storytelling"} or source_kind=="story") and source_kind!="factual"
         options=sorted([a for a in catalog().values() if a["category"]==cat],key=lambda a:a["id"])
         if p.asset_id:options=[a for a in options if a["id"]==p.asset_id]
@@ -436,15 +534,19 @@ def choose(turn,previous,episode_id,level=1,prior_ids=(),design=None,source_kind
         ratings=[x["rating"] for x in feedback if x.get("category")==cat and x.get("rating") in {"too_quiet","too_loud"}][:4]
         adjust=(sum(2 if x=="too_quiet" else -2 for x in ratings)/len(ratings)) if ratings else 0
         offset=asset.get("playback_start_ms",0)
+        production={"audience_open":"opening","audience_close":"closing","audience_room":"room"}.get(cat,"reaction" if cat in AUDIENCE_REACTIONS else None)
         cue=SoundCue(asset_id=asset["id"],category=cat,anchor_char=anchor,anchor_end_char=end,
             anchor_text=p.anchor,placement=p.placement,intensity=p.intensity,reason=p.reason,timing="planned",
             duration_ms=max(0,asset["duration_ms"]-offset),gain=calibrated_gain(asset,p.intensity,level,turn.dialogue.voice.tone=="whisper",adjust),bed=cat in AMBIENT,
-            source_start_ms=offset,calibration_level=level,calibration_adjust_db=adjust)
+            source_start_ms=offset,calibration_level=level,calibration_adjust_db=adjust,production=production)
         if scene_bed:
             cue.loop_length_ms=cue.duration_ms
         clip_calibration(asset,cue,min(cue.duration_ms,6500 if cue.bed else 2800),whisper=turn.dialogue.voice.tone=="whisper")
         cues.append(cue)
     turn.sound_report.selected=len(cues)
+    if any(c.production for c in cues):
+        turn.sound_report.status="planned"
+        turn.sound_report.reason="Producción de cabina local · público simulado; el director preserva las voces y la pertinencia del guion."
     if not cues:turn.sound_report.placed=0
     if len(cues)+(1 if getattr(turn,"ambient_stop",None) else 0)<turn.sound_report.requested and not turn.sound_report.warnings:
         turn.sound_report.warnings.append("Propuestas descartadas por densidad, repetición o pertinencia.")
@@ -521,7 +623,7 @@ def _insert_rest(turn,at,ms):
 def _rest_for(turn,at,cue):
     # Only use an inserted rest at a natural boundary. Existing reaction
     # pauses are counted first, so we don't create an unnecessary long gap.
-    desired=min(cue.duration_ms,1800 if cue.category=="applause" else 1100 if cue.category=="laughter" else ({"subtle":450,"normal":1400,"accent":1800} if turn.genre in {"horror","storytelling"} else {"subtle":350,"normal":1000,"accent":1400})[cue.intensity])
+    desired=min(cue.duration_ms,(1300 if cue.anchor_end_char==len(turn.dialogue.text) or at>=(turn.timeline_duration_ms or 0)-80 else 450) if cue.production=="reaction" else 1800 if cue.category=="applause" else 1100 if cue.category=="laughter" else ({"subtle":450,"normal":1400,"accent":1800} if turn.genre in {"horror","storytelling"} else {"subtle":350,"normal":1000,"accent":1400})[cue.intensity])
     if desired<250:return 0
     # Never insert inside the other character's speech.
     if any(e.channel=="listener" and e.start_ms<at<e.end_ms for e in turn.timeline):return 0
@@ -568,6 +670,31 @@ def place(turn,alignment,previous=(),final=False):
         cue.hold_ms=0
         if not (0<=start<end<=len(text)) or text[start:end]!=cue.anchor_text:
             turn.sound_report.warnings.append("El texto cambió después de planificar "+cue.category);continue
+        if cue.production in {"opening","closing"}:
+            # Editorial pre-roll and tail are part of the same timeline; no
+            # TTS inserts, no separate asynchronous player, no approval cue.
+            if cue.production=="opening":
+                lead=min(1100,max(250,cue.duration_ms//3))
+                _insert_rest(turn,0,lead)
+                cue.start_ms=0;cue.duration_ms=min(cue.duration_ms,4200,turn.timeline_duration_ms)
+                cue.fade_in_ms=min(180,cue.duration_ms//4)
+                cue.duck_start_ms=min(750,max(0,lead-250))
+                cue.duck_end_ms=min(lead,cue.duration_ms)
+                cue.duck_gain=.28
+                cue.fade_out_ms=max(0,min(1800,cue.duration_ms-cue.duck_end_ms))
+                if cue.duration_ms<250:continue
+                _policy_note(turn,"Bienvenida: "+str(lead)+" ms de aplausos antes de la voz; fundido y reducción al comenzar el saludo.")
+            else:
+                end_of_voice=turn.timeline_duration_ms
+                cue.start_ms=max(0,end_of_voice-250)
+                span=min(cue.duration_ms,4050)
+                tail=max(0,cue.start_ms+span-end_of_voice)
+                _insert_rest(turn,end_of_voice,tail)
+                cue.duration_ms=span;cue.fade_in_ms=min(650,span//3);cue.fade_out_ms=min(1700,span//2)
+                if span<100:continue
+                _policy_note(turn,"Despedida: aplausos entran bajo las últimas palabras y cierran con fundido.")
+            cue.timing="boundary"
+            placed.append(cue);continue
         boundary=cue.placement in {"before","during"} and start==0 or cue.placement=="after" and end==len(text)
         if aligned:
             source=round((aligned[1][end-1] if cue.placement=="after" else aligned[0][start])*1000)
@@ -598,6 +725,7 @@ def place(turn,alignment,previous=(),final=False):
             if any(at<end_at for _,_,end_at in recent_spots):reason="otro efecto puntual aún ocupa la pista"
             elif any(0<=at-start_at<GLOBAL_COOLDOWN_MS for _,start_at,_ in recent_spots):reason="pausa global de 8 s"
             elif any(id==cue.asset_id and 0<=at-start_at<ASSET_COOLDOWN_MS for id,start_at,_ in recent_spots):reason="variante repetida antes de 30 s"
+            elif cue.production=="reaction" and any(id.startswith("audience_") and 0<=at-start_at<AUDIENCE_COOLDOWN_MS for id,start_at,_ in recent_spots):reason="reacciones de público separadas por 18 s"
             if reason:
                 _policy_note(turn,f"{LABELS.get(cue.category,cue.category)} omitido: {reason}.")
                 continue
@@ -613,10 +741,11 @@ def place(turn,alignment,previous=(),final=False):
             if not any(c.hold_ms for c in placed) and not any((not modern or not c.bed) and c.start_ms<at<c.start_ms+c.duration_ms for c in placed):
                 hold=_rest_for(turn,at,cue)
         cue.start_ms=at
-        span=_loop_span(turn,cue) if modern and cue.loop_length_ms else min(cue.duration_ms,turn.timeline_duration_ms-at,hold if hold else 6500 if cue.bed else 2800)
+        span=_loop_span(turn,cue) if modern and cue.loop_length_ms else min(cue.duration_ms,turn.timeline_duration_ms-at,(2300 if cue.production=="reaction" else hold) if hold else 6500 if cue.bed else 2300 if cue.production=="reaction" else 2800)
         if span<100:
             turn.sound_report.warnings.append("El efecto no cabe en la escena: "+cue.category);continue
         cue.duration_ms=span
+        if cue.production=="reaction":cue.fade_in_ms=min(90,span//3);cue.fade_out_ms=min(500,span//3)
         # Voice priority in both browser and export: cues intersecting an
         # actual speech lane are attenuated, while a deliberate pause keeps
         # the original calibrated level. Ambience is already mixed low.
@@ -663,13 +792,13 @@ def place(turn,alignment,previous=(),final=False):
         overlap=any(e.channel and e.start_ms<cue.start_ms+cue.duration_ms and e.end_ms>cue.start_ms for e in turn.timeline)
         if raw and cue.calibration_level is not None:
             if not cue.continuation:
-                clip_calibration(raw,cue,min(cue.duration_ms,cue.loop_length_ms) if cue.loop_length_ms else cue.duration_ms,overlap,turn.dialogue.voice.tone=="whisper")
+                clip_calibration(raw,cue,min(cue.duration_ms,cue.loop_length_ms) if cue.loop_length_ms else cue.duration_ms,overlap and cue.production not in {"opening","closing"},turn.dialogue.voice.tone=="whisper")
         elif cue.anchor_end_char is not None and not cue.bed and overlap:
             cue.gain=round(cue.gain*.50,4)
     turn.sound_cues=sorted(placed,key=lambda c:c.start_ms)
     turn.sound_report.placed=len(placed)
     if turn.sound_report.source!="off":
-        turn.sound_report.status="partial" if placed and (turn.sound_report.warnings or turn.sound_report.policy_notes and not turn.sound_report.ambient_continued) else "ready" if placed else "omitted"
+        turn.sound_report.status="partial" if placed and (turn.sound_report.warnings or any("omitido:" in n for n in turn.sound_report.policy_notes)) else "ready" if placed else "omitted"
         turn.sound_report.warnings=turn.sound_report.warnings[:8]
     log.info("Dirección sonora turno=%s fuente=%s cues=%s",turn.index,turn.sound_report.source,
              [(c.category,c.start_ms,c.duration_ms,c.gain) for c in placed])

@@ -13,7 +13,7 @@ from test_live_buffer import result
 
 class Calibration104(unittest.IsolatedAsyncioTestCase):
     def test_catalog_and_peak_bounds(self):
-        self.assertEqual(len(soundstage.catalog()),132)
+        self.assertEqual(len(soundstage.catalog()),160)
         for a in soundstage.catalog().values():
             offset=a["playback_start_ms"]
             self.assertGreaterEqual(offset,0)

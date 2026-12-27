@@ -1,11 +1,11 @@
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.0.5";
-import {turnPauseMs} from "./pauses.js?v=1.0.5";
-import {OperationProgress} from "./operation-progress.js?v=1.0.5";
-import {AudioMonitor} from "./audio-monitor.js?v=1.0.5";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.1.0";
+import {turnPauseMs} from "./pauses.js?v=1.1.0";
+import {OperationProgress} from "./operation-progress.js?v=1.1.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.1.0";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
-const soundNames={applause:"Aplausos",laughter:"Risas",rain:"Lluvia",wind:"Viento",creak:"Crujido",footsteps:"Pasos",thunder:"Truenos",heartbeat:"Latidos",knock:"Golpe en la puerta",chime:"Campanilla",room_tone:"Ambiente de cabina",rustle:"Papel y tela",door_open:"Puerta abriéndose",door_close:"Puerta cerrándose",scratch:"Arañazos",dog_bark:"Ladridos",dog_whine:"Gemidos caninos",toy_squeak:"Juguete chillón",collar:"Collar y placas",bowl:"Plato y croquetas",clock:"Reloj",object_drop:"Objeto cayendo",switch:"Interruptor",water:"Agua",forest:"Bosque y aves",night:"Noche e insectos",traffic:"Calle y tráfico",motor:"Motor de moto",phone:"Teléfono vibrando",suspense:"Tensión ambiental"};
+const soundNames={applause:"Aplausos",laughter:"Risas",rain:"Lluvia",wind:"Viento",creak:"Crujido",footsteps:"Pasos",thunder:"Truenos",heartbeat:"Latidos",knock:"Golpe en la puerta",chime:"Campanilla",room_tone:"Ambiente de cabina",rustle:"Papel y tela",door_open:"Puerta abriéndose",door_close:"Puerta cerrándose",scratch:"Arañazos",dog_bark:"Ladridos",dog_whine:"Gemidos caninos",toy_squeak:"Juguete chillón",collar:"Collar y placas",bowl:"Plato y croquetas",clock:"Reloj",object_drop:"Objeto cayendo",switch:"Interruptor",water:"Agua",forest:"Bosque y aves",night:"Noche e insectos",traffic:"Calle y tráfico",motor:"Motor de moto",phone:"Teléfono vibrando",suspense:"Tensión ambiental",audience_open:"Público · bienvenida",audience_close:"Público · despedida",audience_applause:"Público · aplausos breves",audience_laugh:"Público · risas",audience_gasp:"Público · sorpresa",audience_cheer:"Público · celebración",audience_room:"Público · ambiente de estudio"};
 const soundSources={novita_dialogue:"DeepSeek · diálogo",novita_script:"DeepSeek · guion",novita_director:"DeepSeek · director",local_fallback:"Respaldo local",hybrid:"DeepSeek + refuerzo local",demo:"Demostración",off:"Sin dirección"};
 const actions = {intro:"Bienvenida",narrate:"Narración",banter:"Réplica",answer_comment:"Chat",comment_followup:"Réplica al chat",resume_guide:"Retorno a la pauta",outro:"Despedida"};
 const emotions = {neutral:"Neutral",happy:"Feliz",curious:"Curioso",surprised:"Sorpresa",amused:"Divertido",sad:"Triste",worried:"Preocupado",annoyed:"Molesto",tender:"Tierno",afraid:"Asustado",relieved:"Aliviado"};
@@ -94,9 +94,10 @@ function refreshControls(){
   $("archive-new").disabled=busy||posting||settingUp;
   $("create").disabled=!!episode||settingUp||!config;
   $("create").textContent=settingUp&&setupAction==="episode"?($("mode").value==="live"&&$("source-mode").value==="podcast"?"Preparando guion con IA…":"Preparando episodio…"):"Preparar episodio →";
-  for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","podcast-rhythm","podcast-execution","audio-create","sound-create","sound-level","fluid-create","memory-create","idea-premise","propose-idea","generate-story"]) $(id).disabled=!!episode||settingUp;
+  for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","podcast-rhythm","podcast-execution","audio-create","sound-create","sound-level","audience-mode","fluid-create","memory-create","idea-premise","propose-idea","generate-story"]) $(id).disabled=!!episode||settingUp;
   $("propose-idea").textContent=settingUp&&setupAction==="idea"?"Proponiendo idea…":"Proponer idea";
   $("generate-story").textContent=settingUp&&setupAction==="story"?"Generando historia…":"Generar historia";
+  $("audience-mode").disabled=!!episode||settingUp||!$("sound-create").checked;
   $("sound-level").disabled=!!episode||settingUp||!$("sound-create").checked;
   $("sound-level-value").textContent=$("sound-level").value+"%";
   if(!episode&&!config?.elevenlabs_configured)$("audio-create").disabled=true;
@@ -247,6 +248,17 @@ async function awaitPrefetch(){
   if(prefetchJob?.id===episode.id&&prefetchJob.index===index)await prefetchJob.promise;
   else if(episode.buffer?.status==="preparing")await startPrefetch(true);
 }
+function effectiveAudience(c){
+  const mode=c.audience_mode||"off",serious=["horror","debate"].includes(c.genre)||c.source_kind==="factual",literal=["story_read","story_adapt"].includes(c.source_mode);
+  if(mode==="off"||!c.sound_enabled)return "off";
+  if(mode==="auto")return serious?"off":literal||c.genre==="storytelling"||c.source_kind==="story"?"bookends":"live";
+  return serious||literal||mode==="bookends"?"bookends":"live";
+}
+const audienceDescriptions={
+  off:"Sin producción adicional de público: se conserva la dirección narrativa.",
+  bookends:"Aplausos simulados con fundidos en la bienvenida y la despedida; sin reacciones durante el tema.",
+  live:"Público simulado: aplausos iniciales y finales, ambiente discreto y reacciones justificadas. No representa espectadores reales."
+};
 function renderSourceControls(){
   const source=episode?.config.source_mode||$("source-mode").value;
   const podcast=source==="podcast",story=source==="story_read"||source==="story_adapt";
@@ -276,6 +288,9 @@ function renderSourceControls(){
   $("guide-label").textContent=story?"Texto completo del relato":podcast?"Material de referencia (opcional para un tema o titular)":"Texto guía";
   $("guide-hint").textContent=story?"Pega el cuento completo sin instrucciones al narrador.":podcast?(kind==="factual"?"Pega fuentes o datos con fecha si los tienes. Con solo el título, se prepara contexto general y preguntas; no hay búsqueda externa automática.":"Pega la historia, apuntes o datos. También puedes empezar con el título de un tema."):"Separa apartados con líneas en blanco. Para un podcast a dos voces con guion previo, elige Podcast dialogado.";
   $("source-mode-hint").textContent=source==="story_read"?"Se narra cada fragmento en orden; el compañero puede reaccionar.":source==="story_adapt"?"Adaptación de cada fragmento con narrador fijo y revisión de JEV.":podcast?(autonomous?"Aprueba una pauta de puntos narrativos; los personajes decidirán cómo expresarlos durante la emisión.":"Primero se genera un resumen y guion con los dos presentadores. Revísalo y apruébalo antes de emitir."):"El género define la actuación, no cómo se usa el texto.";
+  const format=effectiveAudience(episode?.config||{audience_mode:$("audience-mode").value,sound_enabled:$("sound-create").checked,genre:$("genre").value,source_kind:kind,source_mode:source});
+  $("audience-production-option").hidden=!(episode?.config.sound_enabled??$("sound-create").checked);
+  $("audience-production-hint").textContent=audienceDescriptions[format];
   $("source-advice").hidden=!!episode||story||podcast||$("guide").value.length<800;
 }
 function updatePlanButtons(){
@@ -315,6 +330,8 @@ function renderPlan(){
     const bodyCues=body.reduce((sum,l)=>sum+(l.sound_design?.length||0),0);
     const soundSummary=el("div",undefined,"plan-sonic-summary");
     soundSummary.append(el("strong","Dirección sonora prevista"),el("p",cues+" efectos · "+bodyCues+" durante el desarrollo · "+all.filter(l=>!l.sound_design?.length).length+" intervenciones limpias","hint"));
+    const format=effectiveAudience(episode.config);
+    if(format!=="off")soundSummary.append(el("p",audienceDescriptions[format]+" La dirección de cabina se añade al emitir, independientemente de las anotaciones narrativas.","hint"));
     if(edit)soundSummary.append(el("p","Marcas opcionales al editar el diálogo: [amb:rain] o [amb:rain_05] para iniciar lluvia; [sfx:knock_02] después de una frase; [amb:silencio] para terminar ambiente. Al guardar se separan del texto hablado.","hint"));
     root.append(soundSummary);
   }
@@ -476,7 +493,8 @@ function renderStage(){
   const cueEnd=last?.timeline?.find(e=>e.channel==="listener")?.end_ms;
   const resumed=active.some(e=>e.kind==="resume")||(sceneSounding&&cueEnd!=null&&scene.position*1000>=cueEnd&&!voiced.some(e=>e.channel==="listener"));
   const state=side?interactionNames[last?.interaction?.kind]:resumed?"Narración retomada":sceneSounding?"Narración":last?.interaction?interactionNames[last.interaction.kind]:"Sin escena";
-  $("scene-now").textContent=state||"En espera";
+  const productionCue=sceneSounding?(last?.sound_cues||[]).find(c=>["opening","closing"].includes(c.production)&&scene.position*1000>=c.start_ms&&scene.position*1000<c.start_ms+c.duration_ms):null;
+  $("scene-now").textContent=productionCue&&!floor?(productionCue.production==="opening"?"Bienvenida · público simulado":"Despedida · público simulado"):state||"En espera";
   const activeSounds=sceneSounding?scene.cueTelemetry.filter(t=>scene.cueState(t)==="signal").map(t=>t.cue):[];
   audioMonitor.update(scene,episode?.id,latest,stationActive());
   const missing=sceneSounding?(scene.turn?.sound_cues||[]).filter(c=>!scene.effectBuffers[c.asset_id]):[];
@@ -494,7 +512,9 @@ function renderStage(){
     $("emotion-"+name).textContent=emotion?((audible?"Hablando · ":isSpeaker&&!sounding?"Último turno · ":"Reacción · ")+(emotions[emotion]||emotion)):"En espera";
   }
   const line=$("current-line");line.replaceChildren();
-  if(last){
+  if(productionCue&&!floor&&productionCue.production==="opening"){
+    line.append(el("span","Apertura del programa"),el("p","Aplausos de bienvenida · público simulado"));
+  }else if(last){
     const reacting=side&&side.channel==="listener";
     const text=reacting?last.interaction.text:sceneSounding&&last.interaction?(resumed?textSlice(last.dialogue.text,last.interaction.after_char).trim():last.dialogue.text):last.dialogue.text;
     line.append(el("span",reacting?hostName(last.interaction.character)+" · "+interactionNames[last.interaction.kind]:hostName(last.speaker)+" · "+actions[last.action]),el("p",text));
@@ -857,7 +877,7 @@ $("scene-play").addEventListener("click",async()=>{
   try{await scene.unlock();await scene.play();}catch(error){showError(error);}
 });
 player.addEventListener("error",()=>{if(track){stopAuto(false);showError("No se pudo reproducir el audio guardado. Puedes reintentar desde el turno.");}});
-for(const id of ["source-mode","source-kind","mode","genre","podcast-rhythm","podcast-execution"])$(id).addEventListener("change",renderSourceControls);
+for(const id of ["source-mode","source-kind","mode","genre","podcast-rhythm","podcast-execution","audience-mode"])$(id).addEventListener("change",renderSourceControls);
 $("guide").addEventListener("input",renderSourceControls);
 $("plan-approve").addEventListener("click",()=>planAction("approve"));
 $("plan-save").addEventListener("click",()=>planAction("save"));
@@ -875,7 +895,7 @@ $("plan-use-ai").addEventListener("click",()=>{
 $("setup").addEventListener("submit",async e=>{
   e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;setupAction="episode";refreshControls();
   try{
-    const next=await trackedApi($("source-mode").value==="podcast"?"Preparar guion":"Preparar episodio","/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value,fluid_dialogue:$("fluid-create").checked,sound_enabled:$("sound-create").checked,sound_level:Number($("sound-level").value)/100,cross_episode_memory:$("memory-create").checked,track_playback:true});
+    const next=await trackedApi($("source-mode").value==="podcast"?"Preparar guion":"Preparar episodio","/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value,fluid_dialogue:$("fluid-create").checked,sound_enabled:$("sound-create").checked,sound_level:Number($("sound-level").value)/100,audience_mode:$("audience-mode").value,cross_episode_memory:$("memory-create").checked,track_playback:true});
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
   }catch(error){showError(error);}finally{settingUp=false;setupAction=null;refreshControls();}
 });
@@ -1151,7 +1171,7 @@ $("forget-viewer").addEventListener("click",async()=>{
 
 // Episode archive
 function loadSetup(c){
-$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";$("podcast-rhythm").value=c.podcast_rhythm||"classic";$("podcast-execution").value=c.podcast_execution||"scripted";$("fluid-create").checked=!!c.fluid_dialogue;$("sound-create").checked=!!c.sound_enabled;$("sound-level").value=Math.round((c.sound_level??1)*100);$("sound-level-value").textContent=$("sound-level").value+"%";$("memory-create").checked=!!c.cross_episode_memory;
+$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";$("podcast-rhythm").value=c.podcast_rhythm||"classic";$("podcast-execution").value=c.podcast_execution||"scripted";$("fluid-create").checked=!!c.fluid_dialogue;$("sound-create").checked=!!c.sound_enabled;$("audience-mode").value=c.audience_mode||"off";$("sound-level").value=Math.round((c.sound_level??1)*100);$("sound-level-value").textContent=$("sound-level").value+"%";$("memory-create").checked=!!c.cross_episode_memory;
 }
 async function openEpisode(id){
   if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();clearError();

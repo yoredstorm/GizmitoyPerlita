@@ -32,18 +32,18 @@ class Engine100(unittest.IsolatedAsyncioTestCase):
         self.store.save_episode(ep)
         b=ProgramBuffer(ep);ep.program_buffer=b;self.buffers.append(b)
         return ep,b
-    def test_catalog_132_distinct_files(self):
+    def test_catalog_160_distinct_files(self):
         assets=soundstage.catalog()
-        self.assertEqual(len(assets),132)
+        self.assertEqual(len(assets),160)
         for cat in soundstage.LABELS:
-            self.assertEqual(sum(a["category"]==cat for a in assets.values()),6 if cat in soundstage.LOOPABLE else 4)
+            self.assertEqual(sum(a["category"]==cat for a in assets.values()),6 if cat in soundstage.LOOPABLE and cat!="audience_room" else 4)
         hashes=[]
         for a in assets.values():
             raw=soundstage.asset_path(a["id"]).read_bytes()
             digest=hashlib.sha256(raw).hexdigest()
             self.assertEqual(digest,a["sha256"]);hashes.append(digest)
             self.assertGreater(a["duration_ms"],0)
-        self.assertEqual(len(set(hashes)),132)
+        self.assertEqual(len(set(hashes)),160)
     async def test_rotation_and_immutable_media(self):
         ep,b=self.episode()
         async def synth(text,plan):return result(text,15)
@@ -146,10 +146,10 @@ class EngineHTTP(unittest.TestCase):
         from app.main import app,episodes
         with tempfile.TemporaryDirectory() as tmp,patch.dict("os.environ",{"PODCAST_DATA_DIR":tmp,"PODCAST_CHAT_TOKEN":"test-ingress","ELEVENLABS_API_KEY":"test-voice"}),TestClient(app) as client:
             r=client.get("/api/sounds");self.assertEqual(r.status_code,200)
-            self.assertEqual(sum(len(c["assets"]) for c in r.json()["categories"]),132)
+            self.assertEqual(sum(len(c["assets"]) for c in r.json()["categories"]),160)
             self.assertEqual(client.get("/assets/sfx/applause_01.mp3").status_code,200)
             page=client.get("/").text
-            self.assertIn("server-start",page);self.assertIn("app.js?v=1.0.5",page)
+            self.assertIn("server-start",page);self.assertIn("app.js?v=1.1.0",page)
             r=client.post("/api/episodes",json={"title":"Podcast","guide":"Una pauta narrativa de prueba.","audio_enabled":True,"track_playback":True})
             self.assertEqual(r.status_code,201,r.text)
             base="/api/episodes/"+r.json()["id"]

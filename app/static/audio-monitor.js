@@ -5,6 +5,14 @@ const COLORS={gizmito:"#efbc88",perlita:"#aabcf5",listener:"#b2e2e4",effects:"#f
 const STATES={ready:"Cargado",missing:"Archivo no disponible",scheduled:"Programado",signal:"Señal medida",waiting_signal:"En ventana, sin señal",observed:"Señal registrada",unconfirmed:"Finalizó sin señal medida",skipped:"No ejecutado",muted:"Silenciado",empty:"Fragmento sin audio",error:"Error de reproducción"};
 const db=x=>Number.isFinite(x)&&x>-99?x.toFixed(1)+" dBFS":"—";
 const seconds=ms=>(ms/1000).toFixed(2)+" s";
+function waveGain(envelope,ms){
+  if(!envelope)return 1;
+  for(let i=1;i<envelope.length;i++){
+    const [x,y]=envelope[i],[a,b]=envelope[i-1];
+    if(ms<=x)return x===a?y:b+(y-b)*Math.max(0,(ms-a)/(x-a));
+  }
+  return envelope.at(-1)[1];
+}
 function node(tag,text,cls){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;}
 
 /** Sample min/max actual decoded frames per pixel; source offsets are included.
@@ -28,7 +36,7 @@ export function waveform(tracks,durationMs,width){
       let low=0,high=0;
       for(let j=from;j<to;j++){
         const at=region+(loop?(phase+j)%loop:j);if(at>=b.length)continue;
-        let v=0;for(const ch of channels)v+=ch[at];v=v/channels.length*t.gain;
+        let v=0;for(const ch of channels)v+=ch[at];v=v/channels.length*t.gain*waveGain(t.envelope,j/b.sampleRate*1000);
         low=Math.min(low,v);high=Math.max(high,v);
       }
       lows[x]+=low;highs[x]+=high;
@@ -100,9 +108,9 @@ export class AudioMonitor{
       for(const {c,status,peak,rms} of items){
         const title=this.names[c.category]||c.category;
         const row=node("div",null,"audio-cue");
-        row.append(node("strong",title+" · "+c.asset_id+(c.continuation?" · continuo":c.loop_length_ms?" · bucle de escena":"")),node("span",status?STATES[status]:"Previsto · no medido","audio-cue-state"));
+        row.append(node("strong",title+" · "+c.asset_id+(c.production==="opening"?" · saludo con fundido":c.production==="closing"?" · despedida con fundido":c.continuation?" · continuo":c.loop_length_ms?" · bucle de escena":"")),node("span",status?STATES[status]:"Previsto · no medido","audio-cue-state"));
         const info="+"+seconds(c.start_ms)+" · "+seconds(c.duration_ms)+" · ganancia "+(c.gain>0?(20*Math.log10(c.gain)).toFixed(1)+" dB":"silencio")+
-          (c.estimated_rms_dbfs!=null?" · RMS estimado "+db(c.estimated_rms_dbfs):"")+
+          (c.duck_gain<1?" · ducking al "+Math.round(c.duck_gain*100)+"%":"")+(c.estimated_rms_dbfs!=null?" · RMS estimado "+db(c.estimated_rms_dbfs):"")+
           (peak>-99?" · pico medido "+db(peak)+" · RMS máx. "+db(rms):"");
         row.append(node("small",info));
         if(c.estimated_rms_dbfs!=null&&!c.bed&&c.estimated_rms_dbfs<-38)row.append(node("small","Efecto de bajo nivel; revisa el mezclador o evalúa su volumen.","audio-warn"));

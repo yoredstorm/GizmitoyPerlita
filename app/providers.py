@@ -11,7 +11,7 @@ import httpx
 from pydantic import ValidationError
 from .models import Dialogue, Decision, IdeaDraft, IdeaRequest, StoryDraft, StoryRequest
 from .profiles import default_profiles
-from . import editorial_wire, sound_prompt, progress
+from . import editorial_wire, sound_prompt, progress, soundstage
 
 logger=logging.getLogger(__name__)
 
@@ -286,7 +286,7 @@ async def direct_sound(text,context):
     """Bounded editorial pass ONLY when there wasn't a valid integrated annotation.
     The utterance is immutable; timeout/error never blocks its publication."""
     start=perf_counter()
-    state={k:context[k] for k in ("genre","source_kind","source_mode","action","sound_intent","recent_sounds","sound_feedback","previous_dialogue","emotion","tone") if k in context}
+    state={k:context[k] for k in ("genre","source_kind","source_mode","action","studio_audience","sound_intent","recent_sounds","sound_feedback","previous_dialogue","emotion","tone") if k in context}
     # No future plot, no raw comments/instructions. Keep last two actual lines.
     state["previous_dialogue"]=state.get("previous_dialogue",[])[-2:]
     state["text"]=text
@@ -522,7 +522,7 @@ async def generate_podcast_plan(request,blocks,profiles,instruction="",sound_fee
              "lead":lead,"cohost":other,
              "body_count":len(blocks) or 3,"rhythm":request.podcast_rhythm,
              "source_caveats":caveats(request),
-             "operator_instruction":instruction or "","sound_enabled":request.sound_enabled,"sound_feedback":sound_feedback or [],
+             "operator_instruction":instruction or "","sound_enabled":request.sound_enabled,"studio_audience":soundstage.audience_mode(request),"sound_feedback":sound_feedback or [],
              "profiles":{k:p.settings.model_dump(exclude={"voice","voice_id"}) for k,p in profiles.items()}}
     system="""Eres el productor editorial de un podcast ficticio peruano con dos chihuahuas, Gizmito y Perlita.
 Prepara ANTES de emitir un resumen editorial y un guion de diálogo completo que el operador revisará. No hagas una lectura literal: ambos hermanos hablan, reaccionan, preguntan y aportan perspectivas complementarias con frases naturales. Cada bloque tiene EXACTAMENTE line_count parlamentos, agrupados en exchanges (cada pareja contiene lead y cohost, en ese orden). Dos líneas para apertura/cierre, y en desarrollo la cantidad indicada en requested_slots. En ritmo dinámico o extendido, reparte la información en réplicas cortas (preferentemente 5-30 palabras, algunas de 1-5 palabras si son una reacción específica). En clásico, admite 12-65 palabras. Máximo 600 caracteres por parlamento. No crees monólogos partidos artificialmente: que cada réplica conecte con la anterior. Combina intervenciones más largas con réplicas breves pero sustantivas. El resumen puede contener el desenlace porque solo lo verá el operador. La apertura solo usa el título y la primera premisa: no menciones el elemento, lugar o pista que se revela al final, ni siquiera como broma o anticipación. La conclusión no inventa eventos. Conserva el orden de los bloques y desarrolla las pistas relevantes sin volver a contar lo mismo. El episodio completo tiene una apertura, body_count bloques de desarrollo y un cierre. En ESTA petición entrega exclusivamente los bloques de requested_slots, exactamente en ese orden y cantidad. El servidor asigna fases, índices y hablantes: no escribas phase, source_index, speaker ni lines. Cada elemento de segments tiene title, objective y exchanges. Genera exactamente line_count/2 parejas lead/cohost. Cada uno contiene su propio text y los campos de actuación opcionales. Si require_summary es true, añade un resumen de TODO el episodio; si es false, omítelo. Los dos copresentadores participan en todos los bloques. Cada línea principal debe cumplir una función diferente y aportar contenido nuevo: acción, pista, explicación, razonamiento, experiencia claramente ficticia, contraste o pregunta específica. El copresentador no es un acompañante pasivo: asigna a cada hermano detalles distintos del MISMO bloque de soporte; ambos pueden avanzar la historia, no solo el conductor. Cada réplica responde de verdad a la intervención anterior, y el siguiente conductor recoge su aportación cuando sea natural. Alterna entre revelar una pista, interpretar una escena, contradecir con cariño, completar una explicación, formular una hipótesis y preguntar; evita convertir todas las réplicas en preguntas. No repitas el mismo arranque, muletilla, frase de relleno ni reformules el parlamento anterior sin aportar información. No uses lenguaje de presentador leyendo documentos como «el material de referencia dice», «eso nos deja algo en qué pensar», «sigamos con los detalles» ni «qué interesante». Escribe para el oído: conversación íntima y espontánea, reacciones concretas, referencias naturales, frases de distintas longitudes. Usa los nombres de los personajes con moderación. Para terror, ambos cuentan acciones y observan pistas, a veces discrepan o sienten miedo, reservando el giro para el bloque final pertinente; no adelantes detalles de bloques futuros. La voz de Gizmito y la de Perlita deben resultar distinguibles incluso si se quitan los nombres de los hablantes.
