@@ -1,7 +1,7 @@
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.1.0";
-import {turnPauseMs} from "./pauses.js?v=1.1.0";
-import {OperationProgress} from "./operation-progress.js?v=1.1.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.1.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.2.0";
+import {turnPauseMs} from "./pauses.js?v=1.2.0";
+import {OperationProgress} from "./operation-progress.js?v=1.2.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.2.0";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
@@ -295,6 +295,8 @@ function renderSourceControls(){
 }
 function updatePlanButtons(){
   const plan=episode?.plan,editable=!!plan&&!plan.approved&&!episode.turns.length;
+  $("plan-review-btn").hidden=!editable||episode?.config.mode!=="live"||plan?.review==="grounded";
+  $("plan-review-btn").disabled=!editable||planDirty||planBusy||busy;
   $("plan-save").disabled=!editable||!planDirty||planBusy||busy;
   $("plan-regenerate").disabled=!editable||planBusy||busy;
   $("plan-approve").disabled=!editable||planDirty||planBusy||busy;
@@ -316,13 +318,30 @@ function renderPlan(){
   const autonomous=episode.config.podcast_execution==="autonomous";
   $("plan-heading").textContent=autonomous?"Pauta editorial · conversación autónoma":"Guion editorial";
   $("plan-approve").textContent=autonomous?"Aprobar pauta":"Aprobar guion";
-  const labels={grounded:"Fidelidad y naturalidad revisadas",needs_revision:"Requiere revisión",unavailable:"Revisión no disponible",demo:"Ensayo SIN IA"};
+  const labels={grounded:"Revisión completada",needs_revision:"Hallazgos editoriales",unavailable:"Revisión técnica incompleta",demo:"Ensayo SIN IA"};
   $("plan-status").textContent=(plan.approved?"Aprobado":"Borrador")+" · v"+plan.revision+" · "+labels[plan.review]+" · "+(plan.draft.segments.reduce((n,s)=>n+s.lines.length,0))+" intervenciones previstas";
   const root=$("plan-content");root.replaceChildren();
   const isDemo=episode.config.mode==="demo";
   const warning=el("div",isDemo?"ENSAYO SIN IA. Estas líneas son extractos y plantillas; no representan la capacidad de DeepSeek. "+(config?.live_available?"Usa «Rehacer esta pauta con IA» para obtener un guion interpretado.":"Configura Novita y JEV para preparar un guion real."):plan.review_note,
     "plan-review "+(isDemo||plan.review==="needs_revision"||plan.review==="unavailable"?"warning":""));
   root.append(warning);
+  if(plan.review_checks?.length){
+    const detail=el("div",undefined,"editorial-checks");
+    const criteria={grounding:"Fidelidad al material",naturalness:"Naturalidad del diálogo"};
+    const statuses={passed:"Sin hallazgos importantes",polish:"Pulido opcional",needs_revision:"Revisar contenido",unavailable:"No completado"};
+    for(const check of plan.review_checks){
+      const item=el("div",undefined,"editorial-check "+check.status);
+      item.append(el("strong",criteria[check.criterion]||check.criterion),el("span",statuses[check.status]||check.status,"badge"));
+      const prefix=check.block?"Bloque "+check.block+" · ":"";
+      item.append(el("p",prefix+check.detail,"hint"));
+      if(check.block){
+        const jump=el("button","Ir al bloque "+check.block,"button outline");
+        jump.type="button";jump.addEventListener("click",()=>document.getElementById("editorial-block-"+check.block)?.scrollIntoView({behavior:"smooth",block:"start"}));item.append(jump);
+      }
+      detail.append(item);
+    }
+    root.append(detail);
+  }
   if(episode.config.sound_enabled){
     const body=planDraft.segments.filter(s=>s.phase==="body").flatMap(s=>s.lines);
     const all=planDraft.segments.flatMap(s=>s.lines);
@@ -346,7 +365,7 @@ function renderPlan(){
     const list=el("ul",undefined,"plan-caveats");for(const c of planDraft.caveats)list.append(el("li",c));root.append(list);
   }
   for(const [index,seg] of planDraft.segments.entries()){
-    const block=el("section",undefined,"plan-segment");
+    const block=el("section",undefined,"plan-segment");block.id="editorial-block-"+(index+1);
     const heading=el("div",undefined,"plan-segment-head");heading.append(el("strong",String(index+1).padStart(2,"0")+" · "+seg.title),el("span",seg.phase==="opening"?"Apertura":seg.phase==="closing"?"Cierre":"Desarrollo","badge"));block.append(heading);
     if(edit)block.append(field("Título del bloque",seg.title,v=>seg.title=v,1,120),field("Objetivo",seg.objective,v=>seg.objective=v,2,400));
     else block.append(el("p",seg.objective,"hint"));
@@ -431,10 +450,14 @@ async function planAction(kind){
   if(kind==="approve"){
     if(planDirty)return;
     if(["needs_revision","unavailable"].includes(p.review)){
-      if(!confirm("JEV detectó problemas o no pudo revisar el guion. ¿Lo has revisado manualmente y deseas aprobarlo bajo tu responsabilidad editorial?"))return;
+      const message=p.review==="unavailable"
+        ?"La revisión técnica de JEV no se completó. El servicio no ha confirmado ni rechazado el contenido. Puedes volver a revisar sin generar otro guion. ¿Aprobar este borrador tras revisarlo manualmente?"
+        :"Hay hallazgos editoriales pendientes. "+p.review_note+" ¿Has revisado esos puntos y deseas aprobar manualmente este guion?";
+      if(!confirm(message))return;
       body.acknowledge_warning=true;
     }
   }
+  if(kind==="review"&&planDirty)return;
   if(kind==="regenerate"&&planDirty&&!confirm("¿Descartar los cambios del borrador?"))return;
   if(kind==="refine"){
     const instruction=$("plan-refine").value.trim();
@@ -446,8 +469,8 @@ async function planAction(kind){
   planBusy=true;busy=true;clearError();refreshControls();
   try{
     const path="/episodes/"+episode.id+"/plan"+(kind==="save"?"":"/"+kind);
-    const next=await trackedApi({save:"Guardar guion",approve:"Aprobar guion",regenerate:"Regenerar guion",refine:"Afinar guion"}[kind],path,kind==="save"?"PUT":"POST",body);
-    planRenderKey=null;mergeSnapshot(next,false);toast(kind==="approve"?"Guion aprobado. Ya puedes emitir.":kind==="refine"?"Guion afinado. Revísalo antes de aprobar.":"Guion actualizado");
+    const next=await trackedApi({save:"Guardar guion",approve:"Aprobar guion",regenerate:"Regenerar guion",refine:"Afinar guion",review:"Revisar con JEV"}[kind],path,kind==="save"?"PUT":"POST",body);
+    planRenderKey=null;mergeSnapshot(next,false);toast(kind==="approve"?"Guion aprobado. Ya puedes emitir.":kind==="refine"?"Guion afinado. Revísalo antes de aprobar.":kind==="review"?"Revisión JEV actualizada. Consulta el diagnóstico.":"Guion actualizado");
   }catch(error){showError(error);}
   finally{planBusy=false;busy=false;refreshControls();}
 }
@@ -879,6 +902,7 @@ $("scene-play").addEventListener("click",async()=>{
 player.addEventListener("error",()=>{if(track){stopAuto(false);showError("No se pudo reproducir el audio guardado. Puedes reintentar desde el turno.");}});
 for(const id of ["source-mode","source-kind","mode","genre","podcast-rhythm","podcast-execution","audience-mode"])$(id).addEventListener("change",renderSourceControls);
 $("guide").addEventListener("input",renderSourceControls);
+$("plan-review-btn").addEventListener("click",()=>planAction("review"));
 $("plan-approve").addEventListener("click",()=>planAction("approve"));
 $("plan-save").addEventListener("click",()=>planAction("save"));
 $("plan-regenerate").addEventListener("click",()=>planAction("regenerate"));

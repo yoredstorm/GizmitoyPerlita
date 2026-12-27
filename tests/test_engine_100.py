@@ -149,7 +149,7 @@ class EngineHTTP(unittest.TestCase):
             self.assertEqual(sum(len(c["assets"]) for c in r.json()["categories"]),160)
             self.assertEqual(client.get("/assets/sfx/applause_01.mp3").status_code,200)
             page=client.get("/").text
-            self.assertIn("server-start",page);self.assertIn("app.js?v=1.1.0",page)
+            self.assertIn("server-start",page);self.assertIn("app.js?v=1.2.0",page)
             r=client.post("/api/episodes",json={"title":"Podcast","guide":"Una pauta narrativa de prueba.","audio_enabled":True,"track_playback":True})
             self.assertEqual(r.status_code,201,r.text)
             base="/api/episodes/"+r.json()["id"]

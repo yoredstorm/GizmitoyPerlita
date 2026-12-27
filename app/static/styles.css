@@ -492,3 +492,11 @@ body:has(.operation-progress:not([hidden])) .toast{bottom:auto;top:86px}
 .audio-history{color:#aab1be;font-size:.68rem;margin-top:8px;line-height:1.45}
 .mixer-lanes output{color:#d9b28d;font-size:.68rem}
 @media(max-width:600px){.audio-monitor-panel{padding:10px 7px}.wave-row{grid-template-columns:70px minmax(0,1fr) 70px;gap:5px}.wave-track{height:30px}.wave-row>span,.wave-row output{font-size:.65rem}}
+
+.editorial-checks{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin:8px 0 16px}
+.editorial-check{border:1px solid var(--line,#b9b9b9);border-radius:9px;padding:12px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.editorial-check strong{font-size:13px;flex:1}
+.editorial-check .badge{font-size:11px}
+.editorial-check p{flex-basis:100%;margin:0}
+.editorial-check.needs_revision,.editorial-check.unavailable{border-color:#b58c48}
+.editorial-check .button{font-size:11px;padding:5px 9px}

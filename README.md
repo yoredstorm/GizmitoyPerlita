@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.2.0 · Dirección editorial:** revisión compacta e independiente de fidelidad y conversación, con diagnóstico por criterio y ubicación opcional del bloque. Los defectos de contenido se distinguen de fallos técnicos y del pulido estilístico. Una recuperación limitada de respuestas incompletas y un único intento de corrección puntual validado por JEV reducen regeneraciones. El operador puede volver a revisar el borrador guardado sin generar texto ni audio. DeepSeek recibe dirección de escena, arco emocional, diálogo recíproco y callbacks; todo sigue sujeto a los controles de fidelidad. [Guía de revisión editorial](docs/revision-editorial-1.2.0.md).
+
 **Versión 1.1.0 · Podcast con público:** 28 efectos originales de ElevenLabs añadidos y masterizados localmente (160 archivos SFX), cuatro variantes por familia, apertura con pre-roll de aplausos y ducking de la bienvenida, despedida con fundido, ambiente de cabina y reacciones semánticas contextualizadas. Selector de formato y diagnóstico en el monitor, sin llamadas de generación de efectos en vivo. [Guía de producción](docs/produccion-publico-1.1.0.md).
 
 **Versión 1.0.5 · Director de escena:** ambiente continuo entre intervenciones, 12 bases ambientales derivadas de las 120 variantes originales (132 archivos locales), dos capas sonoras, cooldown de 8 s y 30 s, fundidos y fase de bucle sincronizados en Web Audio y FFmpeg. Marcas manuales de guion y diagnóstico en el monitor. [Guía del director de escena](docs/director-escena-1.0.5.md).

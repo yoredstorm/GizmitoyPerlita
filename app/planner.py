@@ -204,12 +204,42 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
     from . import providers, progress, soundstage
     progress.report("source","Organizando el material de referencia")
     blocks=source_blocks(request)
+    checks=[];attempted=applied=False
     if request.mode=="live":
-        draft,model,i,o=await providers.generate_podcast_plan(request,blocks,profiles,instruction,**({"sound_feedback":sound_feedback} if sound_feedback else {}))
-        if request.sound_enabled:
-            progress.report("sound","Equilibrando la dirección sonora en el guion")
-            soundstage.enrich_script(draft,request)
-        review,note,ri,ro=await providers.review_editorial(request,blocks,draft)
+        kwargs={"sound_feedback":sound_feedback} if sound_feedback else {}
+        draft,model,i,o=await providers.generate_podcast_plan(request,blocks,profiles,instruction,**kwargs)
+        result=await providers.review_editorial(request,blocks,draft)
+        review,note,ri,ro=result
+        checks=getattr(result,"checks",[])
+        # Only auto-repair a reliably localized defect, once. Never
+        # rewrite on a timeout, a global concern or a stylistic suggestion.
+        bad=[c for c in checks if c.status=="needs_revision"]
+        locations={c.block for c in bad}
+        if review=="needs_revision" and bad and len(locations)==1 and None not in locations and not any(c.status=="unavailable" for c in checks):
+            index=next(iter(locations))-1
+            if 0<=index<len(draft.segments):
+                attempted=True
+                progress.report("script","Corrigiendo el bloque señalado por JEV",f"Bloque {index+1} · un intento máximo")
+                try:
+                    candidate,candidate_model,ci,co=await providers.generate_podcast_plan(request,blocks,profiles,instruction,
+                        repair=(draft.model_copy(deep=True),index,[c.detail for c in bad]),**kwargs)
+                    i+=ci;o+=co
+                    # Independently enforce that the correction only changed
+                    # the selected segment; validate whole-script continuity.
+                    if candidate.summary!=draft.summary or any(a!=b for j,(a,b) in enumerate(zip(candidate.segments,draft.segments)) if j!=index):
+                        raise ValueError("La corrección cambió bloques ajenos al objetivo.")
+                    validate_draft(candidate,request,blocks)
+                    progress.report("review","JEV comprueba la corrección",f"Bloque {index+1} · revisando el guion completo")
+                    corrected=await providers.review_editorial(request,blocks,candidate)
+                    verdict,detail,cri,cro=corrected;ri+=cri;ro+=cro
+                    if verdict=="grounded":
+                        draft=candidate;model=candidate_model;review=verdict;checks=getattr(corrected,"checks",[])
+                        note=f"DeepSeek corrigió el bloque {index+1} y JEV volvió a revisar el guion. "+detail
+                        applied=True
+                    else:
+                        note+=" La corrección automática no quedó validada; se conservó el borrador original."
+                except (providers.ProviderError,ValueError):
+                    note+=" No se pudo validar una corrección puntual; se conservó el borrador original."
         provider="novita"
     else:
         progress.report("demo","Preparando el guion de demostración")
@@ -217,11 +247,28 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
         review="demo";note="ENSAYO TÉCNICO SIN IA: usa extractos y respuestas predefinidas. Para interpretar el material y producir un diálogo natural, prepara el episodio con DeepSeek + JEV.";provider="demo"
         if instruction:
             draft=draft.model_copy(update={"summary":(draft.summary+" Ajuste de ensayo: "+instruction)[:1600]})
-        if request.sound_enabled:soundstage.enrich_script(draft,request)
+    if request.sound_enabled:
+        progress.report("sound","Equilibrando la dirección sonora en el guion")
+        soundstage.enrich_script(draft,request)
     progress.report("validate","Comprobando el guion final")
     validate_draft(draft,request,blocks)
-    return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,provider=provider,model=model,
-        revision=revision,planning_input_tokens=i,planning_output_tokens=o,review_input_tokens=ri,review_output_tokens=ro)
+    return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,
+        repair_attempted=attempted,repair_applied=applied,provider=provider,model=model,revision=revision,
+        planning_input_tokens=i,planning_output_tokens=o,review_input_tokens=ri,review_output_tokens=ro)
+
+
+async def recheck_plan(request,previous):
+    """Retry the exact saved draft: no Novita, TTS or rewriting operator edits."""
+    from . import providers, progress
+    if request.mode!="live":raise ValueError("La revisión con JEV solo está disponible en el modo IA real.")
+    validate_draft(previous.draft.model_copy(deep=True),request,previous.source_blocks)
+    progress.report("review","Reintentando solo la revisión JEV")
+    result=await providers.review_editorial(request,previous.source_blocks,previous.draft)
+    review,note,ri,ro=result
+    return previous.model_copy(update={"review":review,"review_note":note,"review_checks":getattr(result,"checks",[]),
+        "revision":previous.revision+1,"review_input_tokens":previous.review_input_tokens+ri,
+        "review_output_tokens":previous.review_output_tokens+ro})
+
 
 async def update_plan(request,previous,draft):
     from . import providers, progress, soundstage
@@ -237,9 +284,11 @@ async def update_plan(request,previous,draft):
     for note in caveats(request):
         if note not in draft.caveats:draft.caveats=[note,*draft.caveats][:8]
     if request.sound_enabled:soundstage.enrich_script(draft,request,fill=False)
+    checks=[]
     if request.mode=="live":
-        review,note,ri,ro=await providers.review_editorial(request,blocks,draft)
+        result=await providers.review_editorial(request,blocks,draft)
+        review,note,ri,ro=result;checks=getattr(result,"checks",[])
     else:review,note,ri,ro="demo","Ensayo técnico editado; sin generación ni revisión real de IA.",0,0
-    return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,provider=previous.provider,model=previous.model,
+    return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,provider=previous.provider,model=previous.model,
         revision=previous.revision+1,planning_input_tokens=previous.planning_input_tokens,planning_output_tokens=previous.planning_output_tokens,
         review_input_tokens=previous.review_input_tokens+ri,review_output_tokens=previous.review_output_tokens+ro)

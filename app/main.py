@@ -25,7 +25,7 @@ from . import providers, speech, dynamics, planner, exporter, story_idea, sounds
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.1.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.2.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -324,6 +324,16 @@ async def edit_plan(episode_id:str,req:PlanUpdate):
     async with episode.lock:
         editable_plan(episode,req.expected_revision)
         try:updated=await planner.update_plan(episode.request,episode.plan,req.draft)
+        except ValueError as e:raise HTTPException(422,str(e)) from None
+        persist_plan(episode,updated)
+    return episode.snapshot()
+
+@app.post("/api/episodes/{episode_id}/plan/review")
+async def review_plan(episode_id:str,req:PlanApproval):
+    episode=get_episode(episode_id)
+    async with episode.lock:
+        editable_plan(episode,req.expected_revision)
+        try:updated=await planner.recheck_plan(episode.request,episode.plan)
         except ValueError as e:raise HTTPException(422,str(e)) from None
         persist_plan(episode,updated)
     return episode.snapshot()

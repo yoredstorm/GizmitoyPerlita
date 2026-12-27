@@ -325,11 +325,20 @@ class PlanDraft(StrictModel):
     caveats: list[clean(1,400)] = Field(default_factory=list,max_length=8)
     segments: list[ScriptSegment] = Field(min_length=3,max_length=8)
 
+class EditorialCheck(StrictModel):
+    criterion: Literal["grounding","naturalness"]
+    status: Literal["passed","polish","needs_revision","unavailable"]
+    detail: str
+    block: int | None = Field(default=None,ge=1,le=8)
+
 class EditorialPlan(StrictModel):
     draft: PlanDraft
     source_blocks: list[str] = Field(default_factory=list)
     review: Literal["grounded","needs_revision","unavailable","demo"]
     review_note: str = ""
+    review_checks: list[EditorialCheck] = Field(default_factory=list,max_length=2)
+    repair_attempted: bool = False
+    repair_applied: bool = False
     provider: Literal["novita","demo"]
     model: str | None = None
     revision: int = Field(default=1,ge=1)
