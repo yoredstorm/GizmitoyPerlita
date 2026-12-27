@@ -20,6 +20,13 @@ JEV_URL = "https://api.typesafe.ai/v1/systemone"
 NOVITA_MODEL = os.getenv("NOVITA_MODEL", "deepseek/deepseek-v4.1-flash-1214")
 JEV_MODEL = os.getenv("JEV_MODEL", "jev-latest")
 
+def editorial_timeout():
+    """Longer wait only for preproduction; live reserve and short sound calls stay bounded."""
+    try:
+        return max(60,min(600,int(os.getenv("NOVITA_EDITORIAL_TIMEOUT_SECONDS","240"))))
+    except (ValueError,TypeError):
+        return 240
+
 
 class ProviderError(Exception):
     """Safe to expose to the operator; never includes a provider response body."""
@@ -91,8 +98,12 @@ async def post(label, url, secret_name, payload, timeout):
     for attempt in range(POST_ATTEMPTS):
         progress.waiting(label,timeout)
         try:
-            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(timeout,connect=min(timeout,15)), follow_redirects=False) as client:
                 response = await client.post(url, headers={"Authorization": f"Bearer {key}"}, json=payload)
+        except httpx.ReadTimeout:
+            raise ProviderError(f"{label}: superó {timeout} s de espera de respuesta. El proveedor puede seguir procesando; revisa el tiempo de espera o reintenta cuando termine.") from None
+        except httpx.ConnectTimeout:
+            raise ProviderError(f"{label}: agotó el tiempo para establecer conexión.") from None
         except (httpx.HTTPError, ImportError) as exc:
             raise ProviderError(f"{label}: conexión no disponible ({type(exc).__name__}).") from None
         finally:
@@ -429,7 +440,7 @@ async def generate_idea(req: IdeaRequest, profiles):
         data=await post("Novita",NOVITA_URL,"NOVITA_API_KEY",{"model":NOVITA_MODEL,"messages":[
             {"role":"system","content":system},
             {"role":"user","content":json.dumps(payload,ensure_ascii=False)},
-        ],"response_format":{"type":"json_object"},"temperature":.8 if attempt==0 else .4,"max_tokens":budget},90)
+        ],"response_format":{"type":"json_object"},"temperature":.8 if attempt==0 else .4,"max_tokens":budget},editorial_timeout())
         try:
             progress.report("validate","Comprobando el formato de la idea")
             idea=IdeaDraft.model_validate(normalize_idea_payload(parse_json_content(data), req.genre))
@@ -461,7 +472,7 @@ async def generate_story(req: StoryRequest, profiles):
         data=await post("Novita",NOVITA_URL,"NOVITA_API_KEY",{"model":NOVITA_MODEL,"messages":[
             {"role":"system","content":system},
             {"role":"user","content":json.dumps(payload,ensure_ascii=False)},
-        ],"response_format":{"type":"json_object"},"temperature":.7 if attempt==0 else .4,"max_tokens":budget},120)
+        ],"response_format":{"type":"json_object"},"temperature":.7 if attempt==0 else .4,"max_tokens":budget},editorial_timeout())
         try:
             progress.report("validate","Comprobando el formato y contenido de la historia")
             parsed=parse_json_content(data)
@@ -555,7 +566,7 @@ Voz y actuación: si genre es horror usa susurros, tensión, miedo, seriedad, ri
             messages.append({"role":"user","content":feedback})
         data=await post("Novita",NOVITA_URL,"NOVITA_API_KEY",{"model":NOVITA_MODEL,"messages":messages,
             "response_format":{"type":"json_object"},"temperature":.35 if feedback or previous else .55,
-            "max_tokens":max_tokens},100)
+            "max_tokens":max_tokens},editorial_timeout())
         u=data.get("usage") if isinstance(data,dict) else {}
         if not isinstance(u,dict):u={}
         token_in+=usage_int(u,"prompt_tokens");token_out+=usage_int(u,"completion_tokens")

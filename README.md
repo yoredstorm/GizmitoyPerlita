@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.0.4 · Monitor multipista y audibilidad:** ondas de audio decodificado, medición de señal por canal, diagnóstico de efectos planificados/cargados/ejecutados, calibración del fragmento realmente utilizado de los 120 sonidos y espera editorial Novita configurable (240 s por lectura). [Guía del monitor](docs/monitor-audio-1.0.4.md).
+
 **Versión 1.0.3 · Sonorización narrativa:** 120 efectos de ElevenLabs precargados (30 familias × cuatro variantes), dirección sonora durante el desarrollo del guion, equilibrio por género, refuerzo de acciones explícitas, alineación segura de palabras y mezcla con prioridad a las voces. [Dirección sonora ampliada](docs/sonorizacion-narrativa-1.0.3.md).
 
 **Versión 1.0.2 · Seguimiento editorial en vivo:** estado real de idea, historia, guion y sus revisiones, cronómetro, proveedor en espera, reintentos y bloques incorporados, con historial de actividad y aviso de reconexión. Sin solicitudes adicionales a los modelos. [Guía de seguimiento](docs/seguimiento-editorial-1.0.2.md).

@@ -622,7 +622,7 @@ class Episode:
                 design=design,source_kind=self.request.source_kind,feedback=context.get("sound_feedback",[]))
             if not turn.sound_cues:
                 turn.sound_report.status="silence" if not turn.sound_report.warnings else "omitted"
-                if design!=[]:turn.sound_report.reason="No se encontró un efecto adecuado o se omitió para evitar repetición/ruido."
+                if design!=[] and self.request.sound_level>0:turn.sound_report.reason="No se encontró un efecto adecuado o se omitió para evitar repetición/ruido."
             log_sound=__import__("logging").getLogger(__name__)
             log_sound.info("Sonido planificado turno=%s fuente=%s estado=%s efectos=%s",turn.index,origin,turn.sound_report.status,[c.category for c in turn.sound_cues])
         return PreparedTurn(turn,candidate.id if candidate else None,{k:p.version for k,p in profiles.items()})

@@ -29,11 +29,29 @@ function effectiveLevel(event,events,overlap){
   return duckedByListener(events,event)?Math.min(level,LEGACY_DUCK):level;
 }
 
+// A sound-enabled classic (1.1) turn also has a server scene.
+export function requiresScene(turn){
+  return Boolean(turn.studio_mix||turn.sound_cues?.length||["1.2","1.3","1.4"].includes(turn.schema_version));
+}
+export function singleVoiceScene(turn){
+  if(turn.timeline?.length)return turn;
+  if(turn.sound_cues?.length||turn.interaction?.audio)throw new Error("Falta la escena con pistas adicionales; vuelve a cargar el turno.");
+  const length=Math.round(turn.audio.duration_seconds*1000);
+  return {...turn,timeline_duration_ms:length,timeline:[{kind:"speech",channel:"main",character:turn.speaker,start_ms:0,end_ms:length,source_start_ms:0,gain:(turn.voice_plan?.output_gain??1)*(turn.audio.normalization_gain??1)}]};
+}
+
+export function signalLevels(samples){
+  let sum=0,peak=0;
+  for(const x of samples){sum+=x*x;peak=Math.max(peak,Math.abs(x));}
+  const db=x=>x>0?Math.max(-100,20*Math.log10(x)):-100;
+  return {rms:db(Math.sqrt(sum/Math.max(1,samples.length))),peak:db(peak)};
+}
+
 export class ScenePlayer {
   constructor({onUpdate,onEnded,onStarted}={}) {
     this.onUpdate=onUpdate;this.onEnded=onEnded;this.onStarted=onStarted;
     this.epoch=0;this.sources=[];this.running=false;this.offset=0;this.length=0;
-    this.buffers={};this.effectBuffers={};this.assetCache=new Map();this.mix={gizmito:1,perlita:1,effects:1,ambience:1};this.buses={};this.events=[];this.turn=null;this.clock=null;this.interval=null;this.endTimer=null;this.startTimer=null;
+    this.buffers={};this.effectBuffers={};this.assetCache=new Map();this.mix={gizmito:1,perlita:1,effects:1,ambience:1};this.buses={};this.analysers={};this.meterBuffers={};this.meters={};this.cueTelemetry=[];this.events=[];this.turn=null;this.clock=null;this.interval=null;this.endTimer=null;this.startTimer=null;
   }
   async unlock() {
     if(!this.clock){
@@ -46,23 +64,26 @@ export class ScenePlayer {
       this.master.connect(this.clock.destination);
       for(const [name,value] of Object.entries(this.mix)){
         const node=this.clock.createGain();node.gain.value=value;this.buses[name]=node;
+        const meter=this.clock.createAnalyser();meter.fftSize=2048;node.connect(meter);
+        this.analysers[name]=meter;this.meterBuffers[name]=new Float32Array(meter.fftSize);
         if((name==="gizmito"||name==="perlita")&&this.clock.createStereoPanner){
           const pan=this.clock.createStereoPanner();pan.pan.value=name==="gizmito"?-.16:.16;
-          node.connect(pan);pan.connect(this.master);
-        }else node.connect(this.master);
+          meter.connect(pan);pan.connect(this.master);
+        }else meter.connect(this.master);
       }
     }
     if(this.clock.state!=="running")await this.clock.resume();
   }
   setMix(name,value){
     if(!(name in this.mix))return;
-    this.mix[name]=Math.max(0,Math.min(1,value));
+    this.mix[name]=Math.max(0,Math.min(name==="effects"?2:name==="ambience"?1.5:1,value));
     const bus=this.buses[name];if(bus)bus.gain.setTargetAtTime(this.mix[name],this.clock.currentTime,.03);
+    this.update();
   }
   async effectBuffer(id){
     if(!/^[a-z_]+_[0-9]{2}$/.test(id))return null;
     if(!this.assetCache.has(id)){
-      this.assetCache.set(id,this.decodeUrl("/assets/sfx/"+id+".mp3").catch(()=>{this.assetCache.delete(id);return null;}));
+      this.assetCache.set(id,this.decodeUrl("/assets/sfx/"+id+".mp3",5000).catch(()=>{this.assetCache.delete(id);return null;}));
     }
     return this.assetCache.get(id);
   }
@@ -76,10 +97,14 @@ export class ScenePlayer {
     source.buffer=buffer;gain.gain.value=level;source.connect(gain);gain.connect(this.master);
     this.effectPreview=source;source.onended=()=>{source.disconnect();gain.disconnect();if(this.effectPreview===source)this.effectPreview=null;};source.start();
   }
-  async decodeUrl(url){
-    const res=await fetch(url);
-    if(!res.ok)throw new Error("No se pudo cargar una pista de la escena.");
-    return this.clock.decodeAudioData(await res.arrayBuffer());
+  async decodeUrl(url,timeout=0){
+    const controller=timeout?new AbortController():null;
+    const timer=controller?setTimeout(()=>controller.abort(),timeout):null;
+    try{
+      const res=await fetch(url,controller?{signal:controller.signal}:undefined);
+      if(!res.ok)throw new Error("No se pudo cargar una pista de la escena.");
+      return await this.clock.decodeAudioData(await res.arrayBuffer());
+    }finally{clearTimeout(timer);}
   }
   async decodeBytes(bytes){
     await this.unlock();
@@ -104,7 +129,9 @@ export class ScenePlayer {
     this.buffers=buffers;
     this.events=turn.timeline;
     this.length=turn.timeline_duration_ms/1000;
-    this.turn=turn;this.offset=0;this.update();
+    this.turn=turn;this.offset=0;
+    this.cueTelemetry=(turn.sound_cues||[]).map(c=>({cue:c,status:effects[c.asset_id]?"ready":"missing",observed:false,wasMuted:false,peak:-100,rms:-100}));
+    this.update();
     return true;
   }
   get position(){
@@ -116,7 +143,7 @@ export class ScenePlayer {
     return this.events.filter(e=>e.start_ms<=ms&&ms<e.end_ms);
   }
   clearSources(){
-    clearInterval(this.interval);clearTimeout(this.endTimer);clearTimeout(this.startTimer);this.interval=null;this.endTimer=null;this.startTimer=null;
+    clearInterval(this.interval);clearInterval(this.meterInterval);this.meterInterval=null;clearTimeout(this.endTimer);clearTimeout(this.startTimer);this.interval=null;this.endTimer=null;this.startTimer=null;
     for(const source of this.sources){try{source.stop();}catch{}source.disconnect();}
     this.sources=[];
   }
@@ -125,7 +152,10 @@ export class ScenePlayer {
     const epoch=this.epoch;
     await this.unlock();
     if(epoch!==this.epoch||this.running)return;
-    if(this.offset>=this.length-.001)this.offset=0;
+    if(this.offset>=this.length-.001){
+      this.offset=0;
+      this.cueTelemetry=this.cueTelemetry.map(t=>({...t,status:this.effectBuffers[t.cue.asset_id]?"ready":"missing",observed:false,wasMuted:false,peak:-100,rms:-100}));
+    }
     this.startedAt=this.clock.currentTime+.045;
     this.running=true;
     const overlap=sceneHasOverlap(this.events);
@@ -166,22 +196,25 @@ export class ScenePlayer {
       source.start(when,sourceOffset,span);
       this.sources.push(source);
     }
-    for(const cue of (this.turn.sound_cues||[])){
+    for(const telemetry of this.cueTelemetry){
+      const cue=telemetry.cue;
       const buffer=this.effectBuffers[cue.asset_id];if(!buffer)continue;
       const start=cue.start_ms/1000,end=(cue.start_ms+cue.duration_ms)/1000;
       const from=Math.max(start,this.offset);if(end<=from)continue;
-      const offset=from-start,span=Math.min(end-from,buffer.duration-offset);if(span<=0)continue;
+      const offset=(cue.source_start_ms||0)/1000+from-start,span=Math.min(end-from,buffer.duration-offset);if(span<=0){telemetry.status="empty";continue;}
       const when=this.startedAt+from-this.offset,source=this.clock.createBufferSource(),gain=this.clock.createGain();
       source.buffer=buffer;source.connect(gain);gain.connect(this.buses[cue.bed?"ambience":"effects"]);
-      const fade=Math.min(.12,span/2);
-      gain.gain.setValueAtTime(0,when);gain.gain.linearRampToValueAtTime(cue.gain,when+fade);
-      gain.gain.setValueAtTime(cue.gain,when+span-fade);gain.gain.linearRampToValueAtTime(0,when+span);
+      const fadeIn=Math.min(cue.bed ? .12 : .025,span/3),fadeOut=Math.min(cue.bed ? .12 : .065,span/3);
+      gain.gain.setValueAtTime(0,when);gain.gain.linearRampToValueAtTime(cue.gain,when+fadeIn);
+      gain.gain.setValueAtTime(cue.gain,when+span-fadeOut);gain.gain.linearRampToValueAtTime(0,when+span);
       source.onended=()=>{source.disconnect();gain.disconnect();};
-      source.start(when,offset,span);this.sources.push(source);
+      try{source.start(when,offset,span);telemetry.status="scheduled";this.sources.push(source);}
+      catch{telemetry.status="error";source.disconnect();gain.disconnect();}
     }
     this.startTimer=setTimeout(()=>{if(this.running&&epoch===this.epoch)this.onStarted?.();},Math.max(0,(this.startedAt-this.clock.currentTime)*1000));
     this.update();
     this.interval=setInterval(()=>this.update(),80);
+    this.meterInterval=setInterval(()=>this.sampleMeters(),20);
     this.scheduleEnd();
   }
   scheduleEnd(){
@@ -196,13 +229,52 @@ export class ScenePlayer {
       this.offset=this.length;this.running=false;this.clearSources();this.update();this.onEnded?.(endedAt);
     },Math.max(30,(this.length-this.position)*1000+55));
   }
-  update(){this.onUpdate?.(this);}
+  waveTracks(){
+    const overlap=sceneHasOverlap(this.events);
+    const speech=this.events.filter(e=>e.channel&&this.buffers[e.channel]).map(e=>({
+      lane:e.channel==="listener"?"listener":e.character,bus:e.character,
+      buffer:this.buffers[e.channel],start_ms:e.start_ms,end_ms:e.end_ms,source_start_ms:e.source_start_ms||0,
+      gain:effectiveLevel(e,this.events,overlap)*(this.mix[e.character]??1)
+    }));
+    return speech.concat((this.turn?.sound_cues||[]).filter(c=>this.effectBuffers[c.asset_id]).map(c=>({
+      lane:c.bed?"ambience":"effects",bus:c.bed?"ambience":"effects",buffer:this.effectBuffers[c.asset_id],
+      start_ms:c.start_ms,end_ms:c.start_ms+c.duration_ms,source_start_ms:c.source_start_ms||0,
+      gain:c.gain*this.mix[c.bed?"ambience":"effects"],cue:c
+    })));
+  }
+  sampleMeters(){
+    const silent={rms:-100,peak:-100};
+    this.meters={};
+    for(const [name,meter] of Object.entries(this.analysers)){
+      if(!this.running||this.clock.state!=="running"){this.meters[name]=silent;continue;}
+      const samples=this.meterBuffers[name];meter.getFloatTimeDomainData(samples);
+      this.meters[name]=signalLevels(samples);
+    }
+    if(!this.running||this.clock.currentTime<this.startedAt)return;
+    const ms=this.position*1000;
+    for(const t of this.cueTelemetry){
+      const c=t.cue,bus=c.bed?"ambience":"effects";
+      if(t.status!=="scheduled"||ms<c.start_ms||ms>=c.start_ms+c.duration_ms)continue;
+      if(!this.mix[bus]||!c.gain){t.wasMuted=true;continue;}
+      const m=this.meters[bus];
+      if(m){t.peak=Math.max(t.peak,m.peak);t.rms=Math.max(t.rms,m.rms);if(m.peak>-65)t.observed=true;}
+    }
+  }
+  cueState(t){
+    const c=t.cue,bus=c.bed?"ambience":"effects",ms=this.position*1000;
+    if(["missing","empty","error"].includes(t.status))return t.status;
+    if(ms>=c.start_ms+c.duration_ms)return t.observed?"observed":t.wasMuted?"muted":t.status==="scheduled"?"unconfirmed":"skipped";
+    if(!this.mix[bus]||!c.gain)return "muted";
+    if(this.running&&ms>=c.start_ms&&t.status==="scheduled")return (this.meters[bus]?.peak??-100)>-65?"signal":"waiting_signal";
+    return t.status;
+  }
+  update(){this.sampleMeters();this.onUpdate?.(this);}
   pause(){
     if(!this.running)return;
     this.offset=this.position;this.running=false;this.clearSources();this.update();
   }
   reset(){
     this.epoch++;this.running=false;this.clearSources();this.offset=0;this.length=0;
-    this.turn=null;this.events=[];this.buffers={};this.effectBuffers={};this.update();
+    this.turn=null;this.events=[];this.buffers={};this.effectBuffers={};this.cueTelemetry=[];this.update();
   }
 }

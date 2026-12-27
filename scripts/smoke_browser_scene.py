@@ -47,6 +47,10 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
                 page.locator("#play").click()
                 page.wait_for_function("!document.getElementById('scene-controls').hidden && document.getElementById('scene-position').value>0",timeout=20000)
                 assert page.locator("#timeline").is_visible()
+                assert page.locator("#audio-monitor").is_visible()
+                assert page.locator("#audio-monitor canvas").count()==5
+                assert "Turno" in page.locator("[data-monitor=title]").inner_text()
+                assert "Propuestos" in page.locator("[data-monitor=counts]").inner_text()
                 assert kind in page.locator("#timeline").inner_text()
                 page.wait_for_function(f"document.getElementById('scene-now').textContent==={kind!r}",timeout=10000)
                 assert page.locator(".host.audio-playing").count()==1

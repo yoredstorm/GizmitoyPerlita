@@ -218,6 +218,9 @@ class SoundReport(StrictModel):
     input_tokens: int = Field(default=0,ge=0)
     output_tokens: int = Field(default=0,ge=0)
     warnings: list[str] = Field(default_factory=list,max_length=8)
+    requested: int | None = Field(default=None,ge=0)
+    selected: int | None = Field(default=None,ge=0)
+    placed: int | None = Field(default=None,ge=0)
 
 class Dialogue(StrictModel):
     text: clean(1, 600)
@@ -357,6 +360,11 @@ class SoundCue(StrictModel):
     reason: str = ""
     timing: Literal["planned","exact","normalized","boundary","legacy"] = "legacy"
     hold_ms: int = Field(default=0,ge=0,le=2000)
+    source_start_ms: int = Field(default=0,ge=0)
+    calibration_level: float | None = Field(default=None,ge=0,le=1)
+    calibration_adjust_db: float = Field(default=0,ge=-4,le=4)
+    estimated_rms_dbfs: float | None = None
+    estimated_peak_dbfs: float | None = None
 
 
 class Turn(StrictModel):

@@ -74,7 +74,7 @@ export class OperationProgress {
     const s=state.snapshot;
     if(state.running&&state.connection==="connected"&&s?.provider){
       const extra=this.now()-state.lastPoll;
-      this.set("wait",s.provider+" · esperando respuesta "+formatElapsed((s.wait_elapsed_ms??0)+extra));
+      this.set("wait",s.provider+" · esperando respuesta "+formatElapsed((s.wait_elapsed_ms??0)+extra)+(s.wait_timeout_seconds?" / límite de lectura "+formatElapsed(s.wait_timeout_seconds*1000):""));
     }
   }
   render(state){

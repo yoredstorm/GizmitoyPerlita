@@ -22,7 +22,7 @@ const until=async check=>{
   assert.fail("UI condition not reached");
 };
 let now=0, pollCount=0, requests=0, failPoll=false, result;
-let snapshot={status:"running",message:"DeepSeek está escribiendo el guion",detail:"Solicitud 1",provider:"Novita",wait_elapsed_ms:1000,blocks:{ready:0,total:5},history:[{elapsed_ms:12,message:"Solicitud recibida"}]};
+let snapshot={status:"running",message:"DeepSeek está escribiendo el guion",detail:"Solicitud 1",provider:"Novita",wait_elapsed_ms:1000,wait_timeout_seconds:240,blocks:{ready:0,total:5},history:[{elapsed_ms:12,message:"Solicitud recibida"}]};
 const monitor=new OperationProgress(root,{makeId:()=>"dummy-op",now:()=>now,pollMs:5,fetcher:async(url,options)=>{
   assert.equal(url,"/api/operations/dummy-op");assert.equal(options.cache,"no-store");pollCount++;
   if(failPoll)throw Error("network");
@@ -34,6 +34,7 @@ assert.equal(root.hidden,false);
 assert.equal(root.dataset.state,"running");
 assert.equal(field("blocks").textContent,"0 de 5 bloques incorporados");
 assert.match(field("wait").textContent,/Novita/);
+assert.match(field("wait").textContent,/4:00/);
 snapshot={...snapshot,message:"JEV revisa fidelidad",provider:"JEV",blocks:{ready:5,total:5}};
 await until(()=>field("stage").textContent.includes("JEV"));
 assert.equal(field("blocks").textContent,"5 de 5 bloques incorporados");

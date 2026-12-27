@@ -129,8 +129,11 @@ def _render_scene(turn,main,reaction,pcm,mix="clean"):
             inputs.extend(["-i",str(path)])
             start=_samples(cue.start_ms);span=min(_samples(cue.duration_ms),_samples(duration)-start)
             total=_samples(duration)
+            offset=_samples(cue.source_start_ms)
+            fade_in=min(span//3,_samples(120 if cue.bed else 25))
+            fade_out=min(span//3,_samples(120 if cue.bed else 65))
             graph.append(f"[{source}:a]aformat=sample_fmts=fltp:sample_rates={RATE}:channel_layouts=mono,"
-                         f"atrim=end_sample={span},asetpts=N/SR/TB,volume={cue.gain},afade=t=in:ss=0:ns={min(span//3,2205)},afade=t=out:ss={max(0,span-min(span//3,3528))}:ns={min(span//3,3528)},adelay={start}S,apad=whole_len={total},"
+                         f"atrim=start_sample={offset}:end_sample={offset+span},asetpts=N/SR/TB,volume={cue.gain},afade=t=in:ss=0:ns={fade_in},afade=t=out:ss={span-fade_out}:ns={fade_out},adelay={start}S,apad=whole_len={total},"
                          f"atrim=end_sample={total},asetpts=N/SR/TB[sfx{j}]")
             parts.append(f"[sfx{j}]")
     joined="".join(parts)

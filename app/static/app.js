@@ -1,6 +1,7 @@
-import {ScenePlayer} from "./scene-player.js?v=1.0.3";
-import {turnPauseMs} from "./pauses.js?v=1.0.3";
-import {OperationProgress} from "./operation-progress.js?v=1.0.3";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.0.4";
+import {turnPauseMs} from "./pauses.js?v=1.0.4";
+import {OperationProgress} from "./operation-progress.js?v=1.0.4";
+import {AudioMonitor} from "./audio-monitor.js?v=1.0.4";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
@@ -29,6 +30,7 @@ let episode=null,config=null,selected=null,followLatest=true,busy=false,playing=
 let track=null,previewBusy=false,previewUrls=new Map(),profiles=null,defaults=null,view="studio",viewerKey=null,viewers=[],showAlignment=false;
 let audienceRequest=0,historyRequest=0,toastTimer=null;
 let planRenderKey=null,planDraft=null,planDirty=false,planBusy=false,setupAction=null;
+const audioMonitor=new AudioMonitor($("audio-monitor"),soundNames);
 const scene=new ScenePlayer({onUpdate:updateScene,onStarted:playbackStarted,onEnded:finishTrack});
 let queueSession=null,queuePollTimer=null,queuePausePromise=Promise.resolve();
 let prefetchJob=null, gapStart=null, gapExpected=null, gapLast=null, gapTotal=0, gapCount=0;
@@ -474,10 +476,11 @@ function renderStage(){
   const resumed=active.some(e=>e.kind==="resume")||(sceneSounding&&cueEnd!=null&&scene.position*1000>=cueEnd&&!voiced.some(e=>e.channel==="listener"));
   const state=side?interactionNames[last?.interaction?.kind]:resumed?"Narración retomada":sceneSounding?"Narración":last?.interaction?interactionNames[last.interaction.kind]:"Sin escena";
   $("scene-now").textContent=state||"En espera";
-  const activeSounds=sceneSounding?(scene.turn?.sound_cues||[]).filter(c=>scene.effectBuffers[c.asset_id]&&scene.mix[c.bed?"ambience":"effects"]>0&&scene.position*1000>=c.start_ms&&scene.position*1000<c.start_ms+c.duration_ms):[];
+  const activeSounds=sceneSounding?scene.cueTelemetry.filter(t=>scene.cueState(t)==="signal").map(t=>t.cue):[];
+  audioMonitor.update(scene,episode?.id,latest,stationActive());
   const missing=sceneSounding?(scene.turn?.sound_cues||[]).filter(c=>!scene.effectBuffers[c.asset_id]):[];
   const soundLive=$("sound-live");
-  soundLive.textContent=activeSounds.length?"SONANDO · "+activeSounds.map(c=>soundNames[c.category]||c.category).join(" + "):missing.length?"No se pudo cargar "+missing.map(c=>soundNames[c.category]||c.category).join(", "):last?.sound_cues?.length?"Preparado · "+last.sound_cues.map(c=>soundNames[c.category]||c.category).join(" + "):episode?.config.sound_enabled?"Sin efecto en este turno":"Dirección sonora desactivada";
+  soundLive.textContent=activeSounds.length?"SEÑAL MEDIDA · "+activeSounds.map(c=>soundNames[c.category]||c.category).join(" + "):missing.length?"No se pudo cargar "+missing.map(c=>soundNames[c.category]||c.category).join(", "):last?.sound_cues?.length?"Preparado · "+last.sound_cues.map(c=>soundNames[c.category]||c.category).join(" + "):episode?.config.sound_enabled?"Sin efecto en este turno":"Dirección sonora desactivada";
   soundLive.classList.toggle("sound-active",!!activeSounds.length);
   $("metric-sounds").textContent=episode?.metrics.sound_ready??0;
   for(const name of ["gizmito","perlita"]){
@@ -660,12 +663,17 @@ function applyAudioMetadata(turn,meta){
   render(false);
 }
 async function ensureAudio(turn){
-  if(turn.audio)return turn;
+  const needsScene=requiresScene(turn);
+  if(turn.audio&&(!needsScene||turn.timeline?.length))return turn;
   const id=episode.id;
-  const meta=await api("/episodes/"+id+"/turns/"+turn.index+"/audio","POST");
-  applyAudioMetadata(turn,meta);
-  if(["1.2","1.3","1.4"].includes(turn.schema_version)){
+  if(!turn.audio){
+    const meta=await api("/episodes/"+id+"/turns/"+turn.index+"/audio","POST");
+    if(episode?.id!==id)throw new Error("El episodio cambió mientras se preparaba el audio.");
+    applyAudioMetadata(turn,meta);
+  }
+  if(needsScene){
     const updated=await api("/episodes/"+id+"/turns/"+turn.index+"/scene");
+    if(episode?.id!==id)throw new Error("El episodio cambió mientras se preparaba el audio.");
     const existing=episode.turns.find(t=>t.index===turn.index);
     Object.assign(existing,updated);
     episode.metrics.timeline_duration_seconds=episode.turns.reduce((sum,t)=>sum+((t.timeline_duration_ms??((t.audio?.duration_seconds||0)*1000))/1000),0);
@@ -720,7 +728,11 @@ async function playTurn(turn, shouldPlay=true, replay=false, requireAuto=false){
   scene.stopEffectPreview();
   turn=await ensureAudio(turn);
   const meta=turn.audio;
-  const multichannel=Boolean((turn.interaction&&turn.timeline?.length>1)||(turn.sound_cues?.length&&turn.timeline?.length)||(turn.studio_mix&&turn.timeline?.length));
+  // Even legacy single-voice turns use decoded audio for accurate waveform.
+  // Keep persisted timelines untouched; only synthesize a local lane when absent.
+  turn=singleVoiceScene(turn);
+  const multichannel=Boolean(window.AudioContext||window.webkitAudioContext);
+  if(!multichannel&&turn.sound_cues?.length)throw new Error("El navegador no admite mezcla de efectos multicanal.");
   const same=track?.episodeId===episode.id&&track.index===turn.index;
   const cached=preload&&preload.episodeId===episode.id&&turn.media_id&&preload.mediaId===turn.media_id?preload:null;
   if(multichannel){
@@ -752,7 +764,7 @@ function updateScene(current){
   if(track?.kind==="scene")renderStage();
 }
 function unlockScene(){
-  if(episode?.config.dynamic_enabled||episode?.config.sound_enabled||currentTurn()?.interaction||currentTurn()?.studio_mix)scene.unlock().catch(()=>{});
+  if(episode?.config.audio_enabled||currentTurn()?.audio)scene.unlock().catch(()=>{});
 }
 function reportPlayback(event){
   const t=track;if(!t||t.replay||t.episodeId!==episode?.id||!episode.config.track_playback)return;
@@ -1211,7 +1223,10 @@ $("sfx-preview").addEventListener("click",async()=>{
   try{await scene.previewEffect(asset.id,asset.preview_gain??1);}catch{toast("No se pudo reproducir el efecto.");}
 });
 for(const name of ["gizmito","perlita","effects","ambience"]){
-  $("mix-"+name).addEventListener("input",()=>scene.setMix(name,Number($("mix-"+name).value)/100));
+  $("mix-"+name).addEventListener("input",()=>{
+    const input=$("mix-"+name);scene.setMix(name,Number(input.value)/100);
+    const readout=$("mix-value-"+name);if(readout)readout.textContent=input.value+"%";
+  });
 }
 loadSoundCatalog();
 $("sound-level").addEventListener("input",()=>{$("sound-level-value").textContent=$("sound-level").value+"%";});

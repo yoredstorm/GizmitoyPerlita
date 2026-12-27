@@ -88,6 +88,29 @@ def calibrated_gain(asset,intensity,level,whisper=False,adjust_db=0):
     gain=min(20,10**((target-lufs)/20),10**((peak_limit-peak)/20))
     return round(gain*max(0,min(1,level)),4)
 
+def clip_calibration(asset,cue,span,over_voice=False,whisper=False):
+    """Calibrate the actual audible excerpt, including its leading trim.
+    Conservative sample-peak ceiling retains headroom for the speech bus."""
+    profiles=asset.get("clip_levels_dbfs",[])
+    if cue.calibration_level is None:
+        return
+    level=cue.calibration_level
+    if not profiles or cue.source_start_ms!=asset.get("playback_start_ms",0):
+        cue.gain=round(calibrated_gain(asset,cue.intensity,level,whisper,cue.calibration_adjust_db)*(.75 if over_voice and not cue.bed else 1),4)
+        return
+    _,rms,peak=next((p for p in profiles if p[0]>=span),profiles[-1])
+    target=(-29 if over_voice else -26) if cue.bed else (-25 if over_voice else -22)
+    target+= {"subtle":-3,"normal":0,"accent":3}[cue.intensity]+cue.calibration_adjust_db
+    if whisper:target-=2
+    ceiling=(-10 if cue.bed else -8 if over_voice else -5)
+    gain=min(20,10**((target-rms)/20),10**((ceiling-peak)/20))*level
+    cue.gain=round(gain,4)
+    if cue.gain>0:
+        db=20*math.log10(cue.gain)
+        cue.estimated_rms_dbfs=round(rms+db,1)
+        cue.estimated_peak_dbfs=round(peak+db,1)
+
+
 def recent(previous):
     return [{"category":c.category,"anchor":c.anchor_text,"placement":c.placement}
             for t in previous[-4:] for c in getattr(t,"sound_cues",[])][-5:]
@@ -232,7 +255,12 @@ def choose(turn,previous,episode_id,level=1,prior_ids=(),design=None,source_kind
     text=turn.dialogue.text;last=[c for t in previous for c in getattr(t,"sound_cues",[])]
     proposals=local_design(turn,source_kind) if design is None else design
     cues=[]
-    if level<=0:return cues
+    turn.sound_report.requested=len(proposals)
+    turn.sound_report.selected=0
+    if level<=0:
+        turn.sound_report.reason="Nivel de efectos configurado en cero."
+        turn.sound_report.placed=0
+        return cues
     for p in proposals[:2]:
         error=_valid(turn,p,source_kind)
         if error and len(turn.sound_report.warnings)<8:turn.sound_report.warnings.append(error)
@@ -261,9 +289,17 @@ def choose(turn,previous,episode_id,level=1,prior_ids=(),design=None,source_kind
         if any(abs(c.anchor_char-anchor)<8 for c in cues):continue
         ratings=[x["rating"] for x in feedback if x.get("category")==cat and x.get("rating") in {"too_quiet","too_loud"}][:4]
         adjust=(sum(2 if x=="too_quiet" else -2 for x in ratings)/len(ratings)) if ratings else 0
-        cues.append(SoundCue(asset_id=asset["id"],category=cat,anchor_char=anchor,anchor_end_char=end,
+        offset=asset.get("playback_start_ms",0)
+        cue=SoundCue(asset_id=asset["id"],category=cat,anchor_char=anchor,anchor_end_char=end,
             anchor_text=p.anchor,placement=p.placement,intensity=p.intensity,reason=p.reason,timing="planned",
-            duration_ms=asset["duration_ms"],gain=calibrated_gain(asset,p.intensity,level,turn.dialogue.voice.tone=="whisper",adjust),bed=cat in AMBIENT))
+            duration_ms=max(0,asset["duration_ms"]-offset),gain=calibrated_gain(asset,p.intensity,level,turn.dialogue.voice.tone=="whisper",adjust),bed=cat in AMBIENT,
+            source_start_ms=offset,calibration_level=level,calibration_adjust_db=adjust)
+        clip_calibration(asset,cue,min(cue.duration_ms,6500 if cue.bed else 2800),whisper=turn.dialogue.voice.tone=="whisper")
+        cues.append(cue)
+    turn.sound_report.selected=len(cues)
+    if not cues:turn.sound_report.placed=0
+    if len(cues)<turn.sound_report.requested and not turn.sound_report.warnings:
+        turn.sound_report.warnings.append("Propuestas descartadas por densidad, repetición o pertinencia.")
     return sorted(cues,key=lambda c:c.anchor_char)
 
 def _alignment(text,data):
@@ -350,7 +386,10 @@ def _rest_for(turn,at,cue):
     return desired
 
 def place(turn,alignment):
-    if not turn.sound_cues:return
+    if not turn.sound_cues:
+        if turn.sound_report.source!="off":turn.sound_report.placed=0
+        return
+    turn.sound_report.selected=len(turn.sound_cues)
     text=turn.dialogue.text;aligned=_alignment(text,alignment);placed=[]
     length=turn.timeline_duration_ms or round(turn.audio.duration_seconds*1000)
     if not turn.timeline_duration_ms:turn.timeline_duration_ms=length
@@ -365,7 +404,7 @@ def place(turn,alignment):
             if cue.duration_ms>=100:placed.append(cue)
             continue
         start,end=cue.anchor_char,cue.anchor_end_char
-        raw=catalog().get(cue.asset_id);cue.duration_ms=raw["duration_ms"] if raw else cue.duration_ms
+        raw=catalog().get(cue.asset_id);cue.duration_ms=max(0,raw["duration_ms"]-cue.source_start_ms) if raw else cue.duration_ms
         cue.hold_ms=0
         if not (0<=start<end<=len(text)) or text[start:end]!=cue.anchor_text:
             turn.sound_report.warnings.append("El texto cambió después de planificar "+cue.category);continue
@@ -412,10 +451,17 @@ def place(turn,alignment):
         # Voice priority in both browser and export: cues intersecting an
         # actual speech lane are attenuated, while a deliberate pause keeps
         # the original calibrated level. Ambience is already mixed low.
-        if not cue.bed and any(e.channel and e.start_ms<at+span and e.end_ms>at for e in turn.timeline):
-            cue.gain=round(cue.gain*.50,4)
         placed.append(cue)
+    # Calibrate after all overlaps/trims are known, including trimmed prior cues.
+    for cue in placed:
+        raw=catalog().get(cue.asset_id)
+        overlap=any(e.channel and e.start_ms<cue.start_ms+cue.duration_ms and e.end_ms>cue.start_ms for e in turn.timeline)
+        if raw and cue.calibration_level is not None:
+            clip_calibration(raw,cue,cue.duration_ms,overlap,turn.dialogue.voice.tone=="whisper")
+        elif cue.anchor_end_char is not None and not cue.bed and overlap:
+            cue.gain=round(cue.gain*.50,4)
     turn.sound_cues=placed
+    turn.sound_report.placed=len(placed)
     if turn.sound_report.source!="off":
         turn.sound_report.status="partial" if placed and turn.sound_report.warnings else "ready" if placed else "omitted"
         turn.sound_report.warnings=turn.sound_report.warnings[:8]
