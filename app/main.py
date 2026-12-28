@@ -21,11 +21,11 @@ from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
-from . import providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress
+from . import providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.5.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.5.1")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -214,6 +214,10 @@ async def characters():
 @app.get("/api/characters/defaults")
 async def defaults():
     return default_profiles()
+
+@app.get("/api/characters/traits")
+async def character_traits():
+    return persona.trait_catalog()
 
 @app.put("/api/characters/{character}")
 async def update_character(character: Character, req: ProfileUpdate):

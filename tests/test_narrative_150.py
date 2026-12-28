@@ -38,6 +38,9 @@ class Narrative150(unittest.IsolatedAsyncioTestCase):
         p=self.store.profiles()["perlita"]
         p.settings.cognition.initiative=0
         p.settings.interaction.interruptions=0
+        p.settings.interaction.patience=.05
+        p.settings.interaction.fear_sensitivity=.10
+        p.settings.personality="Muy paciente y muy temerosa."
         p.settings.preferences="Prefiere paseos silenciosos."
         p.settings.positions="Valora turnarse para jugar."
         p.settings.speaking_style="Frases breves, sin muletillas."
@@ -54,6 +57,8 @@ class Narrative150(unittest.IsolatedAsyncioTestCase):
         brief=user["profiles"]["perlita"]
         self.assertEqual(brief,persona.brief(saved))
         self.assertEqual(brief["profile_version"],saved.version)
+        self.assertIn("5% · Muy impaciente",brief["trait_direction"]["patience"])
+        self.assertIn("10% · Difícil de asustar",brief["trait_direction"]["fear_sensitivity"])
         self.assertEqual(brief["delivery_direction"]["base_speed"],.81)
         self.assertFalse(brief["delivery_direction"]["adapt_emotion"])
         self.assertNotIn("voice_id",brief)
@@ -61,6 +66,7 @@ class Narrative150(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(brief,plan.character_bible["perlita"])
         self.assertEqual(plan.narrative_map[1]["objective"],plan.draft.segments[1].objective)
         self.assertIn("trait_direction",post.await_args_list[0].args[3]["messages"][0]["content"])
+        self.assertIn("autoridad para la CONDUCTA",post.await_args_list[0].args[3]["messages"][0]["content"])
         saved.settings.cognition.initiative=1
         saved=self.store.update_profile("perlita",saved.version,saved.settings)
         with patch.object(providers,"post",new=AsyncMock(return_value=jev())) as post:
@@ -90,6 +96,7 @@ class Narrative150(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(seen),3)
         for ctx in seen:
             self.assertEqual(ctx["character_profiles"]["perlita"]["cognition"]["initiative"],1)
+            self.assertIn("5% · Muy impaciente",ctx["character_profiles"]["perlita"]["trait_direction"]["patience"])
             self.assertNotIn("PRIVATE_FUTURE_OBJECTIVE",json.dumps(ctx))
         self.assertEqual(ep.turns[-1].character_profile_version,self.store.profiles()[ep.turns[-1].speaker].version)
 

@@ -1,3 +1,4 @@
+import {describeTrait} from "./persona-controls.js?v=1.5.1";
 import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.5.0";
 import {turnPauseMs} from "./pauses.js?v=1.5.0";
 import {OperationProgress} from "./operation-progress.js?v=1.5.0";
@@ -27,7 +28,7 @@ function portraitImg(name,cls){
 }
 const player=$("audio-player");
 let episode=null,config=null,selected=null,followLatest=true,busy=false,playing=false,posting=false,settingUp=false,timer=null;
-let track=null,previewBusy=false,previewUrls=new Map(),profiles=null,defaults=null,view="studio",viewerKey=null,viewers=[],showAlignment=false;
+let track=null,previewBusy=false,previewUrls=new Map(),profiles=null,defaults=null,traitCatalog=null,view="studio",viewerKey=null,viewers=[],showAlignment=false;
 let audienceRequest=0,historyRequest=0,toastTimer=null;
 let planRenderKey=null,planDraft=null,planDirty=false,planBusy=false,setupAction=null;
 const audioMonitor=new AudioMonitor($("audio-monitor"),soundNames);
@@ -337,7 +338,7 @@ function renderPlan(){
         audit.append(el("strong",hostName(who)));
         for(const [trait,direction] of Object.entries(p.trait_direction)){
           const value=p.cognition?.[trait]??p.interaction?.[trait];
-          audit.append(el("p",(labels[trait]||trait)+" "+Math.round((value??0)*100)+" % · "+direction,"hint"));
+          audit.append(el("p",(labels[trait]||trait)+": "+(/^\d+% · /.test(direction)?direction:Math.round((value??0)*100)+" % · "+direction),"hint"));
         }
       }
       root.append(audit);
@@ -1177,12 +1178,44 @@ $("export").addEventListener("click",()=>{
 const profileFields=[["identity","Biografía e identidad"],["personality","Personalidad y comportamiento"],["speaking_style","Forma de hablar"],["relationship","Relación entre hermanos y audiencia"],["boundaries","Límites y reglas"],["preferences","Gustos y preferencias"],["positions","Opiniones y posturas habituales"]];
 const interactionFields=[["impulsiveness","Impulsividad"],["curiosity","Curiosidad"],["fear_sensitivity","Sensibilidad al miedo"],["patience","Paciencia"],["interruptions","Tendencia a interrumpir"]];
 const cognitiveFields=[["assertiveness","Firmeza"],["empathy","Empatía"],["playfulness","Espíritu juguetón"],["openness","Apertura a otras ideas"],["competitiveness","Competitividad"],["initiative","Iniciativa propia"]];
-const voiceFields=[["stability","Estabilidad",0,1,.01],["similarity_boost","Similitud de voz",0,1,.01],["style","Expresividad",0,1,.01],["speed","Velocidad base",.7,1.2,.01],["dramatic_intensity","Intensidad dramática",0,1,.05]];
+const voiceFields=[
+  ["stability","Estabilidad",0,1,.01,"Más variable","Más constante","Cuánto varía la interpretación vocal; no es la paciencia del personaje."],
+  ["similarity_boost","Similitud de voz",0,1,.01,"Menos parecida","Más fiel al timbre","Acerca la voz al timbre original de ElevenLabs."],
+  ["style","Expresividad",0,1,.01,"Más neutra","Más expresiva","Intensifica el estilo de interpretación según el modelo."],
+  ["speed","Velocidad base",.7,1.2,.01,"Más lenta (0.70)","Más rápida (1.20)","1.00 es velocidad normal; no cambia la personalidad."],
+  ["dramatic_intensity","Intensidad dramática",0,1,.01,"Más contenida","Más dramática","Controla el contraste de actuación expresiva cuando está habilitada."]
+];
+function scaleEnds(low,high){
+  const ends=el("span",undefined,"slider-ends");
+  ends.append(el("span",low),el("span",high));return ends;
+}
+function updateTrait(form,key){
+  const input=form.elements[key],group=input.dataset.traitGroup;
+  const level=describeTrait(traitCatalog,group,key,Number(input.value));
+  const out=form.querySelector("output[data-key='"+key+"']");
+  out.textContent=level.text;
+  form.querySelector("[data-direction='"+key+"']").textContent=level.direction;
+  input.setAttribute("aria-valuetext",level.text);
+}
+function traitSlider(form,groupKey,key){
+  const scale=traitCatalog.groups[groupKey][key],group=el("label",undefined,"trait-slider");
+  const head=el("span",undefined,"slider-label"),label=el("span",scale.label);
+  const out=el("output");out.dataset.key=key;head.append(label,out);
+  const input=el("input");input.type="range";input.name=key;input.min=0;input.max=1;input.step=.01;
+  input.dataset.traitGroup=groupKey;
+  input.setAttribute("aria-label",scale.label);
+  const description=el("span",undefined,"trait-direction");
+  description.id=form.dataset.character+"-"+key+"-direction";description.dataset.direction=key;
+  input.setAttribute("aria-describedby",description.id);
+  input.addEventListener("input",()=>updateTrait(form,key));
+  group.append(head,input,scaleEnds("0% · "+scale.levels[0].label,"100% · "+scale.levels.at(-1).label),description);
+  return group;
+}
 function loadDraft(form,settings){
   for(const [key] of profileFields)form.elements[key].value=settings[key]??"";
   form.elements.voice_id.value=settings.voice_id;
-  for(const [key] of interactionFields){form.elements[key].value=settings.interaction[key];form.querySelector("output[data-key='"+key+"']").textContent=Math.round(settings.interaction[key]*100)+" %";}
-  for(const [key] of cognitiveFields){form.elements[key].value=settings.cognition?.[key]??.5;form.querySelector("output[data-key='"+key+"']").textContent=Math.round(Number(form.elements[key].value)*100)+" %";}
+  for(const [key] of interactionFields){form.elements[key].value=settings.interaction[key];updateTrait(form,key);}
+  for(const [key] of cognitiveFields){form.elements[key].value=settings.cognition?.[key]??.5;updateTrait(form,key);}
   for(const [key] of voiceFields){form.elements[key].value=settings.voice[key];form.querySelector("output[data-key='"+key+"']").textContent=Number(settings.voice[key]).toFixed(2);}
   form.elements.use_speaker_boost.checked=settings.voice.use_speaker_boost;
   form.elements.adapt_emotion.checked=settings.voice.adapt_emotion;
@@ -1212,34 +1245,28 @@ function profileCard(character){
     const group=el("label",label),input=el("textarea");input.name=key;input.rows=3;input.required=!["preferences","positions"].includes(key);input.maxLength=1500;group.append(input);form.append(group);
   }
   const dynamicSection=el("section",undefined,"interaction-section");
-  dynamicSection.append(el("h3","Dinámica conversacional"));
-  const dynamicSliders=el("div",undefined,"slider-grid");
-  for(const [key,label] of interactionFields){
-    const group=el("label"),head=el("span",label,"slider-label"),out=el("output");out.dataset.key=key;head.append(out);
-    const input=el("input");input.type="range";input.name=key;input.min=0;input.max=1;input.step=.05;
-    input.addEventListener("input",()=>out.textContent=Math.round(Number(input.value)*100)+" %");
-    group.append(head,input);dynamicSliders.append(group);
-  }
+  dynamicSection.append(el("h3","Dinámica conversacional"),el("p","Izquierda = menos intensidad del rasgo; derecha = más. El indicador describe cómo debería comportarse en una situación relevante.", "hint"));
+  const dynamicSliders=el("div",undefined,"slider-grid trait-grid");
+  for(const [key] of interactionFields)dynamicSliders.append(traitSlider(form,"interaction",key));
   dynamicSection.append(dynamicSliders);form.append(dynamicSection);
   const cognitionSection=el("section",undefined,"interaction-section");
-  cognitionSection.append(el("h3","Personalidad cognitiva"),el("p","Todos estos rasgos se traducen a directrices concretas para DeepSeek y JEV. Para cambiar un guion preparado, genera una nueva pauta; los cambios se aplican a la actuación autónoma siguiente.","hint"));
-  const cognitionSliders=el("div",undefined,"slider-grid");
-  for(const [key,label] of cognitiveFields){
-    const group=el("label"),head=el("span",label,"slider-label"),out=el("output");out.dataset.key=key;head.append(out);
-    const input=el("input");input.type="range";input.name=key;input.min=0;input.max=1;input.step=.05;
-    input.addEventListener("input",()=>out.textContent=Math.round(Number(input.value)*100)+" %");
-    group.append(head,input);cognitionSliders.append(group);
-  }
-  cognitionSection.append(cognitionSliders);form.append(cognitionSection);
+  cognitionSection.append(el("h3","Personalidad cognitiva"),el("p","Los rasgos actuales prevalecen sobre descripciones de conducta contradictorias. Guárdalos para que DeepSeek y JEV los reciban.", "hint"));
+  const cognitionSliders=el("div",undefined,"slider-grid trait-grid");
+  for(const [key] of cognitiveFields)cognitionSliders.append(traitSlider(form,"cognition",key));
+  cognitionSection.append(cognitionSliders);
+  cognitionSection.append(el("p","Guion aprobado: genera una nueva pauta para cambiar las palabras. Modo autónomo: se aplica a las nuevas intervenciones; los guiones de respaldo no se reescriben. Probar voz solo comprueba la síntesis.", "profile-application-note hint"));
+  form.append(cognitionSection);
   const voiceSection=el("section",undefined,"voice-section");voiceSection.append(el("h3","Voz de ElevenLabs"));
   const voiceId=el("label","Identificador de voz"),voiceInput=el("input");voiceInput.name="voice_id";voiceInput.required=true;voiceInput.pattern="[A-Za-z0-9_\\-]{10,100}";voiceId.append(voiceInput);
   const voiceLink=el("a","Abrir la voz en ElevenLabs","profile-voice-link");voiceLink.href="https://elevenlabs.io/voices/"+encodeURIComponent(profile.settings.voice_id);voiceLink.target="_blank";voiceLink.rel="noreferrer";
   voiceSection.append(voiceId,voiceLink);
   const sliders=el("div",undefined,"slider-grid");
-  for(const [key,label,min,max,step] of voiceFields){
-    const group=el("label"),head=el("span",label,"slider-label"),output=el("output");output.dataset.key=key;head.append(output);
+  for(const [key,label,min,max,step,low,high,description] of voiceFields){
+    const group=el("label",undefined,"voice-slider"),head=el("span",label,"slider-label"),output=el("output");output.dataset.key=key;head.append(output);
     const input=el("input");input.type="range";input.name=key;input.min=min;input.max=max;input.step=step;
-    input.addEventListener("input",()=>output.textContent=Number(input.value).toFixed(2));group.append(head,input);sliders.append(group);
+    input.setAttribute("aria-label",label);
+    input.addEventListener("input",()=>output.textContent=Number(input.value).toFixed(2));
+    group.append(head,input,scaleEnds(low,high),el("span",description,"trait-direction"));sliders.append(group);
   }
   voiceSection.append(sliders);
   for(const [key,label] of [["use_speaker_boost","Refuerzo de la voz"],["adapt_emotion","Adaptar estabilidad y expresividad a la emoción"]]){
@@ -1280,7 +1307,7 @@ function profileCard(character){
 }
 async function loadProfiles(){
   if(profiles)return;
-  try{[profiles,defaults]=await Promise.all([api("/characters"),api("/characters/defaults")]);$("profiles").replaceChildren(profileCard("gizmito"),profileCard("perlita"));refreshControls();}
+  try{[profiles,defaults,traitCatalog]=await Promise.all([api("/characters"),api("/characters/defaults"),api("/characters/traits")]);$("profiles").replaceChildren(profileCard("gizmito"),profileCard("perlita"));refreshControls();}
   catch(error){showError(error);}
 }
 
