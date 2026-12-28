@@ -1,6 +1,6 @@
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
 import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.5.0";
-import {turnPauseMs} from "./pauses.js?v=1.5.0";
+import {turnPauseMs} from "./pauses.js?v=1.6.0";
 import {OperationProgress} from "./operation-progress.js?v=1.5.0";
 import {AudioMonitor} from "./audio-monitor.js?v=1.5.0";
 const $ = id => document.getElementById(id);
@@ -279,7 +279,7 @@ function renderSourceControls(){
   $("podcast-rhythm-option").hidden=!podcast;
   $("podcast-execution-option").hidden=!podcast;
   const autonomous=$("podcast-execution").value==="autonomous";
-  $("execution-hint").textContent=autonomous?(mode==="demo"?"En ensayo sin IA se usa el guion de respaldo. Cambia a IA real para decisiones autónomas.":"Cada personaje decide su intención y redacta una réplica en directo. JEV revisa cada adaptación. Usa más tokens y puede tardar más; la pauta aprobada sirve de respaldo."):"Las líneas aprobadas se reproducen exactamente; baja latencia y control editorial completo.";
+  $("execution-hint").textContent=autonomous?(mode==="demo"?"En ensayo sin IA se usa el guion de respaldo. Cambia a IA real para decisiones autónomas.":"Cada personaje decide su intención y redacta una réplica en directo. JEV revisa cada adaptación. Usa más tokens y puede tardar más; la pauta aprobada sirve de respaldo."):"Las líneas aprobadas se reproducen exactamente; baja latencia y control editorial completo. Para máxima espontaneidad, elige Podcast autónomo.";
   const rhythm=$("podcast-rhythm").value;
   $("rhythm-hint").textContent=rhythm==="classic"?"Dos intervenciones principales por bloque.":rhythm==="dynamic"?"Cuatro réplicas ágiles por bloque. Se generan por lotes cuando hace falta.":"Seis réplicas por bloque para explorar más ideas; aumenta el número de síntesis de voz.";
   $("narrator-label").textContent=podcast?"Conductor principal · ambos conversan":"Narrador principal";
@@ -368,6 +368,7 @@ function renderPlan(){
       rehearsal.append(el("p",hostName(who)+": "+Math.round((stats.word_share||0)*100)+" % de las palabras · "+stats.turns+" intervenciones · "+stats.questions+" preguntas","hint"));
     rehearsal.append(el("p",plan.preflight.intent_coverage+" intenciones anotadas · "+plan.preflight.consecutive_questions+" preguntas consecutivas como máximo","hint"));
     const follow=plan.preflight.question_followups;if(follow?.opportunities)rehearsal.append(el("p",follow.annotated+" de "+follow.opportunities+" preguntas anotadas seguidas de una intención de respuesta o aclaración. Es un indicador estructural.","hint"));
+    const oral=plan.preflight.oral;if(oral)rehearsal.append(el("p",oral.short+" réplicas breves · "+oral.medium+" intercambios · "+oral.long+" desarrollos · "+oral.distinct_planned_pauses+" pausas distintas","hint"));
     for(const warning of plan.preflight.advisories||[])rehearsal.append(el("p",warning,"hint"));
     rehearsal.append(el("p","Indicadores orientativos del borrador guardado; no simulan la conversación ni certifican su calidad.","hint"));
     root.append(rehearsal);
@@ -709,6 +710,7 @@ function renderInspector(){
     if(sr?.source&&sr.source!=="off")parent.append(signal("Director sonoro",soundSources[sr.source]||sr.source));
     parent.append(signal("Efectos",turn.sound_cues?.length?turn.sound_cues.map(c=>soundNames[c.category]||c.category).join(" + "):"Silencio"));
   }
+  if(turn.oral_delivery){const o=turn.oral_delivery,labels={quick:"Réplica",handoff:"Cesión de palabra",develop:"Desarrollo",reflection:"Reflexión",suspense:"Suspenso",closing:"Cierre"};parent.append(signal("Ritmo oral",(labels[o.kind]||o.kind)+" · "+o.pause_ms+" ms"),signal("Motivo de pausa",o.reason));}
   if(turn.voice_plan?.delivery_tag)parent.append(signal("Actuación vocal",turn.voice_plan.delivery_tag+" · "+turn.voice_plan.model_id));
   if(turn.script)parent.append(signal("Punto editorial",turn.script.segment_index+"."+turn.script.line_index+" · v"+turn.script.revision),signal("Entrega",scriptDeliveryNames[turn.script.delivery]||"Guion"));
   if(turn.decision.intent)parent.append(signal("Intención propia",(intentNames[turn.decision.intent]||turn.decision.intent)+(turn.decision.intent_confidence==null?"":" · "+Math.round(turn.decision.intent_confidence*100)+"%")));
@@ -961,7 +963,7 @@ function finishTrack(endedAt){
 function schedule(delay){clearTimeout(timer);if(playing)timer=setTimeout(()=>advance(false),delay);}
 function scheduleSilent(){
   if(!playing||episode?.status==="finished"){stopAuto(false);return;}
-  const last=episode.turns.at(-1),words=last?.dialogue.text.split(/\s+/).length||0,pace=last?.dialogue.voice.pace||1,pause=last?.dialogue.voice.pause_after_ms||400;
+  const last=episode.turns.at(-1),words=last?.dialogue.text.split(/\s+/).length||0,pace=last?.dialogue.voice.pace||1,pause=last?.oral_delivery?turnPauseMs(last):(last?.dialogue.voice.pause_after_ms||400);
   schedule($("speed").value==="fast"?1000:Math.max(1200,Math.min(16000,words*400/pace+pause)));
 }
 async function advance(manual=false){

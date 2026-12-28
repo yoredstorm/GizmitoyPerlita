@@ -88,7 +88,7 @@ class ProgramBuffer:
             t=draft.turn;count+=1
             seconds+=(t.timeline_duration_ms/1000 if t.timeline_duration_ms is not None else
                       t.audio.duration_seconds if t.audio else max(1,len(t.dialogue.text.split())*.4))
-            seconds+=t.dialogue.voice.pause_after_ms/1000
+            seconds+=(t.oral_delivery.pause_ms if t.oral_delivery else t.dialogue.voice.pause_after_ms)/1000
         return count,round(seconds,1)
 
     def chat_ready(self):

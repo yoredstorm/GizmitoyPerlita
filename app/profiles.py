@@ -44,11 +44,15 @@ def default_profile(character: Character) -> CharacterProfile:
 def default_profiles():
     return {character: default_profile(character) for character in DEFAULTS}
 
-def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting, genre="casual", expressive=False) -> VoicePlan:
+def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting, genre="casual", expressive=False, natural=False, beats=()) -> VoicePlan:
     base = profile.settings.voice
     pace = base.speed * voice.pace
     stability, style = base.stability, base.style
     if base.adapt_emotion:
+        if natural:
+            # A modest acoustic correlate of energy, never a second profile override.
+            pace*=1+.08*(voice.energy-.55)
+            stability-=.06*(voice.energy-.55)
         # Gentle changes within the provider's ranges; tone and pitch remain
         # descriptive signals for downstream acting, not unsupported API knobs.
         animated = acting.emotion in {"happy", "amused", "surprised", "annoyed"}
@@ -61,7 +65,7 @@ def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting, genre="c
     tag=None;gain=1.;model=ELEVENLABS_MODEL
     if expressive and base.adapt_emotion and base.dramatic_intensity>0:
         power=base.dramatic_intensity
-        if genre=="horror":
+        if genre=="horror" and (not natural or voice.tone in {"tense","whisper","soft"} or acting.emotion in {"afraid","worried"}):
             # Quiet, slower narration; only whisper when appropriate.
             pace*=1-.14*power
             if voice.tone in {"whisper","soft"}:
@@ -78,22 +82,25 @@ def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting, genre="c
         elif voice.tone=="serious":tag="serious"
         elif voice.tone=="curious" or acting.emotion=="curious":tag="curious"
         elif voice.tone=="soft":tag="softly"
-        if tag:
+        tags=phrase_tags(beats,natural=natural)
+        if tag or tags:
             model=ELEVENLABS_EXPRESSIVE_MODEL
             if model in {"eleven_v4","eleven_v4_turbo","eleven_v3"}:
                 stability=0.0 if stability<.25 else .5 if stability<.75 else 1.0
                 style=0
             else:
-                tag=None
+                tag=None;tags=[]
+    else:tags=[]
     clamp = lambda n, lo, hi: round(max(lo, min(hi, n)), 3)
     return VoicePlan(voice_id=profile.settings.voice_id, model_id=model,
                      stability=clamp(stability, 0, 1), similarity_boost=base.similarity_boost,
                      style=clamp(style, 0, 1), speed=clamp(pace, 0.7, 1.2),
                      use_speaker_boost=base.use_speaker_boost if model not in {"eleven_v4","eleven_v4_turbo","eleven_v3"} else False,
-                     delivery_tag=tag,output_gain=clamp(gain,.3,1))
+                     delivery_tag=tag,phrase_tags=tags,output_gain=clamp(gain,.3,1))
 
-def phrase_tags(beats):
+def phrase_tags(beats,natural=False):
     """Translate validated sentence starts to the same expressive tag vocabulary."""
     mapping={"whisper":"whispers","tense":"nervously","serious":"serious","curious":"curious",
              "playful":"laughs","excited":"excited","soft":"softly","reassuring":"softly"}
+    if natural: mapping.pop("playful",None)  # A playful tone is not a literal laugh.
     return [{"start_char":b.start_char,"tag":mapping[b.tone]} for b in beats[:2] if b.tone in mapping]

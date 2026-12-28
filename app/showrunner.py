@@ -163,7 +163,11 @@ def preflight(draft):
             if b.intent in {"answer","clarify","concede","interpret","reassure"}:followups+=1
     if opportunities>=3 and followups/opportunities<.5:
         warnings.append("Varias preguntas anotadas no tienen una réplica de respuesta o aclaración anotada; revisa el intercambio.")
-    return {"question_followups":{"annotated":followups,"opportunities":opportunities},"body_turns":len(lines),"hosts":counts,"annotated_intents":dict(acts),
+    from . import oral
+    signals=oral.plan_signals(all_lines)
+    if signals['repeated_starts']:warnings.append('Algunos comienzos de frase se repiten; revisar si suenan como muletillas.')
+    if signals['mechanical_findings']:warnings.append('Se detectaron fórmulas de lectura, acotaciones o frases sustancialmente repetidas; revisar antes de emitir.')
+    return {"oral":signals,"question_followups":{"annotated":followups,"opportunities":opportunities},"body_turns":len(lines),"hosts":counts,"annotated_intents":dict(acts),
             "intent_coverage":sum(acts.values()),"consecutive_questions":longest,
             "planned_pause_ms":round(sum(pauses)/len(pauses),1) if pauses else None,
             "advisories":warnings,"note":"Ensayo local, sin voces; métricas estructurales y sugerencias, no certificación semántica."}

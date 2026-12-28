@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -325,7 +325,8 @@ class Episode:
         if self.request.track_playback and self.request.audio_enabled and not self.turns[-1].airing_completed_at:
             return None
         cue=self.turns[-1].interaction
-        if cue and cue.status!="degraded" and cue.text and cue.kind in dynamics.AUDIBLE:
+        if (cue and cue.status!="degraded" and cue.text and cue.kind in dynamics.AUDIBLE
+                and (not self.request.audio_enabled or (cue.status=="ready" and cue.audio))):
             return {"character":cue.character,"kind":cue.kind,"text":cue.text}
         return None
 
@@ -336,7 +337,10 @@ class Episode:
         for t in self.turns[-12:]:
             state[t.speaker]={"emotion":t.dialogue.performance.emotion,"tone":t.dialogue.voice.tone,
                               "intensity":t.dialogue.performance.intensity}
-            state[t.listener_character]={"emotion":(t.interaction.performance if t.interaction and t.interaction.status=="ready" else t.dialogue.listener).emotion}
+            if t.interaction and t.interaction.status=="ready" and t.interaction.text and t.interaction.kind in dynamics.AUDIBLE:
+                state[t.listener_character]={"emotion":t.interaction.performance.emotion,"intensity":t.interaction.performance.intensity}
+            elif t.listener_character not in state:
+                state[t.listener_character]={"emotion":"neutral","intensity":.4}
         return state
 
     def autonomy_profiles(self,profiles):
@@ -458,9 +462,7 @@ class Episode:
         if self.request.mode=="live" and decision.intent:
             try:
                 generated=await providers.generate(context["speaker"],context)
-                from .planner import normalized_words
-                words=normalized_words(generated.dialogue.text)
-                if any(words==normalized_words(t.dialogue.text) for t in self.turns):
+                if oral.blocking_findings(generated.dialogue.text,[t.dialogue.text for t in self.turns]):
                     script_ref.adaptation_review="rejected"
                     script_ref.adaptation_note="Intervención repetida; se conserva el punto aprobado."
                 else:
@@ -479,11 +481,12 @@ class Episode:
         script_ref.delivery="fallback"
         decision.interaction="none"
         decision.interaction_reason="Se priorizó la claridad del punto editorial de respaldo."
-        fallback=providers.Generation(planner.dialog_from_line(line,self.request.genre,"none"),self.plan.model)
+        fallback=providers.Generation(planner.dialog_from_line(line,self.request.genre,"none",natural=True,listener_defaults=context.get("oral_direction",{}).get("listener_defaults")),self.plan.model)
         if generated:
             fallback.latency_ms=generated.latency_ms
             fallback.input_tokens=generated.input_tokens
             fallback.output_tokens=generated.output_tokens
+            fallback.attempts=generated.attempts
         return fallback,"script"
 
     async def _build(self, decision_pair=None, buffered_chat=False, force_script=False, allow_sound_lookup=True):
@@ -531,6 +534,12 @@ class Episode:
                 context["guide"]="";context["current_section"]=""
             context["last_program_dialogue"]=[{"speaker":t.speaker,"text":t.dialogue.text} for t in self.turns if t.action not in {"answer_comment","comment_followup"}][-3:]
         context["character_profiles"]=self.autonomy_profiles(profiles)
+        natural=not self.is_story and (self.is_podcast or self.request.fluid_dialogue)
+        if natural:
+            context["oral_direction"]=oral.direction(self.turns,speaker,profiles[speaker],profiles[other],
+                genre=self.request.genre,action=action,intent=decision.intent,thread=context.get("narrative_state"),
+                anchor=self.script_line().text if self.is_podcast and not comment else context.get("current_section","") if not comment else "",
+                last_heard_reaction=context.get("last_heard_reaction"))
         recall=None
         if comment:
             recall,history=(self.store.recall(self.request.mode,comment.name,speaker,comment.id,comment.platform,comment.viewer_id)
@@ -549,7 +558,7 @@ class Episode:
                 script_ref.delivery="fallback"
                 script_ref.adaptation_note="Reserva de emisión baja; se conserva el punto aprobado para mantener continuidad."
                 decision.intent=line.intent
-                generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,"none"),self.plan.model)
+                generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,"none",natural=True,listener_defaults=context.get("oral_direction",{}).get("listener_defaults")),self.plan.model)
             elif self.is_autonomous:
                 # Supply only this approved point, not the entire story or
                 # the plan summary; prior turns are already in context.
@@ -563,7 +572,7 @@ class Episode:
                 if script_ref.delivery!="autonomous":
                     decision.intent=line.intent;decision.intent_confidence=None;decision.intent_probabilities={}
             else:
-                generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,decision.interaction),self.plan.model)
+                generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,decision.interaction,natural=True,listener_defaults=context.get("oral_direction",{}).get("listener_defaults")),self.plan.model)
         else:
             try:
                 generated=(await providers.generate(speaker,context) if self.request.mode=="live"
@@ -617,7 +626,7 @@ class Episode:
                 generated.dialogue.listener_cue=None
                 decision.interaction="none"
                 decision.interaction_reason="Se omitió una reacción sin ancla literal válida."
-        interaction=dynamics.build_interaction(decision.interaction,generated.dialogue,profiles[other],self.request.genre,self.request.voice_direction=="expressive") if self.request.dynamic_enabled else None
+        interaction=dynamics.build_interaction(decision.interaction,generated.dialogue,profiles[other],self.request.genre,self.request.voice_direction=="expressive",natural=natural) if self.request.dynamic_enabled else None
         if decision.interaction!="none" and (not interaction or interaction.kind!=decision.interaction):
             decision.interaction_reason="Adaptada por el director: falta un límite de frase o una réplica válida."
         turn=Turn(
@@ -630,16 +639,14 @@ class Episode:
             dialogue_model=generated.model,dialogue_latency_ms=generated.latency_ms,
             dialogue_input_tokens=generated.input_tokens,dialogue_output_tokens=generated.output_tokens,dialogue_attempts=generated.attempts,
             created_at=now(),character_profile_version=profiles[speaker].version,
-            voice_plan=voice_plan(profiles[speaker],generated.dialogue.voice,generated.dialogue.performance,self.request.genre,self.request.voice_direction=="expressive"),
+            voice_plan=voice_plan(profiles[speaker],generated.dialogue.voice,generated.dialogue.performance,self.request.genre,self.request.voice_direction=="expressive",natural=natural,beats=generated.dialogue.vocal_beats),
+            oral_delivery=oral.delivery(generated.dialogue,profiles[speaker],action=action,genre=self.request.genre,intent=decision.intent,interaction=interaction.kind if interaction else None,phase=context.get("phase"),previous=self.turns) if natural else None,
             audience_recall=recall,
             memory_references=[{k:r[k] for k in ("episode_id","title","first_turn","last_turn","source_kind","reference_id") if k in r}
                                for r in context.get("program_memories",[])
                                if not self.is_podcast or (script_ref and line.memory_ref and r.get("reference_id")==line.memory_ref)][:4])
-        if self.request.fluid_dialogue:
+        if self.request.fluid_dialogue or self.is_autonomous:
             turn.character_state=conversation.emotional_state([*self.turns,turn])
-            if turn.voice_plan and self.request.voice_direction=="expressive":
-                from .profiles import phrase_tags
-                turn.voice_plan.phrase_tags=phrase_tags(generated.dialogue.vocal_beats)
         turn.studio_mix=self.request.sound_enabled
         if self.request.sound_enabled:
             turn.sound_policy_version="scene_v1"

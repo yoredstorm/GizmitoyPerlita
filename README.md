@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.6.0 · Conversación para escuchar:** dirección oral contextual, respuestas breves, contraste emocional sin miedo constante, pausas compartidas por directo/reserva/exportación, revisión de muletillas y acotaciones antes de emitir, y ensayo estructural de ritmo. [Guía de prueba y escucha 1.6.0](docs/conversacion-oral-1.6.0.md).
+
 **Versión 1.5.1 · Controles de personalidad observables:** escalas de cinco niveles con significado de ambos extremos, directrices visibles compartidas con la IA y prioridad de los rasgos actuales sobre conductas biográficas contradictorias. Guarda la ficha y genera una nueva pauta para modificar el guion escrito; los turnos autónomos nuevos usan la ficha vigente. La prueba de voz no evalúa el guion.
 
 **Versión 1.5.0 · Director narrativo y trazabilidad de personalidad:** cada rasgo cognitivo y de interacción se convierte en una guía explícita de actuación compartida por DeepSeek y JEV. La pauta archiva las fichas usadas, distingue funciones dramáticas por bloque, conserva una pregunta del programa a través del chat y registra progreso narrativo confirmado. [Guía 1.5.0](docs/direccion-narrativa-1.5.0.md).

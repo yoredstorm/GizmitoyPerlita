@@ -3,7 +3,7 @@ of truth for the live episode; chat turns do not consume its lines."""
 import re
 import unicodedata
 from difflib import SequenceMatcher
-from . import story
+from . import story, oral
 from .models import PlanDraft,EditorialPlan,ScriptLine,ScriptSegment,Dialogue,Acting,Voice,ListenerCue
 
 def source_blocks(request):
@@ -40,8 +40,11 @@ def quality_issues(draft):
             words=normalized_words(line.text);normalized=" ".join(words)
             if segment.phase=="body" and any(p in normalized for p in placeholders):
                 issues.append(f"{label}: frase de relleno o lectura mecánica; debe aportar algo concreto")
+            for finding in oral.blocking_findings(line.text,compare=False):
+                if finding!="fórmula de lectura técnica o relleno" or not any(p in normalized for p in placeholders):
+                    issues.append(f"{label}: {finding}")
             for prev,prev_label in seen:
-                if words==prev or (min(len(words),len(prev))>=8 and
+                if (len(words)>=4 and words==prev) or (min(len(words),len(prev))>=8 and
                     SequenceMatcher(None,prev,words,autojunk=False).ratio()>=.87):
                     issues.append(f"{label}: intervención repetida o casi idéntica a {prev_label}")
                     break
@@ -196,18 +199,19 @@ def demo_draft(request,blocks):
     return PlanDraft(summary=f"Ensayo dialogado sobre {request.title}; los dos presentadores recorren los bloques en orden.",
                      caveats=caveats(request)+["Demostración local: usa extractos y preguntas, no un resumen semántico."],segments=segments)
 
-def dialog_from_line(line,genre,kind):
+def dialog_from_line(line,genre,kind,natural=False,listener_defaults=None):
     afraid=line.emotion in {"afraid","worried","surprised"}
-    performance=Acting(emotion=line.emotion,intensity=.8 if genre=="horror" else .65,gesture=line.gesture,
+    performance=Acting(emotion=line.emotion,intensity=(.8 if afraid else .48 if line.emotion=="neutral" else .65) if natural else .8 if genre=="horror" else .65,gesture=line.gesture,
         look_at="other_host",ears="back" if afraid else "up",tail="still" if afraid else "slow")
-    listener=Acting(emotion="worried" if genre=="horror" else "curious",intensity=.55,
+    ld=listener_defaults or {}
+    listener=Acting(emotion=ld.get("emotion","neutral") if natural else "worried" if genre=="horror" else "curious",intensity=ld.get("intensity",.45) if natural else .55,
         gesture="look_around" if genre=="horror" else "head_tilt",look_at="other_host",ears="back" if genre=="horror" else "up",tail="still" if genre=="horror" else "slow")
     voice=Voice(tone=line.tone,pace=line.pace,pitch="low" if line.tone in {"whisper","tense","serious"} else "normal",
         energy=.35 if line.tone in {"whisper","soft"} else .65,pause_after_ms=line.pause_after_ms)
     cue=None
     if kind!="none" and line.reaction_anchor:
         cue=ListenerCue(after_text=line.reaction_anchor,text=line.reaction_text,performance=listener,
-                       voice=Voice(tone="whisper" if genre=="horror" else "curious",pace=.88 if genre=="horror" else 1,
+                       voice=Voice(tone=ld.get("tone","warm") if natural else "whisper" if genre=="horror" else "curious",pace=ld.get("pace",1) if natural else .88 if genre=="horror" else 1,
                                    pitch="normal",energy=.4,pause_after_ms=180))
     return Dialogue(text=line.text,performance=performance,voice=voice,listener=listener,
                     camera="two_shot",listener_cue=cue,sound_design=line.sound_design)

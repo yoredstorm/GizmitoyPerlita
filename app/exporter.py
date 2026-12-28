@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 from .dynamics import YIELD_LEAD_MS, YIELD_TAIL_MS
-from .playback import turn_pause_ms
+from .playback import effective_turn_pause
 from . import soundstage
 
 
@@ -175,7 +175,7 @@ def render_mp3(episode,directory,mix="clean"):
             with pcm.open("rb") as source:shutil.copyfileobj(source,output)
             if index<len(episode.turns)-1:
                 # Preserve editorial pauses but not network or operator delays.
-                pause=turn_pause_ms(turn.action,turn.genre,turn.interaction.kind if turn.interaction else None,turn.dialogue.voice.pause_after_ms) if episode.request.track_playback or turn.studio_mix else turn.dialogue.voice.pause_after_ms
+                pause=effective_turn_pause(turn) if turn.oral_delivery or episode.request.track_playback or turn.studio_mix else turn.dialogue.voice.pause_after_ms
                 samples=round(RATE*max(0,pause-(getattr(turn,"sound_tail_ms",0) if mix=="live" else 0))/1000)
                 output.write(b"\x00\x00"*samples)
     if not joined.stat().st_size:raise ExportError("El episodio no tiene audio para exportar.")
@@ -196,7 +196,7 @@ def render_broadcast_segment(episode,turn):
         voice=episode.store.get_reaction(episode.id,turn.index)
         if voice:reaction=root/"reply.mp3";reaction.write_bytes(voice[0])
         pcm=root/"scene.pcm";_render_scene(turn,main,reaction,pcm,"live")
-        pause=turn_pause_ms(turn.action,turn.genre,turn.interaction.kind if turn.interaction else None,turn.dialogue.voice.pause_after_ms)
+        pause=effective_turn_pause(turn)
         with pcm.open("ab") as f:
             f.write(b"\0\0"*round(RATE*max(0,pause-getattr(turn,"sound_tail_ms",0))/1000))
         target=root/"stream.mp3"

@@ -27,28 +27,28 @@ def mapping(v):
     return v if isinstance(v,dict) else {}
 
 
-def acting(raw,genre,comment=False,listener=False):
-    raw=mapping(raw)
-    horror=genre=="horror"
+def acting(raw,genre,comment=False,listener=False,defaults=None):
+    raw=mapping(raw);defaults=defaults or {}
+    horror=(defaults.get("emotion") in {"afraid","worried"}) if defaults else genre=="horror"
     return Acting(
-        emotion=_enum(raw.get("emotion"),get_args(Emotion),"worried" if horror else "curious"),
-        intensity=_range(raw.get("intensity"),.45 if listener else .65,0,1),
+        emotion=_enum(raw.get("emotion"),get_args(Emotion),defaults.get("emotion","worried" if horror else "curious")),
+        intensity=_range(raw.get("intensity"),defaults.get("intensity",.45 if listener else .65),0,1),
         gesture=_enum(raw.get("gesture"),get_args(Gesture),"head_tilt" if listener else "look_around" if horror else "nod"),
         look_at=_enum(raw.get("look_at"),get_args(LookAt),"chat" if comment and not listener else "other_host"),
         ears=_enum(raw.get("ears"),("neutral","up","back"),"back" if horror else "up"),
         tail=_enum(raw.get("tail"),("still","slow","fast"),"still" if horror else "slow"))
 
 
-def voice(raw,genre,speaker):
-    raw=mapping(raw)
+def voice(raw,genre,speaker,defaults=None):
+    raw=mapping(raw);defaults=defaults or {}
     horror=genre=="horror"
     return Voice(
-        tone=_enum(raw.get("tone"),get_args(Tone),"tense" if horror else "warm",
+        tone=_enum(raw.get("tone"),get_args(Tone),defaults.get("tone","tense" if horror else "warm"),
                    {"whispers":"whisper","susurro":"whisper","tenso":"tense","serio":"serious","curioso":"curious"}),
-        pace=_range(raw.get("pace"),.92 if horror else .97 if speaker=="gizmito" else 1.06,.75,1.25),
+        pace=_range(raw.get("pace"),defaults.get("pace",.92 if horror else .97 if speaker=="gizmito" else 1.06),.75,1.25),
         pitch=_enum(raw.get("pitch"),("low","normal","high"),"normal"),
-        energy=_range(raw.get("energy"),.45 if horror else .65,0,1),
-        pause_after_ms=_range(raw.get("pause_after_ms"),500 if horror else 350,100,2000,integer=True))
+        energy=_range(raw.get("energy"),defaults.get("energy",.45 if horror else .65),0,1),
+        pause_after_ms=_range(raw.get("pause_after_ms"),defaults.get("pause_after_ms",500 if horror else 350),100,2000,integer=True))
 
 
 def decode(data,speaker,context):
@@ -63,9 +63,11 @@ def decode(data,speaker,context):
     if re.search(r"\[(?:amb|sfx):",text,re.I):raise EditorialResponseError("las marcas sonoras deben estar en sound_design, no en el texto hablado")
     genre=context.get("genre","casual");comment=bool(context.get("audience_comment"))
     other="perlita" if speaker=="gizmito" else "gizmito"
-    performance=acting({**raw,**mapping(raw.get("performance"))},genre,comment)
-    spoken_voice=voice({**raw,**mapping(raw.get("voice"))},genre,speaker)
-    listener=acting(raw.get("listener"),genre,listener=True)
+    direction=mapping(context.get("oral_direction"))
+    sd=mapping(direction.get("speaker_defaults"));ld=mapping(direction.get("listener_defaults"))
+    performance=acting({**raw,**mapping(raw.get("performance"))},genre,comment,defaults=sd)
+    spoken_voice=voice({**raw,**mapping(raw.get("voice"))},genre,speaker,defaults=sd)
+    listener=acting(raw.get("listener"),genre,listener=True,defaults=ld)
     cue=None
     kind=context.get("interaction_kind","none")
     c=mapping(raw.get("listener_cue"))
@@ -75,10 +77,10 @@ def decode(data,speaker,context):
         max_words=5 if kind=="reaction" else 12
         if anchor is not None and text[:anchor].endswith(excerpt) and (kind not in AUDIBLE or 0<len(reply.split())<=max_words):
             cue={"after_text":excerpt,"text":reply if kind in AUDIBLE else "",
-                 "performance":acting({**c,**mapping(c.get("performance"))},genre,listener=True),
-                 "voice":voice({**c,**mapping(c.get("voice"))},genre,other)}
+                 "performance":acting({**c,**mapping(c.get("performance"))},genre,listener=True,defaults=ld),
+                 "voice":voice({**c,**mapping(c.get("voice"))},genre,other,defaults=ld)}
     beats=[]
-    if context.get("conversation_style")=="fluid" and isinstance(raw.get("vocal_beats"),list):
+    if (context.get("conversation_style")=="fluid" or context.get("autonomous_turn")) and isinstance(raw.get("vocal_beats"),list):
         for b in raw["vocal_beats"][:2]:
             if not isinstance(b,dict):continue
             excerpt=b.get("phrase_start");tone=b.get("tone")

@@ -413,6 +413,14 @@ class SoundCue(StrictModel):
     duck_gain: float = Field(default=1,ge=0.01,le=1)
 
 
+class OralDelivery(StrictModel):
+    kind: Literal["closing","suspense","handoff","reflection","quick","develop"]
+    pause_ms: int = Field(ge=100,le=2000)
+    requested_pause_ms: int = Field(ge=100,le=2000)
+    reason: str
+    words: int = Field(ge=0)
+
+
 class Turn(StrictModel):
     schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"] = "1.1"
     index: int
@@ -456,6 +464,7 @@ class Turn(StrictModel):
     studio_mix: bool = False
     studio_audience: Literal["off","bookends","live"] = "off"
     character_state: dict = Field(default_factory=dict)
+    oral_delivery: OralDelivery | None = None
     memory_references: list[dict] = Field(default_factory=list,max_length=4)
     editorial_feedback: EditorialRating | None = None
     created_at: str

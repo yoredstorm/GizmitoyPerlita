@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from .models import SoundCue,SoundDirection,SoundReport,TimelineEvent
-from .playback import turn_pause_ms
+from .playback import effective_turn_pause
 
 log=logging.getLogger(__name__)
 ROOT=Path(__file__).parent/"assets"/"sfx"
@@ -425,7 +425,7 @@ def runtime_design(turn,proposals,source_kind):
     return sorted(chosen,key=lambda p:turn.dialogue.text.index(p.anchor))
 
 def _pause(turn):
-    return turn_pause_ms(turn.action,turn.genre,turn.interaction.kind if turn.interaction else None,turn.dialogue.voice.pause_after_ms)
+    return effective_turn_pause(turn)
 
 def _length(turn):
     return (turn.timeline_duration_ms or round(turn.audio.duration_seconds*1000)) if turn.audio else 0

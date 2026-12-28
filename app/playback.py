@@ -10,3 +10,9 @@ def turn_pause_ms(action="narrate", genre="casual", interaction_kind=None, pause
     if genre=="horror" or interaction_kind=="suspense_pause" or action=="outro":
         pause=max(pause,650)
     return max(100,min(2000,pause))
+
+
+def effective_turn_pause(turn):
+    if turn.oral_delivery:
+        return turn.oral_delivery.pause_ms
+    return turn_pause_ms(turn.action,turn.genre,turn.interaction.kind if turn.interaction else None,turn.dialogue.voice.pause_after_ms)
