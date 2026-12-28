@@ -74,7 +74,7 @@ def anchor_char(text, excerpt):
     points=[m.end() for m in re.finditer(r"[.,;:!?…]+(?=\s)",text) if lo<=m.end()<=hi]
     return min(points,key=lambda i:abs(i-len(text)*.48)) if points else None
 
-def build_interaction(kind, dialogue, listener, genre="casual", expressive=False, natural=False):
+def build_interaction(kind, dialogue, listener, genre="casual", expressive=False, natural=False, continuous=False):
     if kind=="none":
         return None
     cue=dialogue.listener_cue
@@ -87,7 +87,7 @@ def build_interaction(kind, dialogue, listener, genre="casual", expressive=False
         kind="nonverbal"
         text=""
     performance=cue.performance if cue else dialogue.listener
-    plan=voice_plan(listener,cue.voice,performance,genre,expressive,natural=natural) if text and cue else None
+    plan=voice_plan(listener,cue.voice,performance,genre,expressive,natural=natural,continuous=continuous) if text and cue else None
     if plan:
         # Same character voice, slightly quicker for a short spoken cue.
         plan=plan.model_copy(update={"speed":min(1.2,round(plan.speed*1.06,3))})

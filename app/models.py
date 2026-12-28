@@ -14,8 +14,8 @@ SourceMode = Literal["guide", "story_read", "story_adapt", "podcast"]
 SourceKind = Literal["story","topic","factual"]
 VoiceDirection = Literal["classic","expressive"]
 PodcastRhythm = Literal["classic","dynamic","extended"]
-PodcastExecution = Literal["scripted","autonomous"]
-ConversationIntent = Literal["introduce","advance","question","challenge","interpret","reassure","humor","conclude","answer","clarify","concede","reconcile","recall","transition"]
+PodcastExecution = Literal["scripted","autonomous","organic"]
+ConversationIntent = Literal["introduce","advance","question","challenge","interpret","reassure","humor","conclude","answer","clarify","concede","reconcile","recall","transition","acknowledge"]
 EditorialRating = Literal["excellent","mechanical","out_of_character","repetitive","good_humor","poor_interrupt","good_contrast","clear_answer"]
 Genre = Literal["casual", "horror", "comedy", "debate", "storytelling", "audience"]
 InteractionKind = Literal["none", "interrupt", "reaction", "overlap", "nonverbal", "suspense_pause"]
@@ -322,6 +322,8 @@ class ScriptLine(StrictModel):
     speaker: Character
     intent: ConversationIntent | None = None
     text: clean(1, 600)
+    agenda: clean(0,600) = ""  # content without spoken prose; text remains the approved fallback
+    agenda_kind: Literal["point","exchange"] = "point"
     tone: Tone = "warm"
     emotion: Emotion = "neutral"
     pace: float = Field(default=1, ge=.75, le=1.25)
@@ -381,6 +383,8 @@ class ScriptReference(StrictModel):
     delivery: Literal["approved","autonomous","fallback"] = "approved"
     adaptation_review: Literal["accepted","rejected","unavailable","not_run"] = "not_run"
     adaptation_note: str = ""
+    agenda_kind: Literal["point","exchange"] | None = None
+    agenda: str | None = None
     character_fit: Literal["fit","neutralized","not_applicable","not_run"] = "not_run"
     review_latency_ms: int = Field(default=0,ge=0)
     review_input_tokens: int = Field(default=0,ge=0)

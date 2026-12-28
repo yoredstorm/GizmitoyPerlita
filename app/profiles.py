@@ -44,7 +44,7 @@ def default_profile(character: Character) -> CharacterProfile:
 def default_profiles():
     return {character: default_profile(character) for character in DEFAULTS}
 
-def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting, genre="casual", expressive=False, natural=False, beats=()) -> VoicePlan:
+def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting, genre="casual", expressive=False, natural=False, beats=(), continuous=False) -> VoicePlan:
     base = profile.settings.voice
     pace = base.speed * voice.pace
     stability, style = base.stability, base.style
@@ -91,6 +91,15 @@ def voice_plan(profile: CharacterProfile, voice: Voice, acting: Acting, genre="c
             else:
                 tag=None;tags=[]
     else:tags=[]
+    if continuous and expressive and base.adapt_emotion and base.dramatic_intensity>0 and ELEVENLABS_EXPRESSIVE_MODEL in {"eleven_v4","eleven_v4_turbo","eleven_v3"}:
+        # A podcast uses a stable synthesizer for each host instead of
+        # alternating model timbres on neutral vs expressive utterances.
+        model=ELEVENLABS_EXPRESSIVE_MODEL
+        stability=0.0 if stability<.25 else .5 if stability<.75 else 1.0
+        style=0
+        # Punctuation already conveys routine questions/observations. Avoid
+        # painting the same speaking direction over every ordinary sentence.
+        if tag in {"serious","curious","softly"} and acting.intensity<.72:tag=None
     clamp = lambda n, lo, hi: round(max(lo, min(hi, n)), 3)
     return VoicePlan(voice_id=profile.settings.voice_id, model_id=model,
                      stability=clamp(stability, 0, 1), similarity_boost=base.similarity_boost,

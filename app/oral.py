@@ -144,7 +144,7 @@ def advisories(text, prior_same_speaker=()):
     return []
 
 
-def delivery(dialogue,profile,*,action,genre,intent=None,interaction=None,phase=None,previous=()):
+def delivery(dialogue,profile,*,action,genre,intent=None,interaction=None,phase=None,previous=(),organic_mode=False):
     """A single canonical pause for client, reserve, effects and all exports.
 
     Respect the authored duration within a context-dependent range. It is not
@@ -175,7 +175,26 @@ def delivery(dialogue,profile,*,action,genre,intent=None,interaction=None,phase=
     traits=profile.settings.interaction
     trim=round(110*(.5-traits.impulsiveness))
     requested=int(voice.pause_after_ms)
-    resolved=max(lo,min(hi,requested+trim))
+    if organic_mode:
+        # Natural handoff timing is based on the *actual* length and
+        # conversational function rather than the editorial sample's pause.
+        # Preserve intentional suspense; ordinary questions and brief
+        # acknowledgements get out of the way quickly.
+        if kind=="quick" or intent=="acknowledge":
+            lo,hi=100,230;target=125 if count<=5 else 185
+        elif kind=="handoff":
+            lo,hi=110,300;target=150 if count<=12 else 220
+        elif kind=="develop":
+            lo,hi=140,440;target=min(360,150+count*5)
+        elif kind=="reflection":
+            lo,hi=230,620;target=320+min(140,count*4)
+        elif kind=="suspense":
+            lo,hi=440,950;target=650
+        else:target=(lo+hi)//2
+        resolved=max(lo,min(hi,round(.30*requested+.70*target+trim)))
+        reason+=" Cadencia de estudio según la extensión realmente pronunciada."
+    else:
+        resolved=max(lo,min(hi,requested+trim))
     return {"kind":kind,"pause_ms":resolved,"requested_pause_ms":requested,"reason":reason,"words":count}
 
 

@@ -8,3 +8,13 @@ export function turnPauseMs(turn){
   if(turn?.genre==="horror"||turn?.interaction?.kind==="suspense_pause"||turn?.action==="outro")pause=Math.max(pause,650);
   return Math.max(100,Math.min(2000,pause));
 }
+
+// Start preparation during the intentional gap, not after it. A scene tail
+// has already elapsed at endedAt. Transport/provider delays may still make
+// speech late, but they must not trigger another full editorial pause.
+export function handoffDeadline(endedAt,turn){
+  return endedAt+Math.max(0,turnPauseMs(turn)-(turn?.sound_tail_ms||0));
+}
+export function remainingHandoffMs(deadline,now,launchLead=0){
+  return Number.isFinite(deadline)?Math.max(0,deadline-now-launchLead):0;
+}

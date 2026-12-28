@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.8.0 · Estudio libre:** agenda separada de las palabras de respaldo, momentos de escucha, intención elegida por la IA dentro de opciones contextuales, una consulta JEV menos en turnos ordinarios, voz expresiva consistente y preparación durante la pausa. [Guía y ensayo](docs/estudio-libre-1.8.0.md).
+
 **Versión 1.7.1 · Personalidad observable:** dirección contextual, contraste entre fichas extremas, actuación vocal efectiva, prueba A/B desde Personajes y diagnóstico de origen de las palabras. [Guía de personalidad](docs/personalidad-observable-1.7.1.md).
 
 **Versión 1.7.0 · Dirección sonora natural:** efectos bajo ambas voces, colas finitas de sonido entre intervenciones, murmullo de estudio continuo, ducking sincronizado con alineación, pausas dramáticas breves, prioridad de voz ante audio opcional tardío, y sin otra consulta semántica en la reserva de emisión. [Guía de mezcla y ensayo 1.7.0](docs/mezcla-natural-1.7.0.md).

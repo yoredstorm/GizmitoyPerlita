@@ -1,6 +1,6 @@
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
 import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.7.0";
-import {turnPauseMs} from "./pauses.js?v=1.6.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.8.0";
 import {OperationProgress} from "./operation-progress.js?v=1.5.0";
 import {AudioMonitor} from "./audio-monitor.js?v=1.7.0";
 const $ = id => document.getElementById(id);
@@ -279,8 +279,8 @@ function renderSourceControls(){
   $("turns-option").hidden=story||podcast;
   $("podcast-rhythm-option").hidden=!podcast;
   $("podcast-execution-option").hidden=!podcast;
-  const autonomous=$("podcast-execution").value==="autonomous";
-  $("execution-hint").textContent=autonomous?(mode==="demo"?"En ensayo sin IA se usa el guion de respaldo. Cambia a IA real para decisiones autónomas.":"Cada personaje utiliza su ficha vigente para decidir la intención, redactar y actuar. JEV revisa cada adaptación. Usa más tokens y puede tardar más; la pauta aprobada sirve de respaldo."):"Las palabras aprobadas no cambian aunque modifiques las barras; solo cambia la actuación posible. Para escuchar cambios de personalidad en las palabras, elige Podcast autónomo o prepara una pauta nueva.";
+  const free=$("podcast-execution").value==="organic",autonomous=$("podcast-execution").value!=="scripted";
+  $("execution-hint").textContent=free?(mode==="demo"?"Ensayo local: se leerá el respaldo, no se simula una conversación libre. Cambia a IA real.":"Los personajes reciben ideas y hechos, no el libreto. Pueden escuchar, reaccionar brevemente y cambiar de intención. JEV conserva la continuidad; ante fallos se usa el respaldo aprobado."):autonomous?(mode==="demo"?"En ensayo sin IA se usa el guion de respaldo. Cambia a IA real para decisiones autónomas.":"Cada personaje utiliza su ficha vigente para decidir la intención, redactar y actuar. JEV revisa cada adaptación. Usa más tokens y puede tardar más; la pauta aprobada sirve de respaldo."):"Las palabras aprobadas no cambian aunque modifiques las barras; solo cambia la actuación posible. Para escuchar cambios de personalidad en las palabras, elige Podcast autónomo o prepara una pauta nueva.";
   const rhythm=$("podcast-rhythm").value;
   $("rhythm-hint").textContent=rhythm==="classic"?"Dos intervenciones principales por bloque.":rhythm==="dynamic"?"Cuatro réplicas ágiles por bloque. Se generan por lotes cuando hace falta.":"Seis réplicas por bloque para explorar más ideas; aumenta el número de síntesis de voz.";
   $("narrator-label").textContent=podcast?"Conductor principal · ambos conversan":"Narrador principal";
@@ -289,7 +289,7 @@ function renderSourceControls(){
   $("guide").minLength=$("guide").required?10:0;
   $("guide-label").textContent=story?"Texto completo del relato":podcast?"Material de referencia (opcional para un tema o titular)":"Texto guía";
   $("guide-hint").textContent=story?"Pega el cuento completo sin instrucciones al narrador.":podcast?(kind==="factual"?"Pega fuentes o datos con fecha si los tienes. Con solo el título, se prepara contexto general y preguntas; no hay búsqueda externa automática.":"Pega la historia, apuntes o datos. También puedes empezar con el título de un tema."):"Separa apartados con líneas en blanco. Para un podcast a dos voces con guion previo, elige Podcast dialogado.";
-  $("source-mode-hint").textContent=source==="story_read"?"Se narra cada fragmento en orden; el compañero puede reaccionar.":source==="story_adapt"?"Adaptación de cada fragmento con narrador fijo y revisión de JEV.":podcast?(autonomous?"Aprueba una pauta de puntos narrativos; los personajes decidirán cómo expresarlos durante la emisión.":"Primero se genera un resumen y guion con los dos presentadores. Revísalo y apruébalo antes de emitir."):"El género define la actuación, no cómo se usa el texto.";
+  $("source-mode-hint").textContent=source==="story_read"?"Se narra cada fragmento en orden; el compañero puede reaccionar.":source==="story_adapt"?"Adaptación de cada fragmento con narrador fijo y revisión de JEV.":podcast?(free?"Aprueba las ideas y los hechos de cada momento. Las palabras se deciden al conversar.":autonomous?"Aprueba una pauta de puntos narrativos; los personajes decidirán cómo expresarlos durante la emisión.":"Primero se genera un resumen y guion con los dos presentadores. Revísalo y apruébalo antes de emitir."):"El género define la actuación, no cómo se usa el texto.";
   const format=effectiveAudience(episode?.config||{audience_mode:$("audience-mode").value,sound_enabled:$("sound-create").checked,genre:$("genre").value,source_kind:kind,source_mode:source});
   $("audience-production-option").hidden=!(episode?.config.sound_enabled??$("sound-create").checked);
   $("audience-production-hint").textContent=audienceDescriptions[format];
@@ -317,8 +317,8 @@ function renderPlan(){
   planRenderKey=key;planDraft=structuredClone(plan.draft);planDirty=false;
   panel.open=!plan.approved;
   const edit=!plan.approved&&!episode.turns.length;
-  const autonomous=episode.config.podcast_execution==="autonomous";
-  $("plan-heading").textContent=autonomous?"Pauta editorial · conversación autónoma":"Guion editorial";
+  const free=episode.config.podcast_execution==="organic",autonomous=episode.config.podcast_execution!=="scripted";
+  $("plan-heading").textContent=free?"Agenda del estudio · conversación libre":autonomous?"Pauta editorial · conversación autónoma":"Guion editorial";
   $("plan-approve").textContent=autonomous?"Aprobar pauta":"Aprobar guion";
   const labels={grounded:"Revisión completada",needs_revision:"Hallazgos editoriales",unavailable:"Revisión técnica incompleta",demo:"Ensayo SIN IA"};
   $("plan-status").textContent=(plan.approved?"Aprobado":"Borrador")+" · v"+plan.revision+" · "+labels[plan.review]+" · "+(plan.draft.segments.reduce((n,s)=>n+s.lines.length,0))+" intervenciones previstas";
@@ -330,7 +330,7 @@ function renderPlan(){
   if(plan.character_bible){
     const versions=Object.entries(plan.character_bible).filter(([,p])=>p.profile_version).map(([who,p])=>hostName(who)+" v"+p.profile_version);
     if(versions.length){
-      root.append(el("p","Fichas usadas al preparar: "+versions.join(" · ")+". Los cambios de personalidad requieren preparar una nueva pauta para modificar el guion escrito. La actuación autónoma y la voz usan la ficha vigente.","hint"));
+      root.append(el("p","Fichas usadas al preparar: "+versions.join(" · ")+". Los cambios de personalidad requieren preparar una nueva pauta para modificar el guion escrito. La actuación autónoma, la conversación libre y la voz usan la ficha vigente.","hint"));
       const audit=el("details",undefined,"program-reference-panel");
       audit.append(el("summary","Directrices de personalidad enviadas a DeepSeek"));
       const labels={assertiveness:"Firmeza",empathy:"Empatía",playfulness:"Espíritu juguetón",openness:"Apertura",competitiveness:"Competitividad",initiative:"Iniciativa",impulsiveness:"Impulsividad",curiosity:"Curiosidad",fear_sensitivity:"Sensibilidad al miedo",patience:"Paciencia",interruptions:"Interrupciones"};
@@ -402,7 +402,8 @@ function renderPlan(){
     if(edit)soundSummary.append(el("p","Marcas opcionales al editar el diálogo: [amb:rain] o [amb:rain_05] para iniciar lluvia; [sfx:knock_02] después de una frase; [amb:silencio] para terminar ambiente. Al guardar se separan del texto hablado.","hint"));
     root.append(soundSummary);
   }
-  if(autonomous)root.append(el("p","La pauta fija los puntos y el orden. En IA real, la intención y la respuesta se deciden durante el episodio; cada punto sirve de respaldo si la adaptación no se valida.","hint"));
+  if(free)root.append(el("p","Agenda = lo que debe conocer el personaje. Respaldo = palabras que se usarán solo si falla la generación/revisión o baja la reserva. En una réplica de escucha no hay hechos nuevos obligatorios.","hint"));
+  else if(autonomous)root.append(el("p","La pauta fija los puntos y el orden. En IA real, la intención y la respuesta se deciden durante el episodio; cada punto sirve de respaldo si la adaptación no se valida.","hint"));
   const dirty=()=>{planDirty=true;updatePlanButtons();$("plan-status").textContent="Cambios sin guardar · v"+plan.revision;};
   const field=(label,text,change,rows=2,max=600)=>{
     const group=el("label",label),input=el("textarea");input.rows=rows;input.maxLength=max;input.value=text;input.disabled=!edit;
@@ -427,7 +428,14 @@ function renderPlan(){
     }
     for(const l of seg.lines){
       const row=el("div",undefined,"script-line "+l.speaker);row.append(el("strong",hostName(l.speaker),"script-speaker"));
-      row.append(field(autonomous?"Punto aprobado / respaldo":"Intervención prevista",l.text,v=>{l.text=v;l.sound_design=null;l.memory_ref=null;},3,600));
+      if(free){
+        const type=el("label","Función de este momento"),choose=el("select");
+        for(const [value,label] of [["point","Aportar el punto"],["exchange","Escuchar y reaccionar"]]){const o=el("option",label);o.value=value;choose.append(o);}
+        choose.value=l.agenda_kind||"point";choose.disabled=!edit||seg.phase!=="body";
+        choose.addEventListener("change",()=>{l.agenda_kind=choose.value;dirty();});type.append(choose);
+        row.append(type,field("Agenda · ideas o hechos (no se lee literalmente)",l.agenda||"",v=>{l.agenda=v;},2,600));
+      }
+      row.append(field(free?"Texto de respaldo":autonomous?"Punto aprobado / respaldo":"Intervención prevista",l.text,v=>{l.text=v;l.sound_design=null;l.memory_ref=null;},3,600));
       if(l.memory_ref){const ref=plan.memory_context?.find(r=>r.reference_id===l.memory_ref);if(ref)row.append(el("p","Callback previsto: "+ref.title+" · turnos "+ref.first_turn+"–"+ref.last_turn,"hint"));}
       const controls=el("div",undefined,"script-controls");
       for(const [label,key,map] of [["Tono","tone",tones],["Emoción","emotion",emotions]]){
@@ -547,11 +555,11 @@ async function planAction(kind){
 function renderGuide(){
   const parent=$("beats");parent.replaceChildren();
   const progress=episode?.story_progress,planProgress=episode?.plan_progress;
-  $("rundown-title").textContent=planProgress?(episode.config.podcast_execution==="autonomous"?"Pauta · seguimiento":"Guion · seguimiento"):progress?"Relato · seguimiento":"Escaleta";
+  $("rundown-title").textContent=planProgress?(episode.config.podcast_execution==="organic"?"Agenda · seguimiento":episode.config.podcast_execution==="autonomous"?"Pauta · seguimiento":"Guion · seguimiento"):progress?"Relato · seguimiento":"Escaleta";
   const storyProgress=$("story-progress");storyProgress.hidden=!progress&&!planProgress;storyProgress.replaceChildren();
   if(planProgress){
-    storyProgress.append(el("strong",planProgress.lines_delivered+" / "+planProgress.lines_total+(episode.config.podcast_execution==="autonomous"?" puntos recorridos":" líneas del guion")),el("span","Gizmito: "+planProgress.gizmito_lines+" · Perlita: "+planProgress.perlita_lines));
-    if(episode.config.podcast_execution==="autonomous")storyProgress.append(el("span","Autónomas: "+(planProgress.autonomous_lines||0)+" · Respaldo: "+(planProgress.fallback_lines||0)));
+    storyProgress.append(el("strong",planProgress.lines_delivered+" / "+planProgress.lines_total+(episode.config.podcast_execution!=="scripted"?" puntos recorridos":" líneas del guion")),el("span","Gizmito: "+planProgress.gizmito_lines+" · Perlita: "+planProgress.perlita_lines));
+    if(episode.config.podcast_execution!=="scripted")storyProgress.append(el("span",(episode.config.podcast_execution==="organic"?"Libres: ":"Autónomas: ")+(planProgress.autonomous_lines||0)+" · Respaldo: "+(planProgress.fallback_lines||0)));
   }
   if(progress){
     const percent=Math.round(100*progress.source_chars_delivered/Math.max(1,progress.source_chars_total));
@@ -577,7 +585,7 @@ function renderStage(){
   badge.className="stage-label"+(playing?" live":"");
   badge.replaceChildren(el("span",undefined,"record-dot"),document.createTextNode(episode?.config.mode==="live"?(playing?"IA EN CABINA":"IA · ENSAYO"):"DEMO LOCAL"));
   $("episode-time").textContent=duration(episode?.metrics.timeline_duration_seconds??episode?.metrics.audio_duration_seconds)+" de audio";
-  $("scene-mode").textContent=episode?.plan?(episode.config.podcast_execution==="autonomous"?"Podcast autónomo · ":"Podcast dialogado · ")+(episode.plan.approved?"pauta aprobada":"borrador"):episode?.story_progress?hostName(episode.config.narrator)+" · "+sourceNames[episode.config.source_mode]:episode?.config.dynamic_enabled?genreNames[episode.config.genre]+" · dinámica":"Conversación clásica";
+  $("scene-mode").textContent=episode?.plan?(episode.config.podcast_execution==="organic"?"Estudio libre · ":episode.config.podcast_execution==="autonomous"?"Podcast autónomo · ":"Podcast dialogado · ")+(episode.plan.approved?"pauta aprobada":"borrador"):episode?.story_progress?hostName(episode.config.narrator)+" · "+sourceNames[episode.config.source_mode]:episode?.config.dynamic_enabled?genreNames[episode.config.genre]+" · dinámica":"Conversación clásica";
   $("metric-scenes").textContent=episode?.metrics.interaction_turns||0;
   const active=sceneSounding?scene.active:[];
   const voiced=active.filter(e=>e.channel);
@@ -614,7 +622,7 @@ function renderStage(){
   }
   else line.append(el("span",episode?"Pauta preparada":"La cabina está lista."),el("p",episode?"Inicia el modo automático o avanza turno a turno.":"Prepara el episodio para escuchar o leer la conversación."));
 }
-const intentNames={introduce:"Presentar",advance:"Avanzar",question:"Preguntar",challenge:"Cuestionar",interpret:"Interpretar",reassure:"Tranquilizar",humor:"Bromear",conclude:"Cerrar",answer:"Responder",clarify:"Aclarar",concede:"Conceder",reconcile:"Reconciliar",recall:"Recordar",transition:"Transición"};
+const intentNames={introduce:"Presentar",advance:"Avanzar",question:"Preguntar",challenge:"Cuestionar",interpret:"Interpretar",reassure:"Tranquilizar",humor:"Bromear",conclude:"Cerrar",answer:"Responder",clarify:"Aclarar",concede:"Conceder",reconcile:"Reconciliar",recall:"Recordar",transition:"Transición",acknowledge:"Reconocer"};
 const scriptDeliveryNames={approved:"Guion",autonomous:"Autónomo",fallback:"Respaldo"};
 function renderTranscript(scroll=false){
   const parent=$("transcript"),old=parent.scrollTop;parent.replaceChildren();
@@ -735,6 +743,7 @@ function renderInspector(){
     if(b.requirements?.length)parent.append(signal("Rasgos con oportunidad",b.requirements.map(r=>r.trait+" "+r.value+"%").join(" · ")));
     if(b.listener_opportunity?.strong)parent.append(signal("Réplica del oyente",b.spoken_listener?"Intervención prevista":"Oportunidad sin réplica audible"));
   }
+  if(turn.script?.agenda_kind)parent.append(signal("Agenda de este momento",turn.script.agenda_kind==="exchange"?"Escucha / reacción":"Punto a transmitir"),signal("Ideas disponibles",turn.script.agenda||"—"));
   if(turn.script?.adaptation_note)parent.append(signal("Revisión de adaptación",turn.script.adaptation_note));
   if(turn.interaction)parent.append(signal("Interacción",interactionNames[turn.interaction.kind]),signal("Estado de escena",turn.interaction.status==="ready"?"Preparada":turn.interaction.status==="degraded"?"Voz alternativa":"Planificada"));
   $("turn-label").textContent="#"+turn.index+" · v"+turn.schema_version;
@@ -895,7 +904,11 @@ function resetPlayer(){
   clearPreload();scene.reset();player.pause();player.removeAttribute("src");player.load();track=null;
   player.hidden=false;$("scene-controls").hidden=true;$("audio-label").textContent="Sin audio seleccionado";
 }
-async function playTurn(turn, shouldPlay=true, replay=false, requireAuto=false){
+async function waitHandoff(deadline,launchLead=0){
+  const remaining=remainingHandoffMs(deadline,performance.now(),launchLead);
+  if(remaining>0)await new Promise(resolve=>setTimeout(resolve,remaining));
+}
+async function playTurn(turn, shouldPlay=true, replay=false, requireAuto=false,deadline=null){
   scene.stopEffectPreview();
   turn=await ensureAudio(turn);
   const meta=turn.audio;
@@ -916,6 +929,7 @@ async function playTurn(turn, shouldPlay=true, replay=false, requireAuto=false){
       const loaded=await scene.load(turn,prepared);if(!loaded)return;
     }
     if(!shouldPlay||(requireAuto&&!playing))return;
+    if(deadline!==null){await waitHandoff(deadline,45);if(requireAuto&&!playing)return;}
     try{await scene.play();}catch(error){stopAuto(false);showError("Escena preparada. Pulsa el control de escena para reproducirla.");}
     return;
   }
@@ -925,6 +939,7 @@ async function playTurn(turn, shouldPlay=true, replay=false, requireAuto=false){
     player.volume=(turn.voice_plan?.output_gain??1)*(meta.normalization_gain??1);player.src=cached?.blobUrl||meta.audio_url;player.load();$("audio-label").textContent=hostName(turn.speaker)+" · turno "+turn.index;
   }
   if(!shouldPlay||(requireAuto&&!playing))return;
+  if(deadline!==null){await waitHandoff(deadline);if(requireAuto&&!playing)return;}
   try{await player.play();}catch(e){stopAuto(false);showError("El audio está preparado. Pulsa reproducir en el reproductor del estudio para escucharlo.");}
 }
 function updateScene(current){
@@ -968,7 +983,12 @@ function finishTrack(endedAt){
     const t=episode.turns.find(x=>x.index===track.index);
     if(playing&&episode.status!=="finished"){
       gapStart=typeof endedAt==="number"?endedAt:performance.now();gapExpected=track.index+1;
-      schedule(Math.max(0,turnPauseMs(t)-(t?.sound_tail_ms||0)));
+      if(episode.config.podcast_execution==="organic"&&episode.config.prefetch_enabled&&rollingQueue()){
+        // Request the next already-prepared turn at the beginning of the
+        // natural pause. Wait only the unused portion before starting audio.
+        const deadline=handoffDeadline(gapStart,t);
+        clearTimeout(timer);timer=setTimeout(()=>advance(false,deadline),0);
+      }else schedule(Math.max(0,turnPauseMs(t)-(t?.sound_tail_ms||0)));
     }else stopAuto(false);
   }
   renderStage();refreshControls();
@@ -979,7 +999,7 @@ function scheduleSilent(){
   const last=episode.turns.at(-1),words=last?.dialogue.text.split(/\s+/).length||0,pace=last?.dialogue.voice.pace||1,pause=last?.oral_delivery?turnPauseMs(last):(last?.dialogue.voice.pause_after_ms||400);
   schedule($("speed").value==="fast"?1000:Math.max(1200,Math.min(16000,words*400/pace+pause)));
 }
-async function advance(manual=false){
+async function advance(manual=false,deadline=null){
   if(!episode||busy||previewBusy)return;
   if(episode.status==="finished"&&!pendingAudio()){stopAuto(false);return;}
   clearTimeout(timer);timer=null;clearError();pausePreviews();busy=true;refreshControls();
@@ -990,7 +1010,7 @@ async function advance(manual=false){
         const job=rollingQueue()?startQueue(true):null;
         if(job)job.warmed=true;else startPrefetch();
       }
-      await playTurn(pending,manual||playing,false,!manual);return;
+      await playTurn(pending,manual||playing,false,!manual,deadline);return;
     }
     if(episode.status==="finished"){stopAuto(false);return;}
     const queued=rollingQueue()&&episode.config.prefetch_enabled&&(!manual||episode.buffer?.kind==="queue");
@@ -1015,7 +1035,7 @@ async function advance(manual=false){
     const t=episode.turns.at(-1);
     if(!manual&&playing)startPrefetch();
     if(episode.config.audio_enabled){
-      if(manual||playing)await playTurn(t,true,false,!manual);
+      if(manual||playing)await playTurn(t,true,false,!manual,deadline);
     }else{scheduleSilent();}
   }catch(error){showError(error);stopAuto();}
   finally{if(manual)pauseQueue();busy=false;renderStage();refreshControls();}
@@ -1269,7 +1289,7 @@ function profileCard(character){
   const cognitionSliders=el("div",undefined,"slider-grid trait-grid");
   for(const [key] of cognitiveFields)cognitionSliders.append(traitSlider(form,"cognition",key));
   cognitionSection.append(cognitionSliders);
-  cognitionSection.append(el("p","Guion aprobado: genera una nueva pauta para cambiar las palabras. Modo autónomo: se aplica a las nuevas intervenciones; los guiones de respaldo no se reescriben. Probar voz solo comprueba la síntesis.", "profile-application-note hint"));
+  cognitionSection.append(el("p","Guion aprobado: genera una nueva pauta para cambiar las palabras. Modo autónomo o Estudio libre: se aplica a las nuevas intervenciones; los guiones de respaldo no se reescriben. Probar voz solo comprueba la síntesis.", "profile-application-note hint"));
   form.append(cognitionSection);
   const behaviorSection=el("section",undefined,"interaction-section");
   behaviorSection.append(el("h3","Probar personalidad"),el("p","Compara a los dos con la misma situación. Usa los ajustes actuales, incluso sin guardar. Genera una respuesta con DeepSeek y, si eliges audio, con ElevenLabs. Consume créditos; no añade recuerdos ni modifica el episodio.", "hint"));

@@ -112,7 +112,7 @@ def decode_line(raw,speaker,slot,genre,agile=False,sound_enabled=False):
     if not reaction or not anchor or anchor not in text or len(reaction.split())>12:
         reaction=anchor=""
     from . import sound_prompt
-    return ScriptLine(speaker=speaker,text=text,intent=_enum(raw.get("intent"),get_args(ConversationIntent),None),tone=tone,emotion=emotion,gesture=gesture,
+    return ScriptLine(speaker=speaker,text=text,agenda=optional_text(raw.get("agenda"),"",600),agenda_kind=_enum(raw.get("agenda_kind"),("point","exchange"),"point"),intent=_enum(raw.get("intent"),get_args(ConversationIntent),None),tone=tone,emotion=emotion,gesture=gesture,
                       sound_design=sound_prompt.decode(raw.get("sound_design"),text) if sound_enabled else None,
                       pace=pace,pause_after_ms=pause,reaction_text=reaction,reaction_anchor=anchor,
                       memory_ref=optional_text(raw.get("memory_ref"),None,100))
@@ -155,6 +155,10 @@ def decode_batch(payload,request,slots,require_summary=True):
         objective=optional_text(item.get("objective"),"Desarrollar el tema con ambos presentadores.",400)
         segments.append(ScriptSegment(phase=phase,source_index=slot["source_index"],title=title,objective=objective,
                         lines=[decode_line(line,who,index,request.genre,request.podcast_rhythm!="classic",request.sound_enabled) for line,who in zip(lines,speakers)]))
+    if request.podcast_execution=="organic" and request.mode=="live":
+        from .organic import agenda_problem
+        for segment,slot in zip(segments,slots):
+            if problem:=agenda_problem(segment):raise EditorialResponseError(f"bloque {slot['slot']}: {problem}")
     return summary,caveats,segments
 
 

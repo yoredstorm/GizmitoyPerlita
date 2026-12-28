@@ -3,7 +3,7 @@ of truth for the live episode; chat turns do not consume its lines."""
 import re
 import unicodedata
 from difflib import SequenceMatcher
-from . import story, oral
+from . import story, oral, organic
 from .models import PlanDraft,EditorialPlan,ScriptLine,ScriptSegment,Dialogue,Acting,Voice,ListenerCue
 
 def source_blocks(request):
@@ -83,6 +83,8 @@ def validate_draft(draft, request, blocks):
         expected_lines=lines_for(request,phase)
         if [line.speaker for line in segment.lines]!=[lead,other]*(expected_lines//2):
             raise ValueError(f"El bloque {idx+1} necesita {expected_lines} intervenciones alternadas de ambos presentadores.")
+        if request.podcast_execution=="organic" and request.mode=="live":
+            if problem:=organic.agenda_problem(segment):raise DraftQualityError(f"Bloque {idx+1}: {problem}.")
         for line in segment.lines:
             if line.reaction_text:
                 anchor=line.reaction_anchor
