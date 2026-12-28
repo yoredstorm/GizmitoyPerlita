@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -399,12 +399,26 @@ class Episode:
         direction={}
         if not candidate and (self.is_autonomous or (self.request.fluid_dialogue and not self.is_podcast and not self.is_story)):
             direction=conversation.scene_direction(self.request,self.turns,profiles[speaker],speaker,decision_context.get("relationship_state"),
-                bool(decision_context.get("program_memories")),self.turns_in_beat==0 and self.cursor>0,decision_context.get("narrative_state"))
+                bool(decision_context.get("program_memories")),self.turns_in_beat==0 and self.cursor>0,decision_context.get("narrative_state"),
+                anchor=decision_context.get("current_section",""))
             # Quiet/suspense moments can still use a timed dramatic pause, but
             # cannot be filled with spoken interruptions solely for variety.
             if direction["moment"]=="quiet":
                 allowed=[k for k in allowed if k in {"none","nonverbal","suspense_pause"}]
                 decision_context["interaction_options"]=allowed
+            if self.is_autonomous and self.cursor>0 and self.cursor<len(self.beats)-1:
+                point=self.script_line().text
+                last=self.turns[-1] if self.turns else None
+                scene=behavior.scene(self.request.genre,"narrate",point,behavior.text_of(last),last.dialogue.performance.emotion if last else "neutral",self.request.source_kind)
+                opportunity=behavior.listener_opportunity(profiles[other],point,allowed,self.turns,scene,
+                    pending=bool(decision_context.get("narrative_state",{}).get("pending_question")))
+                direction["listener_opportunity"]=opportunity
+                if opportunity["strong"]:
+                    # JEV cannot choose a generic nonverbal response by habit
+                    # when a very high-interruption listener has a clear turn.
+                    allowed=[k for k in allowed if k in behavior.SPOKEN]
+                    decision_context["interaction_options"]=allowed
+                    decision_context["listener_opportunity"]=opportunity
             decision_context.update({"intent_options":direction["intent_options"],"conversational_direction":direction,
                                      "character_profiles":self.autonomy_profiles(profiles),"character_states":self.emotional_state(),
                                      "podcast_execution":"autonomous"})
@@ -438,6 +452,16 @@ class Episode:
             decision.action="narrate"
             decision.reason+=" El director mantiene la narración secuencial del relato."
         if self.is_podcast and decision.action!="answer_comment":
+            # A moderated but omitted chat message or incomplete optional JEV
+            # intent must not silently turn a valid autonomous slot into fixed prose.
+            if self.is_autonomous and self.cursor>0 and decision.provider=="jev" and not direction:
+                context=self.context()
+                direction=conversation.scene_direction(self.request,self.turns,profiles[speaker],speaker,
+                    context.get("relationship_state"),bool(context.get("program_memories")),self.turns_in_beat==0 and self.cursor>0,
+                    context.get("narrative_state"),anchor=self.script_line().text)
+            if self.is_autonomous and direction and decision.provider in {"jev","demo"} and (not decision.intent or direction.get("contrast_enforced") and decision.intent not in direction["intent_options"]):
+                decision.intent=direction["recommended_intent"];decision.intent_confidence=None;decision.intent_probabilities={}
+                decision.reason+=" Intención contextual de respaldo según ficha."
             if self.is_autonomous and decision.intent and self.cursor>0:
                 decision.action="narrate" if decision.intent=="advance" else "banter"
                 decision.reason+=" El personaje elige su intención sobre el siguiente punto editorial."
@@ -446,6 +470,10 @@ class Episode:
                 decision.reason+=" Se conserva el siguiente punto del guion aprobado."
         if decision.action=="answer_comment":
             decision.intent=None;decision.intent_confidence=None;decision.intent_probabilities={}
+        opportunity=direction.get("listener_opportunity",{})
+        if decision.action!="answer_comment" and opportunity.get("strong") and decision.interaction not in allowed and opportunity["preferred"] in allowed:
+            decision.interaction=opportunity["preferred"]
+            decision.interaction_reason=opportunity["reason"]
         if decision.action=="answer_comment" or decision.interaction not in allowed:
             decision.interaction="none"
             decision.interaction_reason="Se prioriza una respuesta clara o el límite de frecuencia."
@@ -467,11 +495,16 @@ class Episode:
                     script_ref.adaptation_review="rejected"
                     script_ref.adaptation_note="Intervención repetida; se conserva el punto aprobado."
                 else:
+                    result=None
+                    if context.get("behavior_contract"):
+                        generated.dialogue=generated.dialogue.model_copy(deep=True)
+                        result=behavior.apply_dialogue(generated.dialogue,context["behavior_contract"],context["listener_contract"])
                     review=await providers.review_autonomous(line.text,generated.dialogue,context)
                     for k,v in review.items():setattr(script_ref,k,v)
                     if script_ref.adaptation_review=="accepted":
                         script_ref.delivery="autonomous"
                         script_ref.adaptation_note="Intervención espontánea revisada."
+                        if result:context["_behavior_result"]=result
                         return generated,"novita"
                     script_ref.adaptation_note="La revisión no aceptó la adaptación; se conserva el punto aprobado."
             except providers.ProviderError:
@@ -541,6 +574,13 @@ class Episode:
                 genre=self.request.genre,action=action,intent=decision.intent,thread=context.get("narrative_state"),
                 anchor=self.script_line().text if self.is_podcast and not comment else context.get("current_section","") if not comment else "",
                 last_heard_reaction=context.get("last_heard_reaction"))
+            previous=next((t for t in reversed(self.turns[-8:]) if t.speaker!=speaker and not t.comment_id and t.action in behavior.BODY),None)
+            anchor=self.script_line().text if self.is_podcast and not comment else context.get("current_section","") if not comment else ""
+            situations=behavior.scene(self.request.genre,action,anchor,behavior.text_of(previous),previous.dialogue.performance.emotion if previous else "neutral",self.request.source_kind)
+            pending=bool(context.get("narrative_state",{}).get("pending_question"))
+            context["behavior_contract"]=behavior.contract(profiles[speaker],situations,intent=decision.intent,pending=pending)
+            context["listener_contract"]=behavior.contract(profiles[other],situations,listener=True)
+            context["listener_opportunity"]=decision.direction.get("listener_opportunity",{})
         recall=None
         if comment:
             recall,history=(self.store.recall(self.request.mode,comment.name,speaker,comment.id,comment.platform,comment.viewer_id)
@@ -620,6 +660,18 @@ class Episode:
                 generated.dialogue.text=fragment.text
             source_ref=StoryReference(fragment_index=self.cursor+1,fragment_total=len(self.beats),
                 start_char=fragment.start,end_char=fragment.end,source_text=fragment.text,delivery=delivery,**review)
+        behavior_report={}
+        if natural and context.get("behavior_contract"):
+            effective=context.get("_behavior_result")
+            if effective is None:
+                generated.dialogue=generated.dialogue.model_copy(deep=True)
+                effective=behavior.apply_dialogue(generated.dialogue,context["behavior_contract"],context["listener_contract"],
+                    emotion_allowed=not (script_ref and script_ref.delivery=="approved"))
+            behavior_report={"profile_version":profiles[speaker].version,"listener_profile_version":profiles[other].version,
+                "requirements":context["behavior_contract"]["requirements"],"opportunities":context["behavior_contract"]["opportunities"],
+                "listener_requirements":context["listener_contract"]["requirements"],"listener_opportunity":context.get("listener_opportunity",{}),
+                "performance":effective,"word_source":script_ref.delivery if script_ref else actual_provider,
+                "character_fit":script_ref.character_fit if script_ref and script_ref.delivery=="autonomous" else "not_run"}
         if self.is_autonomous and script_ref and generated.dialogue.listener_cue:
             cue=generated.dialogue.listener_cue
             anchor=dynamics.anchor_char(generated.dialogue.text,cue.after_text)
@@ -640,12 +692,19 @@ class Episode:
             dialogue_model=generated.model,dialogue_latency_ms=generated.latency_ms,
             dialogue_input_tokens=generated.input_tokens,dialogue_output_tokens=generated.output_tokens,dialogue_attempts=generated.attempts,
             created_at=now(),character_profile_version=profiles[speaker].version,
+            behavior_report=behavior_report,
             voice_plan=voice_plan(profiles[speaker],generated.dialogue.voice,generated.dialogue.performance,self.request.genre,self.request.voice_direction=="expressive",natural=natural,beats=generated.dialogue.vocal_beats),
             oral_delivery=oral.delivery(generated.dialogue,profiles[speaker],action=action,genre=self.request.genre,intent=decision.intent,interaction=interaction.kind if interaction else None,phase=context.get("phase"),previous=self.turns) if natural else None,
             audience_recall=recall,
             memory_references=[{k:r[k] for k in ("episode_id","title","first_turn","last_turn","source_kind","reference_id") if k in r}
                                for r in context.get("program_memories",[])
                                if not self.is_podcast or (script_ref and line.memory_ref and r.get("reference_id")==line.memory_ref)][:4])
+        if turn.behavior_report:
+            turn.behavior_report["selected_intent"]=decision.intent
+            turn.behavior_report["interaction_result"]=interaction.kind if interaction else "none"
+            turn.behavior_report["spoken_listener"]=bool(interaction and interaction.text)
+            turn.behavior_report["voice_speed"]=turn.voice_plan.speed
+            turn.behavior_report["pause_ms"]=turn.oral_delivery.pause_ms if turn.oral_delivery else None
         if self.request.fluid_dialogue or self.is_autonomous:
             turn.character_state=conversation.emotional_state([*self.turns,turn])
         turn.studio_mix=self.request.sound_enabled

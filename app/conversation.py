@@ -1,7 +1,7 @@
 """Stateful turn-taking policies. The editorial cursor always remains authoritative."""
 import re
 from .models import Acting
-from . import showrunner
+from . import showrunner, behavior
 
 BASE={"happiness":.5,"curiosity":.55,"fear":.1,"annoyance":.1,"tenderness":.4}
 EMOTIONS={"happy":"happiness","amused":"happiness","relieved":"happiness","curious":"curiosity",
@@ -43,7 +43,7 @@ def repetition(text,turns):
     return False
 
 
-def scene_direction(request,turns,profile,speaker,relationship=None,has_memory=False,at_boundary=False,thread=None):
+def scene_direction(request,turns,profile,speaker,relationship=None,has_memory=False,at_boundary=False,thread=None,anchor=""):
     """Bounded local direction; JEV can choose among relevant acts, not move the cursor."""
     options=["advance","question","challenge","interpret","reassure","humor"]
     recent=[t for t in turns[-8:] if not t.comment_id and t.action in {"narrate","banter"}]
@@ -112,7 +112,12 @@ def scene_direction(request,turns,profile,speaker,relationship=None,has_memory=F
         if traits.patience<.2 and "Paciencia muy baja" not in why:
             why+=" Paciencia muy baja: responder concisamente y sin rodeos, sin desatender una pregunta o emoción importante."
         elif traits.patience>=.8:
-            why+=" Paciencia muy alta: dejar terminar, escuchar el detalle y contestar con calma."
-    return {"moment":moment,"recommended_intent":recommended,"reason":why,
+            why+=" Paciencia muy alta: dejar terminar, escuchar el detalle y responder a su ritmo propio."
+    direction={"moment":moment,"recommended_intent":recommended,"reason":why,
             "recent_intents":mine[-3:],"character_emotion":state[speaker]["emotion"],
             "intent_options":list(dict.fromkeys(options))}
+    situations=behavior.scene(request.genre,"narrate",anchor,behavior.text_of(immediate),last_emotion,request.source_kind)
+    # Never turn accumulated relationship tension into an opportunity to attack.
+    if relation["tension"]>=.38:return direction
+    return behavior.refine_intent(direction,profile,situations,
+        pending=bool(pending and pending["speaker"]!=speaker or immediate and immediate.speaker!=speaker and immediate.dialogue.text.rstrip().endswith("?")),prior_emotion=last_emotion)

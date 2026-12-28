@@ -90,7 +90,7 @@ def direction(turns, speaker, profile, listener, *, genre, action, intent=None,
     # Metadata fallback follows the real profile, not the character's name.
     def defaults(p, listener=False):
         t=p.settings.interaction;c=p.settings.cognition
-        pace=.96+.10*(t.impulsiveness-.5)-.06*(t.patience-.5)
+        pace=.84+.28*t.impulsiveness
         energy=.55+.18*(t.impulsiveness-.5)+.12*(c.playfulness-.5)
         tone="warm";emotion="neutral";intensity=.40
         if threat and t.fear_sensitivity>=.8:
@@ -170,10 +170,10 @@ def delivery(dialogue,profile,*,action,genre,intent=None,interaction=None,phase=
         kind,lo,hi,reason="quick",105,300,"Réplica corta, sin silencio mecánico."
     else:
         kind,lo,hi,reason="develop",180,520,"Respiración conversacional tras una idea."
-    # Impatient/impulsive speakers generally hand off faster; deliberate
-    # speakers take a little more space. Limit to +/- 80 ms and clamp.
+    # Impulsivity controls the speed of one's own reply/handoff. Patience
+    # controls tolerance of the OTHER host, not this outgoing speed.
     traits=profile.settings.interaction
-    trim=round(80*(traits.patience-traits.impulsiveness))
+    trim=round(110*(.5-traits.impulsiveness))
     requested=int(voice.pause_after_ms)
     resolved=max(lo,min(hi,requested+trim))
     return {"kind":kind,"pause_ms":resolved,"requested_pause_ms":requested,"reason":reason,"words":count}

@@ -36,7 +36,7 @@ def options(request, turns, listener):
     result = ["none", "nonverbal"]
     if settings.interruptions>0 and (settings.curiosity >= .2 or settings.fear_sensitivity >= .5):
         result.append("reaction")
-    propensity = (settings.impulsiveness + settings.interruptions + 1-settings.patience)/3
+    propensity = .6*settings.interruptions + .4*settings.impulsiveness
     # Low interruption tendency is an independent restraint, even when
     # impulsiveness is high and patience is low. A short reaction may still
     # fit; longer interruptions become available from 20% upwards.

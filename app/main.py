@@ -1,6 +1,7 @@
 from pathlib import Path
 from datetime import datetime, timezone
 import sqlite3
+import base64
 import asyncio
 import os
 import hmac
@@ -21,11 +22,11 @@ from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
-from . import providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona
+from . import providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.7.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.7.1")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -249,6 +250,57 @@ async def preview(character: Character, settings: ProfileSettings | None = None,
     except speech.SpeechError as e:
         raise HTTPException(e.status,str(e)) from None
     return Response(content=result.mp3,media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
+
+# Same situations for both hosts; use the draft settings without persisting them.
+PERSONALITY_SCENARIOS={
+    "threat":("horror","story","Se escuchó un golpe seco detrás de la puerta. No sabemos qué lo causó.",
+              "Escuché el golpe y no alcancé a ver de dónde vino. Me inquieta que haya sido tan cerca.","worried"),
+    "delay":("casual","topic","El otro presentador terminó una explicación extensa y propone revisar las dos opciones.",
+             "Primero pensé que era mejor decidir rápido, pero después fui revisando cada detalle con calma, una opción a la vez, porque todavía estaba intentando entender cuál de las dos nos convenía más.","neutral"),
+    "disagreement":("debate","topic","Ambos pueden elegir entre un camino tranquilo y otro desconocido; todavía no han decidido.",
+                    "Yo prefiero tomar el camino conocido. Creo que es más prudente, aunque quizá tú tengas otra idea.","neutral"),
+}
+
+@app.post("/api/characters/{character}/behavior-preview")
+async def behavior_preview(character: Character, settings: ProfileSettings | None = None,
+                           scenario: Literal["threat","delay","disagreement"]="threat", audio: bool=True):
+    profiles=get_store().profiles()
+    saved=profiles[character]
+    if settings is not None:
+        profiles[character]=saved.model_copy(update={"settings":settings})
+    profile=profiles[character]
+    other="perlita" if character=="gizmito" else "gizmito"
+    genre,kind,anchor,previous,emotion=PERSONALITY_SCENARIOS[scenario]
+    situations=behavior.scene(genre,"banter",anchor,previous,emotion,kind)
+    direction=behavior.refine_intent({"moment":"develop","recommended_intent":"interpret","intent_options":["interpret","advance","question","clarify","challenge","reassure"],"recent_intents":[],"reason":"Ensayo de la misma situación para ambas fichas."},profile,situations,prior_emotion=emotion)
+    intent=direction["recommended_intent"]
+    contract=behavior.contract(profile,situations,intent=intent)
+    listener_contract=behavior.contract(profiles[other],situations,listener=True)
+    context={"title":"Ensayo de personalidad","action":"banter","genre":genre,"genre_direction":dynamics.GENRES[genre],
+             "source_kind":kind,"source_mode":"podcast","autonomous_turn":True,"phase":"body",
+             "guide":anchor,"punto_aprobado":anchor,"current_section":anchor,"speaker":character,"listener":other,
+             "previous_dialogue":[{"speaker":other,"action":"banter","text":previous,"emotion":emotion}],
+             "character_profiles":persona.briefs(profiles),"conversation_style":"fluid","intention":intent,
+             "interaction_kind":"none","sound_enabled":False,"behavior_contract":contract,"listener_contract":listener_contract,
+             "oral_direction":oral.direction([],character,profile,profiles[other],genre=genre,action="banter",intent=intent,anchor=anchor)}
+    try:
+        generated=await providers.generate(character,context)
+    except providers.ProviderError as e:
+        raise HTTPException(502,str(e)) from None
+    dialog=generated.dialogue.model_copy(deep=True)
+    performance=behavior.apply_dialogue(dialog,contract,listener_contract)
+    plan=voice_plan(profile,dialog.voice,dialog.performance,genre,expressive=True,natural=True,beats=dialog.vocal_beats)
+    result={"scenario":scenario,"anchor":anchor,"previous":previous,"text":dialog.text,"intent":intent,
+            "requirements":contract["requirements"],"performance":performance,"voice_speed":plan.speed,
+            "draft":settings is not None,"profile_version":saved.version,"provider":"novita",
+            "audio_base64":None,"audio_error":None}
+    if audio:
+        try:
+            rendered=await speech.synthesize(dialog.text,plan)
+            result["audio_base64"]=base64.b64encode(rendered.mp3).decode("ascii")
+        except speech.SpeechError as e:
+            result["audio_error"]=str(e)
+    return JSONResponse(result,headers={"Cache-Control":"no-store"})
 
 @app.get("/api/audience")
 async def audience(mode: Mode="live"):

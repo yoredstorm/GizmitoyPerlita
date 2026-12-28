@@ -124,6 +124,7 @@ function refreshControls(){
   const lamp=$("on-air-lamp");
   if(lamp)lamp.textContent=playing?"ON AIR":episode?"EN PAUSA":"EN ESPERA";
   document.querySelectorAll(".profile-preview-button").forEach(b=>b.disabled=previewBusy||busy||!config?.elevenlabs_configured);
+  document.querySelectorAll(".behavior-preview-button").forEach(b=>b.disabled=previewBusy||busy||!config?.novita_configured);
   $("server-start").disabled=!episode||!episode.config.audio_enabled||!episode.config.prefetch_enabled||stationActive()||busy||playing||awaiting||!advanceable;
   $("server-pause").disabled=!stationActive();$("server-listen").disabled=!stationActive();
   renderBuffer();updatePlanButtons();renderDelivery();
@@ -279,7 +280,7 @@ function renderSourceControls(){
   $("podcast-rhythm-option").hidden=!podcast;
   $("podcast-execution-option").hidden=!podcast;
   const autonomous=$("podcast-execution").value==="autonomous";
-  $("execution-hint").textContent=autonomous?(mode==="demo"?"En ensayo sin IA se usa el guion de respaldo. Cambia a IA real para decisiones autónomas.":"Cada personaje decide su intención y redacta una réplica en directo. JEV revisa cada adaptación. Usa más tokens y puede tardar más; la pauta aprobada sirve de respaldo."):"Las líneas aprobadas se reproducen exactamente; baja latencia y control editorial completo. Para máxima espontaneidad, elige Podcast autónomo.";
+  $("execution-hint").textContent=autonomous?(mode==="demo"?"En ensayo sin IA se usa el guion de respaldo. Cambia a IA real para decisiones autónomas.":"Cada personaje utiliza su ficha vigente para decidir la intención, redactar y actuar. JEV revisa cada adaptación. Usa más tokens y puede tardar más; la pauta aprobada sirve de respaldo."):"Las palabras aprobadas no cambian aunque modifiques las barras; solo cambia la actuación posible. Para escuchar cambios de personalidad en las palabras, elige Podcast autónomo o prepara una pauta nueva.";
   const rhythm=$("podcast-rhythm").value;
   $("rhythm-hint").textContent=rhythm==="classic"?"Dos intervenciones principales por bloque.":rhythm==="dynamic"?"Cuatro réplicas ágiles por bloque. Se generan por lotes cuando hace falta.":"Seis réplicas por bloque para explorar más ideas; aumenta el número de síntesis de voz.";
   $("narrator-label").textContent=podcast?"Conductor principal · ambos conversan":"Narrador principal";
@@ -727,6 +728,13 @@ function renderInspector(){
   if(turn.decision.intent)parent.append(signal("Intención propia",(intentNames[turn.decision.intent]||turn.decision.intent)+(turn.decision.intent_confidence==null?"":" · "+Math.round(turn.decision.intent_confidence*100)+"%")));
   if(turn.decision.direction?.moment)parent.append(signal("Subdirector",turn.decision.direction.reason));
   if(turn.memory_references?.length)parent.append(signal("Memoria disponible",turn.memory_references.map(r=>r.title+" · turno "+r.first_turn).join(" / ")));
+  if(turn.behavior_report?.profile_version){
+    const b=turn.behavior_report,fit={fit:"Contraste observado",neutralized:"Respuesta genérica o rasgo atenuado",not_applicable:"Sin ocasión evaluable",not_run:"Sin evaluación de personalidad"};
+    const source={approved:"Guion fijo: palabras aprobadas",autonomous:"Improvisación revisada",fallback:"Guion de respaldo: palabras aprobadas",novita:"Generación en vivo",demo:"Ensayo sin IA",script:"Guion"};
+    parent.append(signal("Personalidad · ficha", "v"+b.profile_version),signal("Origen de las palabras",source[b.word_source]||b.word_source),signal("Contraste según JEV",fit[b.character_fit]||"Sin evaluación"),signal("Velocidad efectiva",Number(b.voice_speed??1).toFixed(2)+"×"));
+    if(b.requirements?.length)parent.append(signal("Rasgos con oportunidad",b.requirements.map(r=>r.trait+" "+r.value+"%").join(" · ")));
+    if(b.listener_opportunity?.strong)parent.append(signal("Réplica del oyente",b.spoken_listener?"Intervención prevista":"Oportunidad sin réplica audible"));
+  }
   if(turn.script?.adaptation_note)parent.append(signal("Revisión de adaptación",turn.script.adaptation_note));
   if(turn.interaction)parent.append(signal("Interacción",interactionNames[turn.interaction.kind]),signal("Estado de escena",turn.interaction.status==="ready"?"Preparada":turn.interaction.status==="degraded"?"Voz alternativa":"Planificada"));
   $("turn-label").textContent="#"+turn.index+" · v"+turn.schema_version;
@@ -1255,7 +1263,7 @@ function profileCard(character){
   dynamicSection.append(el("h3","Dinámica conversacional"),el("p","Izquierda = menos intensidad del rasgo; derecha = más. El indicador describe cómo debería comportarse en una situación relevante.", "hint"));
   const dynamicSliders=el("div",undefined,"slider-grid trait-grid");
   for(const [key] of interactionFields)dynamicSliders.append(traitSlider(form,"interaction",key));
-  dynamicSection.append(dynamicSliders);form.append(dynamicSection);
+  dynamicSection.append(dynamicSliders,el("p","Impulsividad = rapidez de su propia reacción. Paciencia = tolerancia a los tiempos del otro. Interrupción = posibilidad de una réplica breve en un punto natural. Pueden ser altas a la vez.", "hint"));form.append(dynamicSection);
   const cognitionSection=el("section",undefined,"interaction-section");
   cognitionSection.append(el("h3","Personalidad cognitiva"),el("p","Los rasgos actuales prevalecen sobre descripciones de conducta contradictorias. Guárdalos para que DeepSeek y JEV los reciban.", "hint"));
   const cognitionSliders=el("div",undefined,"slider-grid trait-grid");
@@ -1263,6 +1271,36 @@ function profileCard(character){
   cognitionSection.append(cognitionSliders);
   cognitionSection.append(el("p","Guion aprobado: genera una nueva pauta para cambiar las palabras. Modo autónomo: se aplica a las nuevas intervenciones; los guiones de respaldo no se reescriben. Probar voz solo comprueba la síntesis.", "profile-application-note hint"));
   form.append(cognitionSection);
+  const behaviorSection=el("section",undefined,"interaction-section");
+  behaviorSection.append(el("h3","Probar personalidad"),el("p","Compara a los dos con la misma situación. Usa los ajustes actuales, incluso sin guardar. Genera una respuesta con DeepSeek y, si eliges audio, con ElevenLabs. Consume créditos; no añade recuerdos ni modifica el episodio.", "hint"));
+  const scenarioLabel=el("label","Situación de prueba"),scenario=el("select");
+  for(const [value,label] of [["threat","Susto · un golpe detrás de la puerta"],["delay","Paciencia · explicación larga"],["disagreement","Desacuerdo · elegir un camino"]]){const opt=el("option",label);opt.value=value;scenario.append(opt);}
+  scenarioLabel.append(scenario);behaviorSection.append(scenarioLabel);
+  const audioLabel=el("label",undefined,"switch-line"),withAudio=el("input");withAudio.type="checkbox";withAudio.checked=!!config?.elevenlabs_configured;withAudio.disabled=!config?.elevenlabs_configured;
+  audioLabel.append(withAudio,el("span","Generar voz con ElevenLabs"));behaviorSection.append(audioLabel);
+  const tryBehavior=button("Probar personalidad","outline behavior-preview-button"),behaviorResult=el("div",undefined,"trait-direction"),behaviorAudio=el("audio",undefined,"profile-preview-audio");
+  behaviorAudio.controls=true;behaviorAudio.hidden=true;behaviorAudio.preload="none";
+  behaviorSection.append(tryBehavior,behaviorResult,behaviorAudio);form.append(behaviorSection);
+  tryBehavior.addEventListener("click",async()=>{
+    if(previewBusy||busy||!form.reportValidity())return;
+    stopAuto();pausePreviews();previewBusy=true;refreshControls();clearError();
+    tryBehavior.textContent="Generando reacción…";behaviorResult.replaceChildren();behaviorAudio.hidden=true;
+    const key=character+":behavior";
+    if(previewUrls.has(key)){URL.revokeObjectURL(previewUrls.get(key));previewUrls.delete(key);}
+    try{
+      const r=await api("/characters/"+character+"/behavior-preview?scenario="+encodeURIComponent(scenario.value)+"&audio="+withAudio.checked,"POST",readDraft(form));
+      behaviorResult.append(el("p","Situación: "+r.anchor),el("p","El otro: "+r.previous),el("strong",hostName(character)+": "+r.text),
+        el("p","Intención: "+(intentNames[r.intent]||r.intent)+" · "+(emotions[r.performance.effective.emotion]||r.performance.effective.emotion)+" · Voz "+Number(r.voice_speed).toFixed(2)+"×"));
+      if(r.requirements?.length)behaviorResult.append(el("p","Rasgos dirigidos: "+r.requirements.map(x=>x.trait+" "+x.value+"%").join(" · ")));
+      if(r.audio_error)behaviorResult.append(el("p","No se pudo sintetizar el audio: "+r.audio_error));
+      if(r.audio_base64){
+        const bytes=Uint8Array.from(atob(r.audio_base64),c=>c.charCodeAt(0));
+        const url=URL.createObjectURL(new Blob([bytes],{type:"audio/mpeg"}));previewUrls.set(key,url);behaviorAudio.src=url;behaviorAudio.hidden=false;
+        try{await behaviorAudio.play();}catch{toast("Pulsa reproducir para escuchar la reacción");}
+      }
+    }catch(error){showError(error);}finally{previewBusy=false;tryBehavior.textContent="Probar personalidad";refreshControls();}
+  });
+  behaviorAudio.addEventListener("playing",()=>{stopAuto();for(const a of document.querySelectorAll(".profile-preview-audio"))if(a!==behaviorAudio)a.pause();});
   const voiceSection=el("section",undefined,"voice-section");voiceSection.append(el("h3","Voz de ElevenLabs"));
   const voiceId=el("label","Identificador de voz"),voiceInput=el("input");voiceInput.name="voice_id";voiceInput.required=true;voiceInput.pattern="[A-Za-z0-9_\\-]{10,100}";voiceId.append(voiceInput);
   const voiceLink=el("a","Abrir la voz en ElevenLabs","profile-voice-link");voiceLink.href="https://elevenlabs.io/voices/"+encodeURIComponent(profile.settings.voice_id);voiceLink.target="_blank";voiceLink.rel="noreferrer";
@@ -1287,12 +1325,12 @@ function profileCard(character){
   const audio=el("audio",undefined,"profile-preview-audio");audio.controls=true;audio.hidden=true;audio.preload="none";
   voiceSection.append(el("p","Velocidad, estabilidad, estilo e intensidad orientan la actuación y la síntesis según el modelo. Similitud, refuerzo e ID son acústicos, no cambian las palabras. La prueba consume créditos de ElevenLabs.","hint"),audio);
   form.append(voiceSection,buttons,state);card.append(banner,form);loadDraft(form,profile.settings);
-  form.addEventListener("input",()=>{state.textContent="Cambios sin guardar";voiceLink.href="https://elevenlabs.io/voices/"+encodeURIComponent(form.elements.voice_id.value);});
+  form.addEventListener("input",e=>{if(e.target===scenario||e.target===withAudio||e.target===previewStyle)return;state.textContent="Cambios sin guardar";voiceLink.href="https://elevenlabs.io/voices/"+encodeURIComponent(form.elements.voice_id.value);});
   form.addEventListener("submit",async e=>{
-    e.preventDefault();save.disabled=true;clearError();
+    e.preventDefault();if(previewBusy)return;save.disabled=true;clearError();
     try{profiles[character]=await api("/characters/"+character,"PUT",{expected_version:profile.version,settings:readDraft(form)});
-      audio.pause();
-      const oldUrl=previewUrls.get(character);if(oldUrl){URL.revokeObjectURL(oldUrl);previewUrls.delete(character);}
+      audio.pause();behaviorAudio.pause();
+      for(const key of [character,character+":behavior"]){const oldUrl=previewUrls.get(key);if(oldUrl){URL.revokeObjectURL(oldUrl);previewUrls.delete(key);}}
       card.replaceWith(profileCard(character));refreshControls();toast("Ficha de "+hostName(character)+" guardada");}
     catch(error){showError(error);}finally{save.disabled=false;}
   });

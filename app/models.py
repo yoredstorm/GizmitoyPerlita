@@ -381,6 +381,7 @@ class ScriptReference(StrictModel):
     delivery: Literal["approved","autonomous","fallback"] = "approved"
     adaptation_review: Literal["accepted","rejected","unavailable","not_run"] = "not_run"
     adaptation_note: str = ""
+    character_fit: Literal["fit","neutralized","not_applicable","not_run"] = "not_run"
     review_latency_ms: int = Field(default=0,ge=0)
     review_input_tokens: int = Field(default=0,ge=0)
     review_output_tokens: int = Field(default=0,ge=0)
@@ -472,6 +473,7 @@ class Turn(StrictModel):
     studio_mix: bool = False
     studio_audience: Literal["off","bookends","live"] = "off"
     character_state: dict = Field(default_factory=dict)
+    behavior_report: dict = Field(default_factory=dict)
     oral_delivery: OralDelivery | None = None
     memory_references: list[dict] = Field(default_factory=list,max_length=4)
     editorial_feedback: EditorialRating | None = None
