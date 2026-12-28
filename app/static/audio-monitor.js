@@ -2,7 +2,7 @@
  * This is intentionally independent of the decorative character animation. */
 export const LANES=["gizmito","perlita","listener","effects","ambience"];
 const COLORS={gizmito:"#efbc88",perlita:"#aabcf5",listener:"#b2e2e4",effects:"#f3ce60",ambience:"#81c5a0"};
-const STATES={ready:"Cargado",missing:"Archivo no disponible",scheduled:"Programado",signal:"Señal medida",waiting_signal:"En ventana, sin señal",observed:"Señal registrada",unconfirmed:"Finalizó sin señal medida",skipped:"No ejecutado",muted:"Silenciado",empty:"Fragmento sin audio",error:"Error de reproducción"};
+const STATES={ready:"Cargado",missing:"Archivo no disponible",late:"Omitido a tiempo · voz priorizada",scheduled:"Programado",signal:"Señal medida",waiting_signal:"En ventana, sin señal",observed:"Señal registrada",unconfirmed:"Finalizó sin señal medida",skipped:"No ejecutado",muted:"Silenciado",empty:"Fragmento sin audio",error:"Error de reproducción"};
 const db=x=>Number.isFinite(x)&&x>-99?x.toFixed(1)+" dBFS":"—";
 const seconds=ms=>(ms/1000).toFixed(2)+" s";
 function waveGain(envelope,ms){
@@ -24,6 +24,15 @@ export function waveform(tracks,durationMs,width){
     const b=t.buffer;if(!b||!t.gain)continue;
     const channels=Array.from({length:b.numberOfChannels},(_,i)=>b.getChannelData(i));
     if(!channels.length)continue;
+    const points=t.envelope;let knot=1;
+    const sampleGain=ms=>{
+      if(!points?.length)return 1;
+      while(knot<points.length-1&&ms>points[knot][0])knot++;
+      while(knot>1&&ms<points[knot-1][0])knot--;
+      if(points.length===1)return points[0][1];
+      const [x,y]=points[knot],[a,b]=points[knot-1];
+      return x===a?y:b+(y-b)*Math.max(0,Math.min(1,(ms-a)/(x-a)));
+    };
     const start=Math.max(0,Math.floor(t.start_ms/durationMs*width)),end=Math.min(width,Math.ceil(t.end_ms/durationMs*width));
     for(let x=start;x<end;x++){
       const a=Math.max(t.start_ms,x/width*durationMs);
@@ -36,7 +45,7 @@ export function waveform(tracks,durationMs,width){
       let low=0,high=0;
       for(let j=from;j<to;j++){
         const at=region+(loop?(phase+j)%loop:j);if(at>=b.length)continue;
-        let v=0;for(const ch of channels)v+=ch[at];v=v/channels.length*t.gain*waveGain(t.envelope,j/b.sampleRate*1000);
+        let v=0;for(const ch of channels)v+=ch[at];v=v/channels.length*t.gain*sampleGain(j/b.sampleRate*1000);
         low=Math.min(low,v);high=Math.max(high,v);
       }
       lows[x]+=low;highs[x]+=high;

@@ -157,7 +157,8 @@ class ProgramBuffer:
                 "target_seconds":self.target_seconds(),"media_id":media_id,"production_ratio":self.production_ratio,
                 "text_latency_ms":self.text_latency_ms,"voice_latency_ms":self.voice_latency_ms,"reserve_underruns":self.underruns,"max_turns":MAX_TURNS,"warmup_ready":bool(warm and head and self.ready(head)),
                 "head_ready":bool(head and self.ready(head)), "active":self.active,
-                "sound_ids":[c.asset_id for c in head.turn.sound_cues] if head else [],
+                "sound_ids":list(dict.fromkeys([c.asset_id for c in head.turn.sound_cues]+
+                    [c.asset_id for t in e.turns[-1:] for c in t.sound_cues if c.loop_length_ms or c.remaining_ms]))[:4] if head else [],
                 "preload_audio_url":f"/api/episodes/{e.id}/buffer/assets/{media_id}/audio" if media_id else None,
                 "preload_reaction_url":f"/api/episodes/{e.id}/buffer/assets/{media_id}/reaction" if media_id and head.reaction_mp3 else None,
                 "chat_status":chat_status,"chat_ready_turns":sum(self.ready(d) for _,d in self.chat),
@@ -324,14 +325,14 @@ class ProgramBuffer:
                 # to autonomous delivery once the reserve has recovered.
                 force=bool(self.started and self.ep.is_autonomous and count<2 and seconds<LOW_SECONDS and self.ep.request.audio_enabled)
                 try:
-                    draft=await p._build(force_script=force,allow_sound_lookup=not (self.started and seconds<LOW_SECONDS))
+                    draft=await p._build(force_script=force,allow_sound_lookup=False)
                 except providers.DialogueFormatError:
                     # One bounded recovery while cached voices keep playing.
                     # Do not publish fabricated dialogue or bypass moderation.
                     log.warning("Reintentando producción de una intervención incompleta; reserva=%s turnos",count)
                     await asyncio.sleep(1.5)
                     if not self.active or self.closed or self.ep.complete:return
-                    draft=await p._build(force_script=force,allow_sound_lookup=not (self.started and seconds<LOW_SECONDS))
+                    draft=await p._build(force_script=force,allow_sound_lookup=False)
                 if self.closed or self.ep.complete:return
                 self.prune()
                 expected=self.keys_remaining()[len(self.main):]

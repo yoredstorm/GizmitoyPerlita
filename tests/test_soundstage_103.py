@@ -31,7 +31,7 @@ class Foley103(unittest.IsolatedAsyncioTestCase):
             "El celular vibró sobre la mesa.","Se quedaron inmóviles tratando de entenderlo.",
             "El reloj marcaba las tres de la madrugada.","Gizmito se quedó mirando el pasillo.",
             "Perlita apretó su juguete de goma.","Al final encontraron su juguete."]
-        lines=[line(t,"gizmito" if i%2==0 else "perlita",[]) for i,t in enumerate(utterances)]
+        lines=[line(t,"gizmito" if i%2==0 else "perlita",None) for i,t in enumerate(utterances)]
         draft=draft_with(lines)
         before=[l.text for s in draft.segments for l in s.lines]
         soundstage.enrich_script(draft,self.req())
@@ -90,6 +90,7 @@ class Foley103(unittest.IsolatedAsyncioTestCase):
         text="El reloj marcaba las tres y su tic-tac resonaba en la casa silenciosa. Después de un largo momento de calma, el celular vibró sobre la mesa."
         ep=Episode(self.req(source_mode="guide"));turn=(await ep._build()).turn
         turn.action="narrate";turn.dialogue.text=text
+        turn.sound_policy_version="scene_v1"
         turn.sound_report=SoundReport(source="hybrid",status="planned")
         proposals=[SoundDirection(category="clock",anchor="El reloj marcaba las tres",placement="during"),
                    SoundDirection(category="phone",anchor="el celular vibró sobre la mesa.",placement="during")]

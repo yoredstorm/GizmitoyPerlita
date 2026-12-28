@@ -224,6 +224,7 @@ class SoundDirection(StrictModel):
     intensity: Literal["subtle","normal","accent"] = "normal"
     reason: clean(0,240) = ""
     scope: Literal["auto","moment","scene","stop"] = "auto"
+    mix: Literal["auto","overlap","beat"] = "auto"
     asset_id: str | None = Field(default=None,pattern=r"^[a-z_]+_[0-9]{2}$")
 
 class SoundReport(StrictModel):
@@ -240,6 +241,9 @@ class SoundReport(StrictModel):
     policy_notes: list[str] = Field(default_factory=list,max_length=8)
     ambient_continued: bool = False
     finalized: bool = False
+    overlay_count: int = Field(default=0,ge=0)
+    carried_count: int = Field(default=0,ge=0)
+    inserted_silence_ms: int = Field(default=0,ge=0)
 
 class Dialogue(StrictModel):
     text: clean(1, 600)
@@ -411,6 +415,10 @@ class SoundCue(StrictModel):
     duck_start_ms: int = Field(default=0,ge=0)
     duck_end_ms: int = Field(default=0,ge=0)
     duck_gain: float = Field(default=1,ge=0.01,le=1)
+    mix_mode: Literal["legacy","overlay","beat","bed"] = "legacy"
+    remaining_ms: int = Field(default=0,ge=0,le=20000)
+    elapsed_event_ms: int = Field(default=0,ge=0)
+    gain_envelope: list[tuple[Annotated[int,Field(ge=0)], Annotated[float,Field(ge=0,le=1)]]] = Field(default_factory=list,max_length=64)
 
 
 class OralDelivery(StrictModel):
@@ -452,9 +460,9 @@ class Turn(StrictModel):
     media_id: str | None = None
     airing_started_at: str | None = None
     airing_completed_at: str | None = None
-    sound_cues: list[SoundCue] = Field(default_factory=list,max_length=2)
+    sound_cues: list[SoundCue] = Field(default_factory=list,max_length=4)
     sound_report: SoundReport = Field(default_factory=SoundReport)
-    sound_policy_version: Literal["scene_v1"] | None = None
+    sound_policy_version: Literal["scene_v1","scene_v2"] | None = None
     sound_candidates: list[SoundCue] | None = Field(default=None,max_length=2)
     sound_plan_warnings: list[str] = Field(default_factory=list,max_length=8)
     ambient_stop: SoundDirection | None = None

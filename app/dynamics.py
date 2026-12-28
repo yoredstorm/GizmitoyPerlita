@@ -186,11 +186,15 @@ def attach_scene(episode_id,turn,scene,previous=None):
     if turn.schema_version in {"1.2","1.3","1.4"} or turn.studio_mix or turn.sound_cues:
         turn.timeline,turn.timeline_duration_ms=timeline(turn,scene.main,scene.reaction)
 
-    if turn.sound_policy_version=="scene_v1":
+    if turn.sound_policy_version in {"scene_v1","scene_v2"}:
         # Preserve pre-placement candidates so consuming buffered audio can
         # recalculate rests and cooldowns after comments change the order.
-        turn.sound_candidates=[c.model_copy(deep=True) for c in turn.sound_cues]
-        turn.sound_plan_warnings=list(turn.sound_report.warnings)
+        if turn.sound_report.finalized and turn.sound_candidates is not None:
+            turn.sound_cues=[c.model_copy(deep=True) for c in turn.sound_candidates]
+            turn.sound_report.warnings=list(turn.sound_plan_warnings)
+        else:
+            turn.sound_candidates=[c.model_copy(deep=True) for c in turn.sound_cues]
+            turn.sound_plan_warnings=list(turn.sound_report.warnings)
         from .soundstage import place
         place(turn,scene.main.alignment,previous or (),final=previous is not None)
     elif turn.sound_cues:
@@ -199,7 +203,7 @@ def attach_scene(episode_id,turn,scene,previous=None):
 
 
 def finalize_cached_sound(turn,alignment,previous):
-    if turn.sound_policy_version!="scene_v1" or not turn.audio:return
+    if turn.sound_policy_version not in {"scene_v1","scene_v2"} or not turn.audio:return
     from types import SimpleNamespace
     from .soundstage import place
     def track(meta,alignment=None):

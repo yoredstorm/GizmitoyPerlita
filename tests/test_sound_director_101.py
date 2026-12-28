@@ -26,6 +26,7 @@ class SoundDirector(unittest.IsolatedAsyncioTestCase):
     async def make_turn(self,text):
         t=(await self.make()._build()).turn
         t.action="narrate"
+        t.sound_policy_version="scene_v1"  # contract of persisted 1.0–1.6 scenes
         t.genre="horror"
         t.dialogue.text=text
         t.sound_cues=[]

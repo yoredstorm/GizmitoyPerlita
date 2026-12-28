@@ -280,6 +280,7 @@ class Episode:
             "sound_enabled":self.request.sound_enabled,
             "studio_audience":soundstage.audience_mode(self.request),
             "recent_sounds":soundstage.recent(self.turns) if self.request.sound_enabled else [],
+            "sound_state":soundstage.context_state(self.turns) if self.request.sound_enabled else {},
             "sound_feedback":self.store.sound_examples(self.request.mode,self.request.genre) if self.request.sound_enabled and self.store else [],
         }
         if self.request.fluid_dialogue:
@@ -649,7 +650,7 @@ class Episode:
             turn.character_state=conversation.emotional_state([*self.turns,turn])
         turn.studio_mix=self.request.sound_enabled
         if self.request.sound_enabled:
-            turn.sound_policy_version="scene_v1"
+            turn.sound_policy_version="scene_v2"
             turn.studio_audience=soundstage.audience_mode(self.request)
             # Inline annotations from the actual dialogue/approved line cost
             # no additional round trip. A legacy line or a literal fallback
@@ -670,7 +671,7 @@ class Episode:
                 import asyncio
                 try:
                     design,ms,ti,to=await asyncio.wait_for(providers.direct_sound(turn.dialogue.text,{
-                        **context,"emotion":turn.dialogue.performance.emotion,"tone":turn.dialogue.voice.tone}),timeout=9)
+                        **context,"emotion":turn.dialogue.performance.emotion,"tone":turn.dialogue.voice.tone}),timeout=2.0)
                 except (asyncio.TimeoutError,providers.ProviderError):
                     design=None
                 origin="novita_director" if design is not None else "local_fallback"
@@ -679,14 +680,11 @@ class Episode:
             # An autonomous rewrite can preserve an approved cue only if
             # its literal anchor survived. Otherwise evaluate final dialogue.
             if self.request.mode=="live" and action in {"narrate","banter","resume_guide"} and not comment:
-                if not design and context.get("sound_plan"):
+                if design is None and context.get("sound_plan"):
                     carried=sound_prompt.decode(context["sound_plan"],turn.dialogue.text)
                     if carried:design=carried;origin="hybrid"
-                # Only concrete narrative actions get a conservative rescue;
-                # do not turn deliberate silence into generic laughter/music.
-                if design==[] and actual_provider!="script" and self.request.source_kind!="factual":
-                    rescue=soundstage.runtime_design(turn,soundstage.local_design(turn,self.request.source_kind,body_only=True),self.request.source_kind)
-                    if rescue:design=rescue;origin="hybrid"
+                # Explicit [] means no new editorial effect. The existing
+                # bed/carry and safe studio format may still continue.
                 if design and any(p.reason.startswith("Refuerzo local:") for p in design):
                     origin="hybrid"
             turn.sound_report=SoundReport(source=origin,status="planned" if design!=[] else "silence",
@@ -801,7 +799,7 @@ class Episode:
         # Audio may have been prepared against a speculative sequence. Reconcile
         # the actual editorial order, including any intervening chat, before
         # the turn is committed. Reuses alignment and audio; no provider calls.
-        if turn.audio and turn.sound_policy_version=="scene_v1":
+        if turn.audio and soundstage.soundmix.modern(turn):
             dynamics.finalize_cached_sound(turn,draft.alignment,self.turns)
         before=self.checkpoint() if self.store else None
         if candidate and candidate.status=="pending":

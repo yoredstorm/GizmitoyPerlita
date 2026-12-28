@@ -19,6 +19,7 @@ class StudioAudience110(unittest.IsolatedAsyncioTestCase):
     async def make_turn(self,ep,text,action="banter",emotion="neutral",gesture="idle",seconds=6,previous=(),design=(),final=True,beat=0):
         t=(await ep._build()).turn
         t.index=len(previous)+1;t.action=action;t.beat_index=beat;t.dialogue.text=text
+        t.sound_policy_version="scene_v1"  # original studio production timing
         t.dialogue.performance.emotion=emotion;t.dialogue.performance.gesture=gesture
         t.sound_report=SoundReport(source="demo",status="planned")
         t.sound_cues=soundstage.choose(t,previous,ep.id,ep.request.sound_level,design=list(design),source_kind=ep.request.source_kind)

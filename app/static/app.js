@@ -1,12 +1,12 @@
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.5.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.7.0";
 import {turnPauseMs} from "./pauses.js?v=1.6.0";
 import {OperationProgress} from "./operation-progress.js?v=1.5.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.5.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.7.0";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
-const soundNames={applause:"Aplausos",laughter:"Risas",rain:"Lluvia",wind:"Viento",creak:"Crujido",footsteps:"Pasos",thunder:"Truenos",heartbeat:"Latidos",knock:"Golpe en la puerta",chime:"Campanilla",room_tone:"Ambiente de cabina",rustle:"Papel y tela",door_open:"Puerta abriéndose",door_close:"Puerta cerrándose",scratch:"Arañazos",dog_bark:"Ladridos",dog_whine:"Gemidos caninos",toy_squeak:"Juguete chillón",collar:"Collar y placas",bowl:"Plato y croquetas",clock:"Reloj",object_drop:"Objeto cayendo",switch:"Interruptor",water:"Agua",forest:"Bosque y aves",night:"Noche e insectos",traffic:"Calle y tráfico",motor:"Motor de moto",phone:"Teléfono vibrando",suspense:"Tensión ambiental",audience_open:"Público · bienvenida",audience_close:"Público · despedida",audience_applause:"Público · aplausos breves",audience_laugh:"Público · risas",audience_gasp:"Público · sorpresa",audience_cheer:"Público · celebración",audience_room:"Público · ambiente de estudio"};
+const soundNames={applause:"Aplausos",laughter:"Risas",rain:"Lluvia",wind:"Viento",creak:"Crujido",footsteps:"Pasos",thunder:"Truenos",heartbeat:"Latidos",knock:"Golpe en la puerta",chime:"Campanilla",room_tone:"Ambiente de cabina",rustle:"Papel y tela",door_open:"Puerta abriéndose",door_close:"Puerta cerrándose",scratch:"Arañazos",dog_bark:"Ladridos",dog_whine:"Gemidos caninos",toy_squeak:"Juguete chillón",collar:"Collar y placas",bowl:"Plato y croquetas",clock:"Reloj",object_drop:"Objeto cayendo",switch:"Interruptor",water:"Agua",forest:"Bosque y aves",night:"Noche e insectos",traffic:"Calle y tráfico",motor:"Motor de moto",phone:"Teléfono vibrando",suspense:"Tensión ambiental",audience_open:"Público · bienvenida",audience_close:"Público · despedida",audience_applause:"Público · aplausos breves",audience_laugh:"Público · risas",audience_gasp:"Público · sorpresa",audience_cheer:"Público · celebración",audience_room:"Público · murmullo de estudio"};
 const soundSources={novita_dialogue:"DeepSeek · diálogo",novita_script:"DeepSeek · guion",novita_director:"DeepSeek · director",local_fallback:"Respaldo local",hybrid:"DeepSeek + refuerzo local",demo:"Demostración",off:"Sin dirección"};
 const actions = {intro:"Bienvenida",narrate:"Narración",banter:"Réplica",answer_comment:"Chat",comment_followup:"Réplica al chat",resume_guide:"Retorno a la pauta",outro:"Despedida"};
 const emotions = {neutral:"Neutral",happy:"Feliz",curious:"Curioso",surprised:"Sorpresa",amused:"Divertido",sad:"Triste",worried:"Preocupado",annoyed:"Molesto",tender:"Tierno",afraid:"Asustado",relieved:"Aliviado"};
@@ -453,8 +453,18 @@ function renderPlan(){
         if(!l.sound_design.length)sound.append(el("p","Sin nuevos efectos · el ambiente previo puede continuar","hint"));
         else for(const c of l.sound_design){
           const item=el("p",(soundNames[c.category]||c.category)+" · "+({after:"después",before:"antes",during:"durante"}[c.placement])+" de «"+c.anchor+"» · "+({subtle:"Suave",normal:"Normal",accent:"Acento"}[c.intensity]||"Normal"),"hint");
+          if(c.mix&&c.mix!=="auto")item.append(" · "+(c.mix==="beat"?"Acento breve":"Bajo la conversación"));
           if(c.reason)item.title=c.reason;
           sound.append(item);
+          if(edit&&c.scope!=="stop"){
+            const control=el("label","Mezcla del efecto"),select=el("select");
+            for(const [value,label] of [["auto","Automática (recomendada)"],["overlap","Bajo la conversación"],["beat","Acento breve si corresponde"]]){
+              const option=el("option",label);option.value=value;select.append(option);
+            }
+            select.value=c.mix||"auto";
+            select.addEventListener("change",()=>{c.mix=select.value;dirty();});
+            control.append(select);sound.append(control);
+          }
         }
         row.append(sound);
       }
@@ -709,6 +719,7 @@ function renderInspector(){
     const sr=turn.sound_report;
     if(sr?.source&&sr.source!=="off")parent.append(signal("Director sonoro",soundSources[sr.source]||sr.source));
     parent.append(signal("Efectos",turn.sound_cues?.length?turn.sound_cues.map(c=>soundNames[c.category]||c.category).join(" + "):"Silencio"));
+    if(turn.sound_policy_version==="scene_v2"&&sr)parent.append(signal("Mezcla natural",(sr.overlay_count||0)+" capas · "+(sr.carried_count||0)+" continuadas"),signal("Pausa dramática añadida",(sr.inserted_silence_ms||0)+" ms"));
   }
   if(turn.oral_delivery){const o=turn.oral_delivery,labels={quick:"Réplica",handoff:"Cesión de palabra",develop:"Desarrollo",reflection:"Reflexión",suspense:"Suspenso",closing:"Cierre"};parent.append(signal("Ritmo oral",(labels[o.kind]||o.kind)+" · "+o.pause_ms+" ms"),signal("Motivo de pausa",o.reason));}
   if(turn.voice_plan?.delivery_tag)parent.append(signal("Actuación vocal",turn.voice_plan.delivery_tag+" · "+turn.voice_plan.model_id));
@@ -745,7 +756,7 @@ function renderTimeline(turn){
       const cues=(turn.sound_cues||[]).filter(c=>!!c.bed===bed);if(!cues.length)continue;
       const row=el("div",undefined,"timeline-row"),lane=el("div",undefined,"timeline-track");
       row.append(el("span",bed?"Ambiente":"Efectos"),lane);
-      for(const c of cues){const block=el("span",undefined,"timeline-segment sound-segment");block.style.left=100*c.start_ms/(turn.timeline_duration_ms+(turn.sound_tail_ms||0))+"%";block.style.width=100*c.duration_ms/(turn.timeline_duration_ms+(turn.sound_tail_ms||0))+"%";block.title=(soundNames[c.category]||c.category)+" · "+(c.start_ms/1000).toFixed(2)+" s";lane.append(block);}
+      for(const c of cues){const block=el("span",undefined,"timeline-segment sound-segment");block.style.left=100*c.start_ms/(turn.timeline_duration_ms+(turn.sound_tail_ms||0))+"%";block.style.width=100*c.duration_ms/(turn.timeline_duration_ms+(turn.sound_tail_ms||0))+"%";block.title=(soundNames[c.category]||c.category)+" · "+(c.start_ms/1000).toFixed(2)+" s"+(c.continuation?" · continuidad":"")+(c.mix_mode==="overlay"?" · bajo la voz":c.mix_mode==="beat"?" · acento breve":"");lane.append(block);}
       parent.append(row);
     }
   }else parent.append(el("p","La escena se sincroniza al generar sus voces.","hint"));
@@ -858,20 +869,14 @@ async function preloadNextAudio(attempt=0){
       if(attempt<24&&playing&&episode?.id===id)preloadTimer=setTimeout(()=>preloadNextAudio(attempt+1),350);
       return;
     }
-    const mainRes=await fetch(status.preload_audio_url);
-    if(!mainRes.ok)throw new Error("preload");
-    const mainBytes=await mainRes.arrayBuffer();
-    let reactionBytes=null;
-    if(status.preload_reaction_url){
-      const reactionRes=await fetch(status.preload_reaction_url);
-      if(reactionRes.ok)reactionBytes=await reactionRes.arrayBuffer();
-    }
+    const bytes=async (url,optional=false)=>{if(!url)return null;const res=await fetch(url);if(!res.ok){if(optional)return null;throw new Error("preload");}return res.arrayBuffer();};
+    await scene.unlock();
+    for(const asset of status.sound_ids||[])void scene.effectBuffer(asset);
+    const [mainBytes,reactionBytes]=await Promise.all([bytes(status.preload_audio_url),bytes(status.preload_reaction_url,true)]);
     if(!playing||episode?.id!==id||episode.turns.length+1!==index)return;
     const next={episodeId:id,index,mediaId:status.media_id,mainBytes,reactionBytes,blobUrl:URL.createObjectURL(new Blob([mainBytes],{type:"audio/mpeg"}))};
     await scene.unlock();
-    next.mainBuffer=await scene.decodeBytes(mainBytes);
-    if(reactionBytes)next.reactionBuffer=await scene.decodeBytes(reactionBytes);
-    await Promise.all((status.sound_ids||[]).map(id=>scene.effectBuffer(id)));
+    [next.mainBuffer,next.reactionBuffer]=await Promise.all([scene.decodeBytes(mainBytes),reactionBytes?scene.decodeBytes(reactionBytes):Promise.resolve(null)]);
     if(!playing||episode?.id!==id||episode.turns.length+1!==index){URL.revokeObjectURL(next.blobUrl);return;}
     clearPreload();preload=next;
   }catch{

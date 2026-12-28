@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from .models import SoundCue,SoundDirection,SoundReport,TimelineEvent
 from .playback import effective_turn_pause
+from . import soundmix
 
 log=logging.getLogger(__name__)
 ROOT=Path(__file__).parent/"assets"/"sfx"
@@ -23,7 +24,7 @@ LABELS={"applause":"Aplausos","laughter":"Risas","rain":"Lluvia","wind":"Viento"
         "switch":"Interruptor","water":"Agua","forest":"Bosque y aves","night":"Noche e insectos",
         "traffic":"Calle y tráfico","motor":"Motor de moto","phone":"Teléfono vibrando","suspense":"Tensión ambiental",
         "audience_open":"Público · bienvenida","audience_close":"Público · despedida","audience_applause":"Público · aplausos breves",
-        "audience_laugh":"Público · risas","audience_gasp":"Público · sorpresa","audience_cheer":"Público · celebración","audience_room":"Público · ambiente de estudio"}
+        "audience_laugh":"Público · risas","audience_gasp":"Público · sorpresa","audience_cheer":"Público · celebración","audience_room":"Público · murmullo de estudio"}
 PATTERNS={
     "knock":r"\b(?:toc[.… ]+toc|llam(?:aron|ó|aba) a (?:la|nuestra|mi) puerta|golpe[a-zóí]* (?:en |a )?(?:la|mi|nuestra) puerta)\b",
     "footsteps":r"\b(?:paso[s]?|pisada[s]?|uñas|patitas|tic[.… ]+tic|alguien caminaba)\b",
@@ -125,8 +126,19 @@ def clip_calibration(asset,cue,span,over_voice=False,whisper=False):
 
 
 def recent(previous):
-    return [{"category":c.category,"anchor":c.anchor_text,"placement":c.placement}
-            for t in previous[-4:] for c in getattr(t,"sound_cues",[])][-5:]
+    return [{"category":c.category,"anchor":c.anchor_text,"placement":c.placement,"mix":c.mix_mode}
+            for t in previous[-6:] for c in getattr(t,"sound_cues",[]) if not c.continuation][-6:]
+
+
+def context_state(previous):
+    """Only recent actual or sequentially prepared cues; no future story."""
+    if not previous:return {}
+    t=previous[-1]
+    return {"active":[{"category":c.category,"kind":"ambiente" if c.loop_length_ms else "cola",
+                       "remaining_ms":c.remaining_ms}
+                      for c in t.sound_cues if c.loop_length_ms or c.remaining_ms],
+            "planned":not bool(t.audio),"last_sounds":recent(previous),"last_turn":t.index,
+            "note":"No vuelvas a disparar una acción solo porque el siguiente presentador reacciona a ella."}
 
 def _phrase(text,index):
     # Exact sentence fragment around a lexical fallback. Never rephrase text.
@@ -174,6 +186,7 @@ def local_design(turn,source_kind="topic",*,body_only=False):
             for m in re.finditer(pattern,text,re.I):
                 if _negated(text,m.start()) or _hypothetical(text,m.start()) or _denied_match(m):continue
                 if cat=="dog_whine" and not re.search(r"\b(?:perr[oa]s?|chihuahuas?|gizmito|gizmo|perlita)\b",text,re.I):continue
+                if soundmix.v2(turn) and not soundmix.concrete_local(cat,text,m):continue
                 if cat=="footsteps" and re.search(r"\breloj\b",text[max(0,m.start()-55):m.end()+40],re.I):continue
                 if cat=="footsteps" and re.search(r"\b(?:paso siguiente|primer paso|próximo paso|siguiente paso|pasos a seguir|paso a paso|paso importante|paso necesario|dar un paso adelante)\b",text[max(0,m.start()-10):m.end()+18],re.I):continue
                 if cat=="rain" and re.search(r"lluvia de ideas",text,re.I):continue
@@ -268,7 +281,7 @@ def production_design(turn,proposals,source_kind):
                      reason="Producción: reacción de público simulada acorde a la actuación"))
     # Presence of a studio, not a new narrative cue every line. A narrated
     # ambience always wins and the low studio bed is never used in a story.
-    if source_kind=="topic" and not any(p.category in AMBIENT or p.scope=="stop" for p in design):
+    if source_kind=="topic" and (not soundmix.v2(turn) or soundmix.safe_studio(turn)) and not any(p.category in AMBIENT or p.scope=="stop" for p in design):
         anchor=_bookend_anchor(text)
         if anchor:design.append(SoundDirection(category="audience_room",anchor=anchor,placement="during",
                     intensity="subtle",scope="scene",reason="Producción: ambiente suave de estudio con público simulado"))
@@ -302,7 +315,7 @@ def _valid(turn,p,source_kind):
     if p.category=="footsteps" and re.search(r"\b(?:paso siguiente|primer paso|próximo paso|siguiente paso|pasos a seguir|paso a paso|paso importante|paso necesario|dar un paso adelante)\b",p.anchor,re.I):return "Metáfora, no pasos reales"
     if p.category=="rain" and "lluvia de ideas" in p.anchor.casefold():return "Metáfora, no lluvia"
     if p.category=="suspense" and not (turn.genre=="horror" and source_kind=="story"):return "Tensión sonora reservada para ficción de terror"
-    return None
+    return soundmix.semantic_guard(turn,p,source_kind,PATTERNS) if soundmix.v2(turn) else None
 
 def balance(turn, previous, proposals, source_kind, *, fill=False):
     """Voice-first density budget shared by planning and runtime.
@@ -385,7 +398,7 @@ def enrich_script(draft, request, *, fill=True):
     for segment in draft.segments:
         for idx,line in enumerate(segment.lines):
             action="intro" if segment.phase=="opening" and idx==0 else "outro" if segment.phase=="closing" and idx==len(segment.lines)-1 else "narrate" if idx%2==0 else "banter"
-            turn=SimpleNamespace(action=action,genre=request.genre,studio_audience=audience_mode(request),dialogue=SimpleNamespace(
+            turn=SimpleNamespace(action=action,genre=request.genre,studio_audience=audience_mode(request),sound_policy_version="scene_v2",dialogue=SimpleNamespace(
                 text=line.text,performance=SimpleNamespace(emotion=line.emotion)))
             design=line.sound_design
             missing=design is None
@@ -401,7 +414,7 @@ def enrich_script(draft, request, *, fill=True):
                 design=runtime_design(turn,design,request.source_kind)
             else:
                 # Give scene control a chance to survive a sparse planned line.
-                design=balance(turn,previous,design,request.source_kind,fill=(fill or missing) and segment.phase=="body")
+                design=balance(turn,previous,design,request.source_kind,fill=(fill and missing) and segment.phase=="body")
             line.sound_design=design
             previous.append(SimpleNamespace(sound_cues=design))
     return draft
@@ -416,7 +429,7 @@ def runtime_design(turn,proposals,source_kind):
         options=[p for p in valid if (p.category in AMBIENT)==group and p.scope!="stop"]
         if options:
             # Prefer concrete events over generic texture, then explicit accents.
-            chosen.append(max(options,key=lambda p:(p.category in FOLEY,{"subtle":0,"normal":1,"accent":2}[p.intensity])))
+            chosen.append(max(options,key=lambda p:(p.reason=="Marca manual del operador",p.category in FOLEY,{"subtle":0,"normal":1,"accent":2}[p.intensity])))
     stops=[p for p in valid if p.scope=="stop"]
     if stops:
         chosen=[p for p in chosen if p.category not in AMBIENT]
@@ -439,7 +452,7 @@ def _recent_spots(previous):
         elapsed+=_length(t)+_pause(t)
         for c in t.sound_cues:
             if not c.bed and c.gain>0 and t.audio:
-                out.append((c.asset_id,c.start_ms-elapsed,c.start_ms+c.duration_ms-elapsed))
+                out.append((c.asset_id,c.start_ms-elapsed-c.elapsed_event_ms,c.start_ms+c.duration_ms-elapsed))
         if elapsed>ASSET_COOLDOWN_MS+10000:break
     return out
 
@@ -452,12 +465,13 @@ def _carry(turn,previous,candidates):
     old=previous[-1]
     same_block=old.beat_index==turn.beat_index
     adjacent_story=bool(old.story and turn.story and turn.story.fragment_index==old.story.fragment_index+1)
-    transition=re.search(r"\b(?:al día siguiente|horas después|días después|mucho más tarde|en otro lugar)\b",turn.dialogue.text,re.I)
+    transition=soundmix.TRANSITION.search(turn.dialogue.text)
     if not old.audio or old.action not in NARRATIVE_ACTIONS or old.ambient_stop:return None
     studio_room=bool(getattr(turn,"studio_audience","off")=="live" and any(c.category=="audience_room" for c in old.sound_cues) and any(c.category=="audience_room" for c in candidates))
     if not studio_room and (not (same_block or adjacent_story) or transition):return None
     bed=next((c for c in old.sound_cues if c.loop_length_ms and c.start_ms+c.duration_ms>=_length(old)+old.sound_tail_ms-5),None)
-    if not bed or bed.elapsed_bed_ms+bed.duration_ms>=MAX_BED_MS-500:return None
+    if not bed or bed.elapsed_bed_ms+bed.duration_ms>=soundmix.bed_limit(turn,bed)-500:return None
+    if soundmix.v2(turn) and bed.category=="audience_room" and not soundmix.safe_studio(turn):return None
     new_beds=[c for c in candidates if c.bed]
     if new_beds and bed.category!="audience_room" and all(c.category=="audience_room" for c in new_beds):
         candidates[:]=[c for c in candidates if c.category!="audience_room"];new_beds=[]
@@ -470,17 +484,59 @@ def _carry(turn,previous,candidates):
     return bed.model_copy(deep=True,update={"start_ms":0,"duration_ms":0,"anchor_char":0,"anchor_end_char":None,
             "anchor_text":"","hold_ms":0,"continuation":True,"elapsed_bed_ms":elapsed+gap,
             "loop_phase_ms":(bed.loop_phase_ms+bed.duration_ms+gap)%bed.loop_length_ms,
-            "reason":"Continuidad del ambiente del mismo bloque","timing":"boundary","fade_in_ms":180})
+            "reason":"Continuidad del ambiente del mismo bloque","timing":"boundary","fade_in_ms":75 if soundmix.v2(turn) else 180,
+            "gain_envelope":[],"mix_mode":"bed" if soundmix.v2(turn) else bed.mix_mode})
 
 def _loop_span(turn,cue):
     length=turn.timeline_duration_ms or 0
     tail=_pause(turn) if turn.action in NARRATIVE_ACTIONS else 0
-    remaining=max(0,MAX_BED_MS-cue.elapsed_bed_ms)
+    remaining=max(0,soundmix.bed_limit(turn,cue)-cue.elapsed_bed_ms)
     span=max(0,min(remaining,length+tail-cue.start_ms))
     turn.sound_tail_ms=max(turn.sound_tail_ms,max(0,cue.start_ms+span-length))
-    cue.fade_in_ms=180 if cue.continuation else 1800
-    cue.fade_out_ms=1800 if span>=remaining or turn.action not in NARRATIVE_ACTIONS else 240
+    cue.fade_in_ms=(75 if soundmix.v2(turn) else 180) if cue.continuation else 1800
+    cue.fade_out_ms=1800 if span>=remaining or turn.action not in NARRATIVE_ACTIONS else 85 if soundmix.v2(turn) else 240
     return span
+
+
+def _finite_carries(turn,previous,candidates,carry_bed):
+    if (not previous or not soundmix.v2(turn) or turn.action not in NARRATIVE_ACTIONS
+            or turn.ambient_stop or SILENCE.search(turn.dialogue.text)):
+        return []
+    old=previous[-1]
+    if not old.audio or old.action not in NARRATIVE_ACTIONS or old.ambient_stop:return []
+    gap=max(0,_pause(old)-old.sound_tail_ms)
+    same_scene=(old.beat_index==turn.beat_index or bool(old.story and turn.story and
+                 turn.story.fragment_index==old.story.fragment_index+1))
+    if soundmix.TRANSITION.search(turn.dialogue.text):same_scene=False
+    out=[]
+    for c in old.sound_cues:
+        if not c.remaining_ms or c.loop_length_ms or c.mix_mode!="overlay":continue
+        if c.production=="reaction":
+            if not soundmix.safe_studio(turn):continue
+        elif not same_scene:continue
+        if c.bed:
+            if carry_bed:continue
+            new_beds=[x for x in candidates if x.bed]
+            if new_beds and not all(x.category in {c.category,"audience_room"} and
+                      (x.reason!="Marca manual del operador" or x.asset_id==c.asset_id) for x in new_beds):continue
+            if new_beds:
+                candidates[:]=[x for x in candidates if not x.bed]
+                _policy_note(turn,"Se mantiene la cola ambiental en vez de reiniciar el efecto.")
+        if c.start_ms+c.duration_ms<_length(old)+old.sound_tail_ms-5:continue
+        available=c.remaining_ms-gap
+        if available<100:continue
+        # Clip a finite tail to this turn plus its already scheduled inter-turn
+        # pause, never hold the next speaker hostage to the SFX.
+        span=min(available,_length(turn)+_pause(turn))
+        if span<100:continue
+        remaining=available-span
+        out.append(c.model_copy(deep=True,update={"start_ms":0,"duration_ms":span,
+            "source_start_ms":c.source_start_ms+c.duration_ms+gap,"remaining_ms":remaining,
+            "elapsed_event_ms":c.elapsed_event_ms+c.duration_ms+gap,"hold_ms":0,
+            "anchor_char":0,"anchor_end_char":None,"anchor_text":"","timing":"boundary",
+            "continuation":True,"fade_in_ms":75,"fade_out_ms":85 if remaining else 220,
+            "gain_envelope":[],"reason":"Cola del efecto que ya estaba sonando"}))
+    return out[:2]
 
 
 def choose(turn,previous,episode_id,level=1,prior_ids=(),design=None,source_kind="topic",feedback=()):
@@ -499,7 +555,7 @@ def choose(turn,previous,episode_id,level=1,prior_ids=(),design=None,source_kind
     for p in proposals[:2]:
         error=_valid(turn,p,source_kind)
         if error and len(turn.sound_report.warnings)<8:turn.sound_report.warnings.append(error)
-    modern=getattr(turn,"sound_policy_version",None)=="scene_v1"
+    modern=soundmix.modern(turn)
     proposals=runtime_design(turn,proposals,source_kind) if modern else balance(turn,previous,proposals,source_kind)
     for p in proposals[:2]:
         if modern and p.scope=="stop":
@@ -520,11 +576,17 @@ def choose(turn,previous,episode_id,level=1,prior_ids=(),design=None,source_kind
         options=sorted([a for a in catalog().values() if a["category"]==cat],key=lambda a:a["id"])
         if p.asset_id:options=[a for a in options if a["id"]==p.asset_id]
         elif scene_bed:options=[a for a in options if a.get("scene_loop")] or sorted(options,key=lambda a:a["duration_ms"],reverse=True)[:1]
-        else:options=[a for a in options if not a.get("scene_loop")]
+        else:
+            options=[a for a in options if not a.get("scene_loop")]
+            if soundmix.v2(turn) and cat in soundmix.SUSTAINED and p.mix=="overlap":
+                longer=[a for a in options if a["duration_ms"]-a.get("playback_start_ms",0)>=2500]
+                # Prefer a useful sustained recording without synthesizing
+                # or looping a discrete action artificially.
+                if longer and any(a["id"] not in {c.asset_id for c in last[-4:]} for a in longer):options=longer
         if not options:
             if len(turn.sound_report.warnings)<8:turn.sound_report.warnings.append("No hay archivos de "+cat)
             continue
-        used=[x for x in prior_ids if x.startswith(cat+"_")]+[c.asset_id for c in last if c.category==cat]
+        used=[x for x in prior_ids if x.startswith(cat+"_")]+[c.asset_id for c in last if c.category==cat and not c.continuation]
         seed=int(hashlib.sha256((episode_id+cat).encode()).hexdigest()[:8],16)
         rotated=options[seed%len(options):]+options[:seed%len(options)]
         unused=[a for a in rotated if a["id"] not in used[-(len(options)-1):]] if len(options)>1 else rotated
@@ -538,7 +600,10 @@ def choose(turn,previous,episode_id,level=1,prior_ids=(),design=None,source_kind
         cue=SoundCue(asset_id=asset["id"],category=cat,anchor_char=anchor,anchor_end_char=end,
             anchor_text=p.anchor,placement=p.placement,intensity=p.intensity,reason=p.reason,timing="planned",
             duration_ms=max(0,asset["duration_ms"]-offset),gain=calibrated_gain(asset,p.intensity,level,turn.dialogue.voice.tone=="whisper",adjust),bed=cat in AMBIENT,
-            source_start_ms=offset,calibration_level=level,calibration_adjust_db=adjust,production=production)
+            source_start_ms=offset,calibration_level=level,calibration_adjust_db=adjust,production=production,
+            mix_mode=soundmix.mode(turn,p,scene_bed) if soundmix.v2(turn) else "legacy")
+        if soundmix.v2(turn) and not cue.bed and cue.placement=="before" and turn.action in NARRATIVE_ACTIONS:
+            cue.placement="after"  # do not anticipate an unspoken event
         if scene_bed:
             cue.loop_length_ms=cue.duration_ms
         clip_calibration(asset,cue,min(cue.duration_ms,6500 if cue.bed else 2800),whisper=turn.dialogue.voice.tone=="whisper")
@@ -602,6 +667,30 @@ def _clock(turn,source_ms,edge="start"):
             return e.start_ms+source_ms-e.source_start_ms
     return events[-1].end_ms if source_ms>=events[-1].source_start_ms+events[-1].end_ms-events[-1].start_ms else None
 
+def _speech_windows(turn,aligned):
+    """Use alignment to avoid treating a genuine pause within the main
+    track as continuous speech. Invalid/missing timings safely use lanes."""
+    if not aligned:return turn.timeline
+    starts,ends=aligned
+    if (any(a<0 or a>b for a,b in zip(starts,ends)) or
+            any(a>b for a,b in zip(starts,starts[1:]))):return turn.timeline
+    bounds=[]
+    for m in re.finditer(r"[^\W_]+",turn.dialogue.text):
+        a,b=round(starts[m.start()]*1000),round(ends[m.end()-1]*1000)
+        if b>a:bounds.append((a,b))
+    if not bounds:return turn.timeline
+    windows=[]
+    for e in turn.timeline:
+        if e.channel=="main":
+            offset=e.source_start_ms;end=offset+e.end_ms-e.start_ms
+            spans=[(e.start_ms+max(a,offset)-offset,e.start_ms+min(b,end)-offset)
+                    for a,b in bounds if a<end and b>offset]
+            if spans:windows.extend(SimpleNamespace(channel="main",start_ms=a,end_ms=b) for a,b in soundmix._merge(spans,gap=120))
+            else:windows.append(e)
+        elif e.channel:windows.append(e)
+    return windows
+
+
 def _insert_rest(turn,at,ms):
     """Insert an exact silent beat into the timeline without cutting a word or
     moving a prior sound. Shift any later voices and effects onto the same clock."""
@@ -636,7 +725,7 @@ def _rest_for(turn,at,cue):
     return desired
 
 def place(turn,alignment,previous=(),final=False):
-    modern=getattr(turn,"sound_policy_version",None)=="scene_v1"
+    modern=soundmix.modern(turn)
     candidates=list(turn.sound_cues)
     past=_recent_spots(previous) if modern else []
     turn.sound_tail_ms=0
@@ -645,14 +734,29 @@ def place(turn,alignment,previous=(),final=False):
         turn.sound_report.ambient_continued=False
         turn.sound_report.finalized=final
     selected=len(candidates)
+    newmix=soundmix.v2(turn)
+    if newmix and final and previous and not turn.ambient_stop and turn.action in NARRATIVE_ACTIONS:
+        # Recognize an explicit end of ambience even if the model returned [].
+        match=SILENCE.search(turn.dialogue.text)
+        old_bed=next((c for c in previous[-1].sound_cues if c.loop_length_ms and c.category!="audience_room"),None)
+        if match and old_bed and not any(c.bed for c in candidates):
+            anchor=_phrase(turn.dialogue.text,match.start())
+            if anchor:turn.ambient_stop=SoundDirection(category=old_bed.category,anchor=anchor,placement="after",scope="stop",reason="Silencio explícito de la escena")
+    if newmix:
+        turn.sound_report.overlay_count=0
+        turn.sound_report.carried_count=0
+        turn.sound_report.inserted_silence_ms=0
     carry=_carry(turn,previous,candidates) if modern and final else None
-    if not candidates and not carry:
+    finite=_finite_carries(turn,previous,candidates,carry) if newmix and final else []
+    if not candidates and not carry and not finite:
         if turn.sound_report.source!="off":
             turn.sound_report.placed=0
             if modern and turn.ambient_stop:_policy_note(turn,"El guion solicitó detener el ambiente.")
         return
     turn.sound_report.selected=selected
-    text=turn.dialogue.text;aligned=_alignment(text,alignment);placed=[]
+    text=turn.dialogue.text;aligned=_alignment(text,alignment);placed=list(finite)
+    if finite:
+        _policy_note(turn,"Continúa el sonido previo debajo de la conversación, sin una nueva espera.")
     length=turn.timeline_duration_ms or round(turn.audio.duration_seconds*1000)
     if not turn.timeline_duration_ms:turn.timeline_duration_ms=length
     for cue in sorted(candidates,key=lambda c:c.anchor_char):
@@ -719,10 +823,24 @@ def place(turn,alignment,previous=(),final=False):
         at=max(0,min(int(at),turn.timeline_duration_ms))
         if cue.placement=="before":
             at=max(0,at-160)
+        if newmix and any(c.bed==cue.bed and at<c.start_ms+c.duration_ms for c in finite):
+            _policy_note(turn,f"{LABELS.get(cue.category,cue.category)} omitido: cola de otro sonido todavía activa.")
+            continue
         if modern and not cue.bed:
-            recent_spots=past+[(c.asset_id,c.start_ms,c.start_ms+c.duration_ms) for c in placed if not c.bed]
+            recent_spots=past+[(c.asset_id,c.start_ms-c.elapsed_event_ms,c.start_ms+c.duration_ms) for c in placed if not c.bed]
             reason=None
             if any(at<end_at for _,_,end_at in recent_spots):reason="otro efecto puntual aún ocupa la pista"
+            elif newmix:
+                # Distinct brief actions may legitimately follow one another
+                # (door then footsteps). Never stack spots or repeat a sound
+                # just because the other host comments on it.
+                gap=3500 if turn.genre in {"horror","storytelling"} and cue.category in FOLEY|soundmix.FOREGROUND|{"footsteps"} else 6500
+                onsets={(id,start_at) for id,start_at,_ in recent_spots}
+                if any(id==cue.asset_id and 0<=at-start_at<ASSET_COOLDOWN_MS for id,start_at in onsets):reason="variante repetida antes de 30 s"
+                elif cue.production=="reaction" and any(id.startswith("audience_") and 0<=at-start_at<AUDIENCE_COOLDOWN_MS for id,start_at in onsets):reason="reacciones de público separadas por 18 s"
+                elif any(id.rsplit("_",1)[0]==cue.category and 0<=at-start_at<8000 for id,start_at in onsets):reason="misma acción demasiado reciente (8 s)"
+                elif sum(0<=at-start_at<12000 for _,start_at in onsets)>=3:reason="densidad de sonido en los últimos 12 s"
+                elif any(0<=at-start_at<gap for _,start_at in onsets):reason=f"espacio entre efectos de {gap/1000:g} s"
             elif any(0<=at-start_at<GLOBAL_COOLDOWN_MS for _,start_at,_ in recent_spots):reason="pausa global de 8 s"
             elif any(id==cue.asset_id and 0<=at-start_at<ASSET_COOLDOWN_MS for id,start_at,_ in recent_spots):reason="variante repetida antes de 30 s"
             elif cue.production=="reaction" and any(id.startswith("audience_") and 0<=at-start_at<AUDIENCE_COOLDOWN_MS for id,start_at,_ in recent_spots):reason="reacciones de público separadas por 18 s"
@@ -739,13 +857,34 @@ def place(turn,alignment,previous=(),final=False):
         if not cue.bed and ((cue.placement=="after" and (end==len(text) or re.search(r"[.!?…][»”\"]?$",text[:end]))) or (cue.placement=="before" and start==0)):
             # Avoid an inserted pause while an earlier effect is still playing.
             if not any(c.hold_ms for c in placed) and not any((not modern or not c.bed) and c.start_ms<at<c.start_ms+c.duration_ms for c in placed):
-                hold=_rest_for(turn,at,cue)
+                if not newmix:
+                    hold=_rest_for(turn,at,cue)
+                elif cue.mix_mode=="beat" and not any(e.channel=="listener" and e.start_ms<at<e.end_ms for e in turn.timeline):
+                    desired=min(soundmix.BEAT_MAX_MS,cue.duration_ms)
+                    next_voice=[e.start_ms for e in turn.timeline if e.channel and e.start_ms>=at]
+                    existing=(min(next_voice)-at) if next_voice else max(0,turn.timeline_duration_ms-at)
+                    if any(e.channel and e.start_ms<at<e.end_ms for e in turn.timeline):existing=0
+                    hold=max(0,desired-existing)
+                    _insert_rest(turn,at,hold);cue.hold_ms=hold
         cue.start_ms=at
-        span=_loop_span(turn,cue) if modern and cue.loop_length_ms else min(cue.duration_ms,turn.timeline_duration_ms-at,(2300 if cue.production=="reaction" else hold) if hold else 6500 if cue.bed else 2300 if cue.production=="reaction" else 2800)
+        if modern and cue.loop_length_ms:
+            span=_loop_span(turn,cue)
+        elif newmix:
+            # Full finite event within a bounded acoustic window. It may run
+            # through the ordinary inter-turn gap and continue from the same
+            # source offset on the next actual turn.
+            total=min(cue.duration_ms,soundmix.OVERLAY_MAX_MS)
+            tail=_pause(turn) if turn.action in NARRATIVE_ACTIONS else 0
+            span=min(total,max(0,turn.timeline_duration_ms+tail-at))
+            cue.remaining_ms=max(0,total-span) if cue.mix_mode=="overlay" and tail else 0
+            cue.fade_in_ms=50 if cue.bed else 30
+            cue.fade_out_ms=85 if cue.remaining_ms else 220 if cue.production=="reaction" or cue.bed else 100
+        else:
+            span=min(cue.duration_ms,turn.timeline_duration_ms-at,(2300 if cue.production=="reaction" else hold) if hold else 6500 if cue.bed else 2300 if cue.production=="reaction" else 2800)
         if span<100:
             turn.sound_report.warnings.append("El efecto no cabe en la escena: "+cue.category);continue
         cue.duration_ms=span
-        if cue.production=="reaction":cue.fade_in_ms=min(90,span//3);cue.fade_out_ms=min(500,span//3)
+        if cue.production=="reaction" and not newmix:cue.fade_in_ms=min(90,span//3);cue.fade_out_ms=min(500,span//3)
         # Voice priority in both browser and export: cues intersecting an
         # actual speech lane are attenuated, while a deliberate pause keeps
         # the original calibrated level. Ambience is already mixed low.
@@ -786,15 +925,38 @@ def place(turn,alignment,previous=(),final=False):
                     c.fade_out_ms=1500
                     turn.sound_tail_ms=0
         if turn.ambient_stop:_policy_note(turn,"Salida de ambiente solicitada por el guion; fundido en el ancla sincronizada o inicio seguro.")
+    if newmix:
+        # Tail is paid from the already scheduled conversational pause, not
+        # appended as extra waiting. Intro/outro retain intentional bookends.
+        turn.sound_tail_ms=max([0]+[max(0,c.start_ms+c.duration_ms-turn.timeline_duration_ms) for c in placed])
+        turn.sound_report.overlay_count=sum(c.mix_mode in {"overlay","bed"} for c in placed if c.production not in {"opening","closing"})
+        turn.sound_report.carried_count=sum(c.continuation for c in placed)
+        turn.sound_report.inserted_silence_ms=sum(c.hold_ms for c in placed)
     # Calibrate after all overlaps/trims are known, including trimmed prior cues.
     for cue in placed:
         raw=catalog().get(cue.asset_id)
         overlap=any(e.channel and e.start_ms<cue.start_ms+cue.duration_ms and e.end_ms>cue.start_ms for e in turn.timeline)
         if raw and cue.calibration_level is not None:
             if not cue.continuation:
-                clip_calibration(raw,cue,min(cue.duration_ms,cue.loop_length_ms) if cue.loop_length_ms else cue.duration_ms,overlap and cue.production not in {"opening","closing"},turn.dialogue.voice.tone=="whisper")
-        elif cue.anchor_end_char is not None and not cue.bed and overlap:
+                span=min(cue.duration_ms,cue.loop_length_ms) if cue.loop_length_ms else cue.duration_ms
+                if newmix and cue.production not in {"opening","closing"}:
+                    # A quiet onset of a long recording must not cause a huge
+                    # boost on its later loud tail. Calibrate the full planned
+                    # event and cap against the measured entire source peak.
+                    span=cue.loop_length_ms or span+cue.remaining_ms
+                clip_calibration(raw,cue,span,overlap and cue.production not in {"opening","closing"} and not newmix,turn.dialogue.voice.tone=="whisper")
+                peak=raw.get("peak_dbfs")
+                if newmix and cue.production not in {"opening","closing"} and isinstance(peak,(int,float)) and math.isfinite(peak) and cue.gain>0:
+                    ceiling=-10 if cue.bed else -8
+                    safe=min(cue.gain,10**((ceiling-peak)/20)*cue.calibration_level)
+                    delta=20*math.log10(safe/cue.gain) if safe>0 else 0
+                    cue.gain=round(safe,4)
+                    if cue.estimated_rms_dbfs is not None:cue.estimated_rms_dbfs=round(cue.estimated_rms_dbfs+delta,1)
+                    cue.estimated_peak_dbfs=round(peak+20*math.log10(cue.gain),1) if cue.gain>0 else None
+        elif cue.anchor_end_char is not None and not cue.bed and overlap and not newmix:
             cue.gain=round(cue.gain*.50,4)
+        if newmix and cue.production not in {"opening","closing"}:
+            cue.gain_envelope=soundmix.envelope(cue,_speech_windows(turn,aligned),turn.dialogue.voice.tone=="whisper")
     turn.sound_cues=sorted(placed,key=lambda c:c.start_ms)
     turn.sound_report.placed=len(placed)
     if turn.sound_report.source!="off":

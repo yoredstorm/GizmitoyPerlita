@@ -4,6 +4,7 @@
  */
 const YIELD_FADE=.17,RESUME_FADE=.12,LISTENER_IN=.05,LISTENER_OUT=.07;
 const EDGE_FADE=.012,JOIN_RAMP=.08,LEGACY_DUCK=.09,SOLO_HEADROOM=.95,MIX_HEADROOM=.75;
+const EFFECT_CACHE_LIMIT=32,EFFECT_START_BUDGET_MS=150;
 
 function voiced(events){
   return events.filter(e=>e.channel&&e.end_ms>e.start_ms);
@@ -62,6 +63,18 @@ export function envelopeLevel(points,ms){
   return points.at(-1)[1];
 }
 
+export function cueEnvelope(cue){
+  return cue.gain_envelope?.length?cue.gain_envelope:
+    ["opening","closing"].includes(cue.production)?productionEnvelope(cue):null;
+}
+// A local optional effect may not block a ready voice. Pending downloads
+// can finish in the cache for later turns, but never start mid-cue.
+export async function readyWithin(promises,budget=EFFECT_START_BUDGET_MS){
+  let timer;
+  try{await Promise.race([Promise.allSettled(promises),new Promise(resolve=>timer=setTimeout(resolve,budget))]);}
+  finally{clearTimeout(timer);}
+}
+
 export function signalLevels(samples){
   let sum=0,peak=0;
   for(const x of samples){sum+=x*x;peak=Math.max(peak,Math.abs(x));}
@@ -73,7 +86,7 @@ export class ScenePlayer {
   constructor({onUpdate,onEnded,onStarted}={}) {
     this.onUpdate=onUpdate;this.onEnded=onEnded;this.onStarted=onStarted;
     this.epoch=0;this.sources=[];this.running=false;this.offset=0;this.length=0;
-    this.buffers={};this.effectBuffers={};this.assetCache=new Map();this.mix={gizmito:1,perlita:1,effects:1,ambience:1};this.buses={};this.analysers={};this.meterBuffers={};this.meters={};this.cueTelemetry=[];this.events=[];this.turn=null;this.clock=null;this.interval=null;this.endTimer=null;this.startTimer=null;
+    this.buffers={};this.effectBuffers={};this.assetCache=new Map();this.decodedEffects=new Map();this.mix={gizmito:1,perlita:1,effects:1,ambience:1};this.buses={};this.analysers={};this.meterBuffers={};this.meters={};this.cueTelemetry=[];this.events=[];this.turn=null;this.clock=null;this.interval=null;this.endTimer=null;this.startTimer=null;
   }
   async unlock() {
     if(!this.clock){
@@ -104,8 +117,17 @@ export class ScenePlayer {
   }
   async effectBuffer(id){
     if(!/^[a-z_]+_[0-9]{2}$/.test(id))return null;
+    if(this.decodedEffects.has(id)){
+      const b=this.decodedEffects.get(id);this.decodedEffects.delete(id);this.decodedEffects.set(id,b);
+      return b;
+    }
     if(!this.assetCache.has(id)){
-      this.assetCache.set(id,this.decodeUrl("/assets/sfx/"+id+".mp3",5000).catch(()=>{this.assetCache.delete(id);return null;}));
+      const job=this.decodeUrl("/assets/sfx/"+id+".mp3",5000).then(buffer=>{
+        this.decodedEffects.set(id,buffer);
+        while(this.decodedEffects.size>EFFECT_CACHE_LIMIT)this.decodedEffects.delete(this.decodedEffects.keys().next().value);
+        return buffer;
+      }).catch(()=>null).finally(()=>this.assetCache.delete(id));
+      this.assetCache.set(id,job);
     }
     return this.assetCache.get(id);
   }
@@ -135,6 +157,8 @@ export class ScenePlayer {
   async load(turn, prepared=null) {
     this.reset();const epoch=this.epoch;
     await this.unlock();
+    const effectIds=[...new Set((turn.sound_cues||[]).map(c=>c.asset_id))],effects={};
+    const requests=effectIds.map(async id=>{const b=await this.effectBuffer(id);if(b)effects[id]=b;});
     let buffers=prepared;
     if(!buffers){
       const urls={main:turn.audio.audio_url};
@@ -145,14 +169,17 @@ export class ScenePlayer {
       const entries=await Promise.all(Object.entries(urls).map(async ([channel,url])=>[channel,await this.decodeUrl(url)]));
       buffers=Object.fromEntries(entries);
     }
-    const effects=Object.fromEntries(await Promise.all((turn.sound_cues||[]).map(async c=>[c.asset_id,await this.effectBuffer(c.asset_id)])));
+    // Voice was downloaded/decoded in parallel. Do not wait seconds for
+    // a missing optional effect, nor mutate the published scene late.
+    if(turn.sound_policy_version==="scene_v2")await readyWithin(requests);
+    else await Promise.all(requests);
     if(epoch!==this.epoch)return false;
-    this.effectBuffers=effects;
+    this.effectBuffers={...effects};
     this.buffers=buffers;
     this.events=turn.timeline;
     this.length=(turn.timeline_duration_ms+(turn.sound_tail_ms||0))/1000;
     this.turn=turn;this.offset=0;
-    this.cueTelemetry=(turn.sound_cues||[]).map(c=>({cue:c,status:effects[c.asset_id]?"ready":"missing",observed:false,wasMuted:false,peak:-100,rms:-100}));
+    this.cueTelemetry=(turn.sound_cues||[]).map(c=>({cue:c,status:this.effectBuffers[c.asset_id]?"ready":this.assetCache.has(c.asset_id)?"late":"missing",observed:false,wasMuted:false,peak:-100,rms:-100}));
     this.update();
     return true;
   }
@@ -232,10 +259,11 @@ export class ScenePlayer {
       source.buffer=buffer;
       if(looping){source.loop=true;source.loopStart=region;source.loopEnd=region+loop;}
       source.connect(gain);gain.connect(this.buses[cue.bed?"ambience":"effects"]);
-      if(cue.production==="opening"||cue.production==="closing"){
-        const elapsed=(from-start)*1000,points=productionEnvelope(cue,elapsed+span*1000);
+      const points=cueEnvelope(cue);
+      if(points){
+        const elapsed=(from-start)*1000;
         gain.gain.setValueAtTime(cue.gain*envelopeLevel(points,elapsed),when);
-        for(const [at,level] of points)if(at>elapsed)gain.gain.linearRampToValueAtTime(cue.gain*level,when+(at-elapsed)/1000);
+        for(const [at,level] of points)if(at>elapsed&&at<=elapsed+span*1000+.1)gain.gain.linearRampToValueAtTime(cue.gain*level,when+(at-elapsed)/1000);
       }else{
         const fadeIn=Math.min(from>start+.001 ? .05 : (cue.fade_in_ms??(cue.bed?120:25))/1000,span/3),fadeOut=Math.min((cue.fade_out_ms??(cue.bed?120:65))/1000,span/3);
         gain.gain.setValueAtTime(0,when);gain.gain.linearRampToValueAtTime(cue.gain,when+fadeIn);
@@ -273,7 +301,7 @@ export class ScenePlayer {
     return speech.concat((this.turn?.sound_cues||[]).filter(c=>this.effectBuffers[c.asset_id]).map(c=>({
       lane:c.bed?"ambience":"effects",bus:c.bed?"ambience":"effects",buffer:this.effectBuffers[c.asset_id],
       start_ms:c.start_ms,end_ms:c.start_ms+c.duration_ms,source_start_ms:c.source_start_ms||0,
-      gain:c.gain*this.mix[c.bed?"ambience":"effects"],loop_length_ms:c.loop_length_ms||0,loop_phase_ms:c.loop_phase_ms||0,envelope:["opening","closing"].includes(c.production)?productionEnvelope(c):null,cue:c
+      gain:c.gain*this.mix[c.bed?"ambience":"effects"],loop_length_ms:c.loop_length_ms||0,loop_phase_ms:c.loop_phase_ms||0,envelope:cueEnvelope(c),cue:c
     })));
   }
   sampleMeters(){
@@ -296,7 +324,7 @@ export class ScenePlayer {
   }
   cueState(t){
     const c=t.cue,bus=c.bed?"ambience":"effects",ms=this.position*1000;
-    if(["missing","empty","error"].includes(t.status))return t.status;
+    if(["missing","late","empty","error"].includes(t.status))return t.status;
     if(ms>=c.start_ms+c.duration_ms)return t.observed?"observed":t.wasMuted?"muted":t.status==="scheduled"?"unconfirmed":"skipped";
     if(!this.mix[bus]||!c.gain)return "muted";
     if(this.running&&ms>=c.start_ms&&t.status==="scheduled")return (this.meters[bus]?.peak??-100)>-65?"signal":"waiting_signal";

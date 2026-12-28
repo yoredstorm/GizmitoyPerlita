@@ -5,7 +5,7 @@ from pathlib import Path
 
 from .dynamics import YIELD_LEAD_MS, YIELD_TAIL_MS
 from .playback import effective_turn_pause
-from . import soundstage
+from . import soundstage, soundmix
 
 
 class ExportError(ValueError):
@@ -146,8 +146,12 @@ def _render_scene(turn,main,reaction,pcm,mix="clean"):
                 clip=(f"atrim=start_sample={offset}:end_sample={offset+loop},asetpts=N/SR/TB,"
                       f"apad=whole_len={loop},aloop=loop=-1:size={loop},atrim=start_sample={phase}:end_sample={phase+span}")
             else:clip=f"atrim=start_sample={offset}:end_sample={offset+span}"
+            # v2 stores the complete envelope (fades + speech ducking).
+            # Legacy cues preserve the exact earlier production fade.
+            envelope_filter=(",asetnsamples=n=256:p=0"+soundmix.ffmpeg_volume(cue.gain_envelope)) if cue.gain_envelope else (
+                f"{duck_filter},afade=t=in:ss=0:ns={fade_in},afade=t=out:ss={span-fade_out}:ns={fade_out}")
             graph.append(f"[{source}:a]aformat=sample_fmts=fltp:sample_rates={RATE}:channel_layouts=mono,"
-                         f"{clip},asetpts=N/SR/TB,volume={cue.gain}{duck_filter},afade=t=in:ss=0:ns={fade_in},afade=t=out:ss={span-fade_out}:ns={fade_out},adelay={start}S,apad=whole_len={total},"
+                         f"{clip},asetpts=N/SR/TB,volume={cue.gain}{envelope_filter},adelay={start}S,apad=whole_len={total},"
                          f"atrim=end_sample={total},asetpts=N/SR/TB[sfx{j}]")
             parts.append(f"[sfx{j}]")
     joined="".join(parts)

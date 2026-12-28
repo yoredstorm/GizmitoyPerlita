@@ -18,6 +18,7 @@ class SoundPolicy105(unittest.IsolatedAsyncioTestCase):
     async def turn(self,text,seconds,design,previous=(),beat=0,action="narrate",final=True):
         t=(await self.ep._build()).turn
         t.index=len(previous)+1;t.action=action;t.beat_index=beat;t.dialogue.text=text
+        t.sound_policy_version="scene_v1"  # original timing/cooldown contract
         t.sound_report=SoundReport(source="hybrid",status="planned")
         t.sound_cues=soundstage.choose(t,previous,self.ep.id,design=design,source_kind="story")
         r=result(text,seconds)

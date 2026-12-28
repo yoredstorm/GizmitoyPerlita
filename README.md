@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.7.0 · Dirección sonora natural:** efectos bajo ambas voces, colas finitas de sonido entre intervenciones, murmullo de estudio continuo, ducking sincronizado con alineación, pausas dramáticas breves, prioridad de voz ante audio opcional tardío, y sin otra consulta semántica en la reserva de emisión. [Guía de mezcla y ensayo 1.7.0](docs/mezcla-natural-1.7.0.md).
+
 **Versión 1.6.0 · Conversación para escuchar:** dirección oral contextual, respuestas breves, contraste emocional sin miedo constante, pausas compartidas por directo/reserva/exportación, revisión de muletillas y acotaciones antes de emitir, y ensayo estructural de ritmo. [Guía de prueba y escucha 1.6.0](docs/conversacion-oral-1.6.0.md).
 
 **Versión 1.5.1 · Controles de personalidad observables:** escalas de cinco niveles con significado de ambos extremos, directrices visibles compartidas con la IA y prioridad de los rasgos actuales sobre conductas biográficas contradictorias. Guarda la ficha y genera una nueva pauta para modificar el guion escrito; los turnos autónomos nuevos usan la ficha vigente. La prueba de voz no evalúa el guion.

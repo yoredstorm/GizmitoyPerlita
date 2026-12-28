@@ -304,7 +304,7 @@ async def direct_sound(text,context):
     """Bounded editorial pass ONLY when there wasn't a valid integrated annotation.
     The utterance is immutable; timeout/error never blocks its publication."""
     start=perf_counter()
-    state={k:context[k] for k in ("genre","source_kind","source_mode","action","studio_audience","sound_intent","recent_sounds","sound_feedback","previous_dialogue","emotion","tone") if k in context}
+    state={k:context[k] for k in ("genre","source_kind","source_mode","action","studio_audience","sound_intent","recent_sounds","sound_state","sound_feedback","previous_dialogue","emotion","tone") if k in context}
     # No future plot, no raw comments/instructions. Keep last two actual lines.
     state["previous_dialogue"]=state.get("previous_dialogue",[])[-2:]
     state["text"]=text
