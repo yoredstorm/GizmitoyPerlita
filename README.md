@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.5.1 · Controles de personalidad observables:** escalas de cinco niveles con significado de ambos extremos, directrices visibles compartidas con la IA y prioridad de los rasgos actuales sobre conductas biográficas contradictorias. Guarda la ficha y genera una nueva pauta para modificar el guion escrito; los turnos autónomos nuevos usan la ficha vigente. La prueba de voz no evalúa el guion.
+
 **Versión 1.5.0 · Director narrativo y trazabilidad de personalidad:** cada rasgo cognitivo y de interacción se convierte en una guía explícita de actuación compartida por DeepSeek y JEV. La pauta archiva las fichas usadas, distingue funciones dramáticas por bloque, conserva una pregunta del programa a través del chat y registra progreso narrativo confirmado. [Guía 1.5.0](docs/direccion-narrativa-1.5.0.md).
 
 **Versión 1.4.0 · Dirección cognitiva y narrativa:** rasgos configurables de los personajes, iniciativa y posturas distintas, dinámica ficticia entre hermanos, intención explícita en el guion, arco por género, ensayo estructural y retroalimentación por intervención. JEV revisa con la ficha utilizada al preparar el guion; los recuerdos y las valoraciones influyen en episodios futuros sin alterar automáticamente las personalidades. [Guía de dirección creativa](docs/direccion-creativa-1.4.0.md).

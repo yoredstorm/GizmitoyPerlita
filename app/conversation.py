@@ -89,6 +89,8 @@ def scene_direction(request,turns,profile,speaker,relationship=None,has_memory=F
         recommended="challenge";moment="contrast";why="Ofrecer una perspectiva propia si hay un argumento concreto, no un desacuerdo artificial."
     elif at_boundary:
         recommended="transition";moment="transition";why="Conectar lo que se acaba de conversar con el punto vigente sin anunciar un cambio técnico."
+    elif traits.patience<.2 and immediate and immediate.speaker!=speaker and len(immediate.dialogue.text.split())>=20:
+        recommended="advance";moment="develop";why="Paciencia muy baja ante una explicación larga: ir al grano, pedir concreción o avanzar con una réplica corta, respetando el punto y el turno."
     elif cognition.playfulness>=.7 and last_emotion in {"happy","amused"}:
         recommended="humor";moment="playful";why="Cabe complicidad breve vinculada a lo que se acaba de decir."
     elif immediate and immediate.speaker!=speaker and traits.curiosity>=.85 and traits.patience>=.55 and cognition.initiative<.5 and "question" not in mine[-2:]:
@@ -99,6 +101,18 @@ def scene_direction(request,turns,profile,speaker,relationship=None,has_memory=F
     if moment not in {"reply","quiet","consider","transition"} and len(mine)>=2 and mine[-1]==mine[-2]==recommended:
         recommended="advance" if recommended!="advance" else "interpret"
         moment="variety";why="Evitar repetir la misma intención en las últimas intervenciones del personaje."
+    # Give the author a scene-specific contrast even if an editorial or
+    # emotional priority has already determined the intent.
+    if request.genre=="horror":
+        if traits.fear_sensitivity<.2:
+            why+=" Sensibilidad al miedo muy baja: ante una amenaza, conservar la calma y reaccionar con decisión sin negar el riesgo."
+        elif traits.fear_sensitivity>=.8:
+            why+=" Sensibilidad al miedo muy alta: ante una amenaza, mostrar cautela, inquietud o buscar seguridad sin alterar los hechos."
+    if immediate and immediate.speaker!=speaker and len(immediate.dialogue.text.split())>=20:
+        if traits.patience<.2 and "Paciencia muy baja" not in why:
+            why+=" Paciencia muy baja: responder concisamente y sin rodeos, sin desatender una pregunta o emoción importante."
+        elif traits.patience>=.8:
+            why+=" Paciencia muy alta: dejar terminar, escuchar el detalle y contestar con calma."
     return {"moment":moment,"recommended_intent":recommended,"reason":why,
             "recent_intents":mine[-3:],"character_emotion":state[speaker]["emotion"],
             "intent_options":list(dict.fromkeys(options))}
