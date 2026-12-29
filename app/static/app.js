@@ -1,6 +1,6 @@
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.10.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.10.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.10.1";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.10.1";
 import {OperationProgress} from "./operation-progress.js?v=1.5.0";
 import {AudioMonitor} from "./audio-monitor.js?v=1.7.0";
 const $ = id => document.getElementById(id);

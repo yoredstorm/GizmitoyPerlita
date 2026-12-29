@@ -444,7 +444,7 @@ class Episode:
             # director's bounded options. One JEV review remains mandatory;
             # there is no additional JEV request to prescribe each utterance.
             line=self.script_line()
-            direction["direct_entry"]=organic.recent_filler(decision_context.get("previous_dialogue",[]))
+            direction["direct_entry"]=organic.prefer_direct_opening(decision_context.get("previous_dialogue",[]))
             allowed_intents=organic.intentions(direction,line)
             direction["intent_options"]=allowed_intents
             recommendation=direction["recommended_intent"]
