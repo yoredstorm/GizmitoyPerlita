@@ -399,6 +399,10 @@ class ScriptReference(StrictModel):
     spark_ref: str | None = None
     spark_used: bool = False
     spark_review: Literal["used","not_used","not_run"] = "not_run"
+    listening_mode: Literal["answer","return","extend","care","consider","connect"] | None = None
+    listening_ref: int | None = Field(default=None,ge=1)
+    listening_review: Literal["connected","weak","uncertain","not_applicable","not_run"] = "not_run"
+    continuation_review: Literal["responsive","ignored","uncertain","not_run"] = "not_run"
     character_fit: Literal["fit","neutralized","not_applicable","not_run"] = "not_run"
     review_latency_ms: int = Field(default=0,ge=0)
     review_input_tokens: int = Field(default=0,ge=0)

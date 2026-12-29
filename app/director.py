@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -268,6 +268,10 @@ class Episode:
         seed=self.plan.learning_context.get("relationship_baseline") if self.plan and self.request.cross_episode_memory else None
         result["relationship_state"]=showrunner.relationship_state(self.turns,seed,
                     confirmed=self.request.track_playback and self.request.audio_enabled)
+        if self.is_organic:
+            profiles=self.store.profiles() if self.store else default_profiles()
+            result["listening_state"]=listening.reactive_state(self.turns,profiles,
+                tracked=self.request.track_playback and self.request.audio_enabled,audio_enabled=self.request.audio_enabled,committed_only=True)
         result["narrative_progress"]=narrative.progress(self.plan,self.turns,confirmed=self.request.track_playback and self.request.audio_enabled) if self.is_podcast else None
         result["post_evaluation"]=program_memory.evaluate(result) if self.complete else None
         return result
@@ -743,6 +747,13 @@ class Episode:
                                        and not context.get("narrative_state",{}).get("pending_question")
                                        and not context.get("behavior_contract",{}).get("opportunities",{}).get("sensitive")))
                     published=self.turns if self.published_history is None else self.published_history
+                    reception=listening.contract(self.turns,published,profiles,speaker,context,
+                        tracked=self.request.audio_enabled and self.request.track_playback,audio_enabled=self.request.audio_enabled)
+                    if reception:
+                        context["listening_contract"]=reception
+                        context["oral_direction"]=listening.adapt_defaults(context.get("oral_direction"),reception,profiles[speaker])
+                        script_ref.listening_mode=reception["mode"]
+                        script_ref.listening_ref=reception["source"]["turn"]
                     invitation=spark.opportunity(self.turns,published,profiles[speaker],profiles[other],context,
                         confirmed=self.request.audio_enabled and self.request.track_playback)
                     context["spark_rest"]=spark.resting(self.turns) and not (invitation and invitation["kind"]=="contagion")

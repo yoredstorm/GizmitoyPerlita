@@ -140,7 +140,30 @@ def evaluate(checkpoint):
                 "holds":sum(s.get("floor_role")=="hold" for s in scripts),
                 "returns":sum(s.get("floor_role")=="return" for s in scripts),
                 "fallbacks":sum(s.get("delivery")=="fallback" for s in scripts)}
-    return {"version":1,"program_turns":len(ts),"hosts":hosts,"repetitions":repeat,"planned_pause_ms":average(pauses),
+    # Count only accepted spontaneous turns; fallback speech was not the
+    # reviewed proposal. Unreported optional JEV answers are not failures.
+    reviewed=Counter(s.get("listening_review", "not_run") for s in scripts
+                     if s.get("listening_mode") and s.get("delivery")=="autonomous" and s.get("adaptation_review")=="accepted")
+    modes=Counter(s.get("listening_mode") for s in scripts if s.get("listening_mode") and s.get("delivery")=="autonomous")
+    audio_cues=sum(bool(t.get("airing_completed_at") and t.get("interaction") and
+        t["interaction"].get("status")=="ready" and t["interaction"].get("audio") and
+        any(e.get("channel")=="listener" for e in t.get("timeline",[]))) for t in ts)
+    # A reviewed continuation is textual, not proof of cue playback. Count
+    # only the final accepted scene with a non-degraded interjection.
+    continuations=Counter((t.get("script") or {}).get("continuation_review","not_run") for t in ts
+        if (t.get("script") or {}).get("delivery")=="autonomous" and
+        (t.get("script") or {}).get("adaptation_review")=="accepted" and
+        t.get("interaction") and t["interaction"].get("kind") in {"interrupt","overlap"} and
+        t["interaction"].get("status")!="degraded")
+    sorted_gaps=sorted(gaps)
+    listening_signals={"modes":dict(modes),"review":dict(reviewed),"continuations":dict(continuations),
+        "confirmed_audio_turns":sum(bool(t.get("airing_completed_at") and t.get("audio")) for t in ts),
+        "audio_turns":sum(bool(t.get("audio")) for t in ts),"confirmed_listener_scenes":audio_cues,
+        "gap_p90_ms":sorted_gaps[max(0,(9*len(sorted_gaps)+9)//10-1)] if sorted_gaps else None,
+        "gap_samples":len(gaps),"acoustic_naturalness":"not_measured"}
+    if reviewed["weak"]>=2 and reviewed["weak"]>reviewed["connected"]:
+        suggestions.insert(0,"Varias réplicas revisadas no conectan con la idea anterior; escuchar el audio y comprobar qué se dijo, sin asumir que la voz es el problema.")
+    return {"version":2,"program_turns":len(ts),"listening_signals":listening_signals,"hosts":hosts,"repetitions":repeat,"planned_pause_ms":average(pauses),
             "complicity_signals":complicity,
             "observed_gap_ms":average(gaps),"observed_gap_samples":len(gaps),"longest_gap_ms":max(gaps) if gaps else None,
             "spoken_reactions":reactions,"autonomous_turns":adapted,"contrast_intentions":contrast,"warm_exchanges":warm_exchanges,"suggestions":suggestions[:5],

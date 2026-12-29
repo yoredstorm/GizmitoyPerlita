@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.12.0 · Escucha adaptativa y madurez conversacional.** Estudio libre dirige cada réplica a un detalle verificable del intercambio, distingue lo previsto de lo confirmado, modela la influencia emocional entre hermanos según sus perfiles y conserva la pauta. JEV observa la conexión en su petición existente, sin imponer cuota de reacciones. El diagnóstico separa revisión textual, reproducción confirmada y prueba acústica. Ver [diseño y prueba de escucha](docs/escucha-adaptativa-1.12.0.md).
+
 **Versión 1.11.0 · Complicidad y espontaneidad conversacional.** Estudio libre ofrece jugadas opcionales según contexto y personalidad, recupera detalles relevantes del mismo episodio fuera de la ventana de seis turnos, distingue ironía e imaginación de hechos y conserva la revisión JEV. Turnos naturales devuelve obligatoriamente la palabra tras un hold en dos exchange consecutivos, incluso en respaldo o restauración. Ver [diseño, límites y validación](docs/complicidad-1.11.0.md).
 
 **Versión 1.10.0 · Conversación entrecortada natural:** entradas directas sin muletillas redundantes, réplicas con anticipación real y reanudación de la voz original, palabra flexible en agendas de intercambio y telemetría de naturalidad. [Guía de prueba](docs/turnos-naturales-1.10.0.md).

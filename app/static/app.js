@@ -1,6 +1,7 @@
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.12.0";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.11.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.11.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.12.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.12.0";
 import {OperationProgress} from "./operation-progress.js?v=1.5.0";
 import {AudioMonitor} from "./audio-monitor.js?v=1.7.0";
 const $ = id => document.getElementById(id);
@@ -693,6 +694,20 @@ function renderRelationship(){
     const value=Math.round((state[key]||0)*100);head.append(el("span",label),el("strong",value+" %"));meter.max=100;meter.value=value;meter.setAttribute("aria-label",label);row.append(head,meter);grid.append(row);
   }
   root.append(grid);
+  const listening=episode?.listening_state;
+  if(listening){
+    root.append(el("h3","Evolución emocional"),el("p","Dirección de actuación · "+(listening.basis==="confirmed"?"escenas con reproducción confirmada":"intervenciones publicadas")+"; no emociones reales.","hint"));
+    const listeningGrid=el("div",undefined,"evaluation-grid");
+    for(const [who,affect] of Object.entries(listening.hosts||{})){
+      const host=el("div",undefined,"evaluation-host");host.append(el("strong",hostName(who)));
+      for(const [key,label] of [["warmth","Calidez"],["curiosity","Curiosidad"],["fear","Inquietud"],["friction","Impaciencia"]]){
+        const row=el("div",undefined,"relationship-meter"),head=el("div",undefined,"slider-label"),meter=el("progress");
+        const n=Math.round((affect[key]||0)*100);head.append(el("span",label),el("strong",n+" %"));meter.max=100;meter.value=n;meter.setAttribute("aria-label",hostName(who)+" · "+label);row.append(head,meter);host.append(row);
+      }
+      listeningGrid.append(host);
+    }
+    root.append(listeningGrid);
+  }
 }
 function renderNarrative(){
   const root=$("narrative-progress"),state=episode?.narrative_progress;
@@ -978,7 +993,7 @@ function reportPlayback(event){
       const v=episode.turns.find(x=>x.index===t.index);
       if(v){v.airing_started_at=data.started_at;v.airing_completed_at=data.completed_at;}
       if($("metric-airing"))$("metric-airing").textContent=episode.turns.filter(x=>x.airing_completed_at).length;
-      if(data.relationship_state){episode.relationship_state=data.relationship_state;renderRelationship();}
+      if(data.relationship_state){episode.relationship_state=data.relationship_state;if(data.listening_state)episode.listening_state=data.listening_state;renderRelationship();}
       if(data.narrative_progress){episode.narrative_progress=data.narrative_progress;renderNarrative();}
       if(currentTurn()?.index===t.index)renderEditorialFeedback(v);
       if(data.post_evaluation){episode.post_evaluation=data.post_evaluation;renderEvaluation();}
@@ -1151,6 +1166,32 @@ function finishedText(labeled=true){
   }
   return entries.filter(([,txt])=>txt.trim()).map(([who,txt])=>(labeled?hostName(who)+": ":"")+txt.trim()).join("\n\n")+"\n";
 }
+function renderListeningReview(root){
+  if(!episode?.id||episode.config.podcast_execution!=="organic"||!episode.turns?.some(t=>t.audio))return;
+  const id=episode.id,label=(episode.config.title||"Episodio")+" · "+id.slice(0,8);
+  let store;try{store=window.localStorage;}catch{root.append(el("p","No se puede guardar la audición en este navegador.","hint"));return;}
+  const values=readReviews(store),scores={...(values.find(x=>x.id===id)?.ratings||{})};
+  const section=el("div",undefined,"evaluation-host"),status=el("p","Sin puntuar no significa cero. Las notas se guardan únicamente en este navegador.","hint");
+  section.append(el("h3","Audición humana (A/B)"),el("p","Escucha primero sin mirar los avatares. Puntúa únicamente los aspectos que hayas podido escuchar (1 = débil, 5 = natural).","hint"));
+  const previous=el("select");previous.setAttribute("aria-label","Comparar con otra audición");
+  const opt=el("option","Sin comparación");opt.value="";previous.append(opt);
+  for(const entry of values.filter(x=>x.id!==id)){const option=el("option",entry.label);option.value=entry.id;previous.append(option);}
+  const comparison=el("p", "", "hint");
+  const refresh=()=>{
+    const base=readReviews(store).find(x=>x.id===previous.value);if(!base){comparison.textContent="";return;}
+    const delta=compareRatings(base.ratings,scores);comparison.textContent=Object.keys(delta).length?"Diferencia frente a la audición seleccionada: "+listeningAxes.filter(([k])=>k in delta).map(([k,l])=>l+" "+(delta[k]>0?"+":"")+delta[k]).join(" · "):"Aún no hay aspectos puntuados en ambas audiciones.";
+  };
+  for(const [key,title] of listeningAxes){
+    const row=el("label",undefined,"slider-label"),select=el("select");row.append(el("span",title));select.setAttribute("aria-label",title);
+    const blank=el("option","Sin puntuar");blank.value="";select.append(blank);
+    for(let n=1;n<=5;n++){const option=el("option",String(n));option.value=String(n);select.append(option);}
+    select.value=scores[key]==null?"":String(scores[key]);
+    select.addEventListener("change",()=>{if(select.value)scores[key]=Number(select.value);else delete scores[key];
+      status.textContent=saveReview(store,{id,label,ratings:scores})?"Audición guardada en este navegador.":"No se pudo guardar la audición.";refresh();});
+    row.append(select);section.append(row);
+  }
+  previous.addEventListener("change",refresh);section.append(el("p","Comparar con otra audición guardada:","hint"),previous,comparison,status);root.append(section);
+}
 function renderEvaluation(){
   const root=$("post-evaluation");root.replaceChildren();
   const v=episode?.post_evaluation;
@@ -1167,9 +1208,20 @@ function renderEvaluation(){
   const metrics=el("div",undefined,"evaluation-grid");
   const values=[["Repeticiones",v.repetitions],["Pausa prevista",v.planned_pause_ms==null?"—":v.planned_pause_ms+" ms"],["Espera observada",v.observed_gap_ms==null?"Sin medición":(v.observed_gap_ms/1000).toFixed(2)+" s · "+v.observed_gap_samples+" muestras"],["Reacciones con voz",v.spoken_reactions],["Momentos de contraste",v.contrast_intentions??0],["Intercambios cálidos",v.warm_exchanges??0]];
   if(v.complicity_signals&&episode?.config.podcast_execution==="organic"){const c=v.complicity_signals;values.push(["Complicidad reconocida por JEV",c.reviewed_used+" / "+c.offered],["Recuerdos retomados",c.callbacks],["Devoluciones de palabra",c.returns+" / "+c.holds],["Respaldos en desarrollo",c.fallbacks]);}
+  if(v.listening_signals&&episode?.config.podcast_execution==="organic"){
+    const l=v.listening_signals,r=l.review||{},c=l.continuations||{};
+    values.push(["Escucha: conexión revisada",(r.connected||0)+" / "+((r.connected||0)+(r.weak||0))+" aplicables"],
+      ["Sin veredicto de escucha",(r.not_run||0)+(r.uncertain||0)],
+      ["Interrupciones con continuación revisada",(c.responsive||0)+" / "+((c.responsive||0)+(c.ignored||0))+" aplicables"],
+      ["Audio confirmado",l.confirmed_audio_turns+" / "+l.audio_turns],
+      ["Escenas con réplica vocal confirmada",l.confirmed_listener_scenes],
+      ["Espera p90",l.gap_p90_ms==null?"Sin medición":l.gap_p90_ms+" ms · "+l.gap_samples+" muestras"]);
+    root.append(el("p","Las métricas describen texto revisado y recibos de reproducción, no certifican naturalidad acústica. Escucha el MP3 o mezcla en vivo sin mirar avatares: ¿se entienden las ideas, se distinguen las personalidades y cambia la respuesta cuando interrumpe el otro?","hint"));
+  }
   for(const [key,val] of values){const item=el("div",undefined,"evaluation-host");item.append(el("span",key,"hint"),el("strong",String(val)));metrics.append(item);}
   root.append(metrics,el("p",v.measurement,"hint"));
   if(v.suggestions?.length){root.append(el("strong","Sugerencias para futuros episodios"));for(const tip of v.suggestions)root.append(el("p",tip,"hint"));}
+  renderListeningReview(root);
 }
 function renderDelivery(){
   const done=episode?.status==="finished",panel=$("episode-delivery");

@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {listeningAxes, normalizeRatings, compareRatings, readReviews, saveReview} from '../app/static/listening-review.js';
+const mem=new Map(),storage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+assert.equal(listeningAxes.length,5);
+assert.deepEqual(normalizeRatings({story:5,flow:0,reaction:1,identity:'5',extra:4}),{story:5,reaction:1});
+assert.deepEqual(compareRatings({story:3,flow:4},{story:5,identity:4}),{story:2});
+assert.deepEqual(readReviews(storage),[]);
+assert.equal(saveReview(storage,{id:'a',label:'A',ratings:{story:3,reaction:2}}),true);
+assert.equal(saveReview(storage,{id:'b',label:'B',ratings:{story:5,reaction:3}}),true);
+assert.deepEqual(compareRatings(readReviews(storage)[1].ratings,readReviews(storage)[0].ratings),{story:2,reaction:1});
+assert.equal(saveReview(storage,{id:'a',label:'A',ratings:{story:4}}),true);
+assert.equal(readReviews(storage).length,2);
+assert.equal(saveReview(storage,{id:'a',label:'A',ratings:{}}),true);
+assert.equal(readReviews(storage).length,1);
+assert.equal(saveReview({getItem:()=>null,setItem:()=>{throw Error('blocked')}},{id:'x',label:'X',ratings:{story:5}}),false);
+console.log('Audición humana: escalas, comparación parcial, actualización y almacenamiento aprobados.');
