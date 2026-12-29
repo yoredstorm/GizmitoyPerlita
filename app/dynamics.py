@@ -66,8 +66,11 @@ def options(request, turns, listener):
         return ["none"]
     # At most one cue every other main turn. Bookends and chat are excluded
     # separately by the director. A high propensity allows the richer options.
-    if turns and (turns[-1].interaction is not None):
-        return ["none"]
+    modern=bool(getattr(request,"natural_turntaking",False) and request.source_mode=="podcast" and request.podcast_execution=="organic")
+    if turns and turns[-1].interaction is not None:
+        previous=turns[-1].interaction
+        if not modern or (previous.kind in AUDIBLE and previous.status!="degraded"):
+            return ["none"]
     settings = listener.settings.interaction
     result = ["none", "nonverbal"]
     if settings.interruptions>0 and (settings.curiosity >= .2 or settings.fear_sensitivity >= .5):
@@ -131,9 +134,10 @@ def build_interaction(kind, dialogue, listener, genre="casual", expressive=False
     return Interaction(kind=kind,character=listener.character,after_char=anchor,text=text,
                        performance=performance,voice_plan=plan)
 
-def anchor_time(text, after_char, alignment, duration):
+def anchor_bounds(text, after_char, alignment, duration):
     # Character alignment must refer to the actual text, not an expanded
     # normalized pronunciation of dates/numbers. Safe fallback: no audio cut.
+    if not isinstance(alignment,dict):return None
     for key in ("alignment","normalized_alignment"):
         a=alignment.get(key)
         if not speech.valid_alignment(a):
@@ -144,14 +148,20 @@ def anchor_time(text, after_char, alignment, duration):
         if any(len(c)!=1 for c in a["characters"]):
             continue
         ends=a["character_end_times_seconds"];starts=a["character_start_times_seconds"]
+        if any(a>b for a,b in zip(starts,starts[1:])) or any(a>b for a,b in zip(ends,ends[1:])):continue
         i=after_char-1
         if i<0 or i+1>=len(ends):
             continue
         # Start from the actual end of the phrase, never in the next word.
         at=(ends[i]+max(ends[i],starts[i+1]))/2
         if .18<=at<=duration-.18:
-            return round(at*1000)
+            lexical=next((j for j in range(i,-1,-1) if text[j].isalnum()),i)
+            return round(at*1000),round(ends[lexical]*1000)
     return None
+
+def anchor_time(text,after_char,alignment,duration):
+    bounds=anchor_bounds(text,after_char,alignment,duration)
+    return bounds[0] if bounds else None
 
 def timeline(turn, main, reaction=None):
     length=max(1,round(main.duration*1000))
@@ -167,10 +177,11 @@ def timeline(turn, main, reaction=None):
     events=[main_event(0,length)]
     if not i:
         return events,length
-    at=anchor_time(turn.dialogue.text,i.after_char,main.alignment,main.duration)
-    if at is None:
+    bounds=anchor_bounds(turn.dialogue.text,i.after_char,main.alignment,main.duration)
+    if bounds is None:
         i.status="degraded";i.error="No se encontró un límite de frase sincronizado; se conserva la narración completa."
         return events,length
+    at,lexical_end=bounds
     if i.kind in AUDIBLE and reaction is None:
         i.status="degraded"
         i.error=i.error or "La voz de la reacción no está disponible."
@@ -187,9 +198,27 @@ def timeline(turn, main, reaction=None):
             # A late acknowledgment is optional, not a reason to stop the host.
             i.status="degraded";i.error="Se omitió una señal de escucha demasiado larga o sin espacio seguro."
             return events,length
-        resume=at+YIELD_LEAD_MS+d+YIELD_TAIL_MS
-        events=[main_event(0,at),cue_event("reaction",at+YIELD_LEAD_MS,at+YIELD_LEAD_MS+d,"listener"),
-                main_event(resume,resume+length-at,at,kind="resume")]
+        modern=getattr(turn,"natural_turntaking",False)
+        # Genuine turn-taking, distinct from soft listening. A concise
+        # overlapping utterance enters slightly BEFORE a verified phrase
+        # boundary, takes the floor, then the original main track resumes.
+        # Long utterances, doubtful alignment and legacy turns stay sequential.
+        intensity=i.performance.intensity
+        tail=max(45,min(145,round(125-55*intensity+(turn.index%3-1)*14))) if modern else YIELD_TAIL_MS
+        lead=max(0,min(80,round(70-60*intensity+(turn.index%3-1)*12))) if modern else YIELD_LEAD_MS
+        if modern and getattr(turn,"conversational_audio",False) and i.kind=="overlap" and not backchannel_text(i.text) and d<=3400 and d>=240:
+            # Never cover more than the last 65 ms of the actual final
+            # lexical character. The rest of the lead is a phrase-tail gap.
+            early=min(145,max(55,round(75+65*intensity+(turn.index%3-1)*10)),d//3,at-60,max(0,at-lexical_end+65))
+            if early>=25:
+                lead=-early;kind="cut_in"
+            else:kind="reaction"
+        else:kind="reaction"
+        start=at+lead
+        resume=max(at,start+d)+tail
+        cue=cue_event(kind,start,start+d,"listener")
+        if kind=="cut_in":cue.gain=round(cue.gain*.88,4)
+        events=[main_event(0,at),cue,main_event(resume,resume+length-at,at,kind="resume")]
         length=resume+length-at
     elif i.kind=="suspense_pause":
         pause=900 if turn.genre=="horror" else 550

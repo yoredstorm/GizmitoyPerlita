@@ -1,0 +1,28 @@
+# 1.10.0 · Turnos naturales
+
+## Probar con las dos fichas reales
+
+Crea un episodio nuevo en IA real, Estudio libre, ritmo dinámico o extendido, **Conversación dinámica**, **Turnos naturales · palabra flexible**, **Audio conversacional · toma conjunta**, actuación expresiva y Anticipar. Recomendamos mantener los rasgos reales de ambos: tendencia a interrumpir e impulsividad elevadas permiten a Perlita reaccionar antes; no se impone este comportamiento por su nombre. Desactiva Turnos naturales para comparar con la política de turnos previa. El nuevo control de muletillas solo se aplica a intervenciones nuevas de Estudio libre, incluso si la opción de turnos naturales está apagada.
+
+Escucha al menos un bloque de desarrollo, no solo la bienvenida. El seguimiento de la agenda muestra entradas anticipadas, palabra conservada, inicios redundantes recortados e intervenciones de respaldo. Selecciona una intervención para ver su tipo en el inspector. En la línea temporal aparecen dos pistas que coinciden durante una entrada anticipada; el hablante conserva su audio original, cede la palabra y retoma. La exportación limpia y la mezcla en vivo conservan estos tiempos.
+
+## Habla directa
+
+- El escritor ya no recibe ejemplos de muletillas ni la obligación de empezar reaccionando. Un pensamiento nuevo puede comenzar directamente.
+- Un campo de dirección indica si hubo muletillas al inicio de alguna de las últimas cuatro intervenciones, incluidas señales de escucha intercaladas no degradadas. El escritor recibe la historia reciente una vez, sin copias del último parlamento en las direcciones oral y narrativa. La pregunta pendiente sigue presente para preservar su sentido.
+- La limpieza local retira solo marcadores iniciales claramente separados por puntuación cuando se usaron recientemente o se encadenan varios. Conserva el contenido, exige al menos tres palabras restantes, ajusta índices de actuación y anclas literales de réplica; descarta efectos cuyo ancla ya no exista. No toca «Ya llegó», «Ya no», «Claro que», citas o exclamaciones que pueden tener significado propio. Las señales de escucha opcionales repetidas pueden omitirse.
+- Una intervención aislada de confirmación puede ser legítima: si se repite en un exchange, se pide una sola reformulación, dentro del presupuesto existente de dos intentos de texto. Si la reformulación falla, no se inventa otra idea ni se fuerza una frase de respaldo por ese solo motivo; se conserva una respuesta utilizable sujeta a JEV. No se corrige el texto después de la revisión independiente.
+- Solo se migra el estilo exacto de fábrica anterior de Gizmito, sin modificar un estilo personalizado, sus voces ni sus rasgos. Las palabras de contingencia aprobadas son inmutables.
+
+## Control del turno
+
+Para las nuevas fichas de episodio con Turnos naturales y Estudio libre, la generación de una intervención puede seleccionar una señal de escucha breve, una interrupción con contenido o una entrada anticipada según las opciones que permiten el contexto y los rasgos del oyente. El escritor puede omitir la intervención; no hay cuota. Se evita llenar una pregunta pendiente, un momento de sensibilidad o una pausa de escucha con otra voz.
+
+- **Escucha activa:** señal breve, suave, mientras continúa la voz principal, como en 1.9.0.
+- **Interrupción:** réplica pertinente situada en un límite literal de frase. Breve cesión y reanudación con un intervalo variable en lugar de un silencio fijo.
+- **Entrada anticipada:** para una réplica con contenido de duración entre 240 y 3400 ms y alineación exacta, el oyente entra entre 25 y 145 ms antes del límite. Se limita también la porción de la última palabra que puede coincidir con la réplica (hasta 65 ms). Se conservan todas las muestras fuente del hablante y se utiliza el mismo punto de retoma. En el navegador no se atenúa toda la pista principal; la mezcla usa margen de amplitud y fundidos breves. Ambas exportaciones y la emisión del servidor respetan la línea temporal. Si la alineación no es segura, se conserva la voz principal íntegra; si la réplica es muy larga, cede el turno sin solapamiento.
+- **Conservar la palabra:** si la próxima posición de la agenda es un exchange sin hechos nuevos ni callback, DeepSeek puede indicar que tiene otra observación. El director comprueba iniciativa, pregunta pendiente, posiciones originales y ausencia de dos turnos seguidos de la misma voz antes de conceder ese turno extra. El intercambio aún debe superar la revisión de JEV. Si la siguiente posición obligatoria pertenece a esa misma voz, puede haber tres intervenciones principales seguidas; no se cambia el orden de los hechos. Si la nueva intervención no se aprueba, el texto de contingencia se interpreta por el presentador originalmente asignado, no por el alternativo.
+
+No se cambia la pauta ya aprobada ni se permite una conversación ilimitada: el cursor de cada posición, los puntos narrativos, la apertura/cierre y el chat siguen protegidos. Las réplicas intercaladas se mezclan desde las dos pistas existentes. Las tomas conjuntas de ElevenLabs se mantienen para parejas compatibles; una escena con interrupción sigue usando síntesis individual preparada en paralelo. No se añaden consultas LLM por intervención que no requiera el reintento acotado. Los modelos y perfiles se mantienen; no se promete una latencia de proveedor determinada.
+
+Las pruebas automatizadas simulan el modelo, verifican publicación de la reserva y una mezcla real con señales de diagnóstico locales de FFmpeg. El mayor o menor realismo de las voces y la frecuencia efectiva de interrupciones necesitan una prueba de escucha en producción.

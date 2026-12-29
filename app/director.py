@@ -99,6 +99,10 @@ class Episode:
     def is_organic(self):
         return self.is_podcast and self.request.podcast_execution=="organic"
 
+    @property
+    def natural_turntaking(self):
+        return self.is_organic and self.request.natural_turntaking
+
     def current_point(self):
         line=self.script_line()
         return organic.point(line) if self.is_organic else line.text
@@ -200,7 +204,10 @@ class Episode:
                               "gizmito_lines":sum(bool(t.script and t.speaker=="gizmito") for t in self.turns),
                               "perlita_lines":sum(bool(t.script and t.speaker=="perlita") for t in self.turns),
                               "autonomous_lines":sum(bool(t.script and t.script.delivery=="autonomous") for t in self.turns),
-                              "fallback_lines":sum(bool(t.script and t.script.delivery=="fallback") for t in self.turns)}
+                              "fallback_lines":sum(bool(t.script and t.script.delivery=="fallback") for t in self.turns),
+                              "floor_holds":sum(bool(t.script and t.script.floor_reassigned) for t in self.turns),
+                              "cut_ins":sum(any(e.kind=="cut_in" for e in t.timeline) for t in self.turns),
+                              "filler_trimmed":sum(t.dialogue.filler_trimmed for t in self.turns)}
                              if self.is_podcast and self.plan else None),
             "buffer":self.buffer_status(),
             "turns": [t.model_dump() for t in self.turns],
@@ -437,13 +444,10 @@ class Episode:
             # director's bounded options. One JEV review remains mandatory;
             # there is no additional JEV request to prescribe each utterance.
             line=self.script_line()
+            direction["direct_entry"]=organic.recent_filler(decision_context.get("previous_dialogue",[]))
             allowed_intents=organic.intentions(direction,line)
             direction["intent_options"]=allowed_intents
             recommendation=direction["recommended_intent"]
-            if organic.kind(line)=="exchange" and direction["moment"] not in {"reply","consider","transition"} and "acknowledge" in allowed_intents:
-                last=self.turns[-1] if self.turns else None
-                if last and not last.dialogue.text.rstrip().endswith("?") and last.decision.intent not in {"acknowledge","question"}:
-                    recommendation="acknowledge"
             action="narrate" if recommendation=="advance" else "banter"
             decision=self.policy(action,"Estudio libre: dirección local flexible; la IA elige cómo responder y JEV revisa el resultado.")
             decision.intent=recommendation
@@ -451,7 +455,17 @@ class Episode:
             # Offer, do not demand, a short audible backchannel. The author
             # may decline, and the final cue still needs its exact safe anchor.
             listener=profiles[other].settings.interaction
-            if organic.kind(line)=="point" and listener.interruptions>=.6 and not decision_context.get("narrative_state",{}).get("pending_question"):
+            if self.natural_turntaking:
+                pending=decision_context.get("narrative_state",{}).get("pending_question")
+                eligible=[k for k in allowed if k in dynamics.AUDIBLE] if not pending and 0<self.cursor<len(self.beats)-1 and not scene.get("sensitive") else []
+                # The writer may select a genuine interjection from these
+                # options or keep the floor uninterrupted. No ack quota.
+                direction["interaction_options"]=eligible
+                preferred=("overlap","interrupt","reaction") if listener.interruptions>=.65 and listener.impulsiveness>=.6 else ("interrupt","reaction","overlap") if listener.interruptions>=.45 else ("reaction","interrupt","overlap")
+                decision.interaction=next((k for k in preferred if k in eligible),"none")
+                if decision.interaction!="none":
+                    decision.interaction_reason="Oportunidad opcional: pregunta, réplica, entrada anticipada o silencio según lo dicho."
+            elif organic.kind(line)=="point" and listener.interruptions>=.6 and not decision_context.get("narrative_state",{}).get("pending_question"):
                 decision.interaction=next((k for k in ("reaction","interrupt","overlap") if k in allowed),"none")
                 if decision.interaction!="none":
                     decision.interaction_reason="Oportunidad opcional de escucha del otro personaje."
@@ -569,12 +583,25 @@ class Episode:
         self.require_plan()
         profiles=self.store.profiles() if self.store else default_profiles()
         speaker=self.script_line().speaker if self.is_podcast else self.request.narrator if self.is_story else ("gizmito" if not self.turns or self.turns[-1].speaker=="perlita" else "perlita")
+        floor_reassigned=False
+        if (self.natural_turntaking and self.request.mode=="live" and not force_script and decision_pair is None
+                and not buffered_chat and not self.active_comment_id and not self.resume_required
+                and not (self.cooldown==0 and any(c.status=="pending" for c in self.comments))
+                and 0<self.cursor<len(self.beats)-1 and self.turns_in_beat>0
+                and organic.kind(self.script_line())=="exchange" and not self.script_line().memory_ref
+                and self.turns and self.turns[-1].script and self.turns[-1].script.segment_index==self.cursor+1
+                and organic.can_hold(self.turns,speaker,profiles[self.turns[-1].speaker],self.context().get("narrative_state",{}))):
+            speaker=self.turns[-1].speaker
+            floor_reassigned=True
         other="perlita" if speaker=="gizmito" else "gizmito"
         if force_script:
             decision,candidate=self.policy(self.scripted_action(),"Reserva baja: se prioriza la pauta aprobada."),None
         else:
             decision,candidate=decision_pair if decision_pair is not None else await self.choose(profiles,speaker,other)
         action=decision.action
+        if floor_reassigned:
+            decision.floor="hold"
+            decision.reason+=" El presentador conserva la palabra para una idea adicional sin hechos nuevos."
         if self.request.fluid_dialogue and not self.is_podcast and not self.is_story and action in {"narrate","banter"} and decision.floor=="hold" and "hold" in conversation.floor_options(self.turns):
             speaker=self.turns[-1].speaker;other="perlita" if speaker=="gizmito" else "gizmito"
             # Interaction was selected for the opposite listener; recalculate eligibility.
@@ -594,6 +621,9 @@ class Episode:
         context=self.context(comment,reveal_story=action=="narrate")
         context["action"]=action
         context["conversational_audio"]=self.is_organic and self.request.conversational_audio
+        context["natural_turntaking"]=self.natural_turntaking
+        context["floor_continues"]=floor_reassigned
+        context["interaction_options"]=decision.direction.get("interaction_options",[]) if self.natural_turntaking else []
         context["interaction_kind"]=decision.interaction
         if decision.direction:context["conversational_direction"]=decision.direction
         if self.request.sound_enabled:context["sound_intent"]=decision.sound_intent
@@ -651,15 +681,34 @@ class Episode:
                                 "intention":decision.intent,"phase":self.plan.draft.segments[self.cursor].phase,
                                 "character_states":self.emotional_state()})
                 if self.is_organic:
+                    following=self.plan.draft.segments[self.cursor].lines[self.turns_in_beat+1:]
                     context.update(organic_turn=True,agenda_kind=organic.kind(line),
-                                   intent_options=organic.intentions(decision.direction,line) if decision.direction else [decision.intent] if decision.intent else [])
+                                   intent_options=organic.intentions(decision.direction,line) if decision.direction else [decision.intent] if decision.intent else [],
+                                   floor_offer=bool(self.natural_turntaking and context["phase"]=="body" and following
+                                       and organic.kind(following[0])=="exchange" and following[0].speaker!=speaker and not following[0].memory_ref
+                                       and not floor_reassigned and (not self.turns or self.turns[-1].speaker!=speaker)))
                     # When no model cue is warranted, the result may be a
                     # direct solo reply. Do not force it through a repair.
                 if self.request.sound_enabled and line.sound_design and not self.is_organic:
                     context["sound_plan"]=[p.model_dump() for p in line.sound_design]
                 generated,actual_provider=await self.autonomous_dialogue(line,context,decision,script_ref)
                 if script_ref.delivery!="autonomous":
+                    if floor_reassigned:
+                        # The alternative was never approved. Render only
+                        # the original speaker's safe, literal fallback.
+                        safe=await self._build(force_script=True,allow_sound_lookup=allow_sound_lookup)
+                        safe.turn.script.adaptation_review=script_ref.adaptation_review
+                        safe.turn.script.adaptation_note="No se aceptó conservar la palabra; se conserva el presentador y texto de respaldo."
+                        for k in ("review_latency_ms","review_input_tokens","review_output_tokens"):
+                            setattr(safe.turn.script,k,getattr(script_ref,k))
+                        safe.turn.dialogue_latency_ms=generated.latency_ms
+                        safe.turn.dialogue_attempts=generated.attempts
+                        safe.turn.dialogue_input_tokens=generated.input_tokens
+                        safe.turn.dialogue_output_tokens=generated.output_tokens
+                        return safe
                     decision.intent=line.intent;decision.intent_confidence=None;decision.intent_probabilities={}
+                elif floor_reassigned:
+                    script_ref.floor_reassigned=True
             else:
                 generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,decision.interaction,natural=True,listener_defaults=context.get("oral_direction",{}).get("listener_defaults")),self.plan.model)
         else:
@@ -720,6 +769,10 @@ class Episode:
                 "listener_requirements":context["listener_contract"]["requirements"],"listener_opportunity":context.get("listener_opportunity",{}),
                 "performance":effective,"word_source":script_ref.delivery if script_ref else actual_provider,
                 "character_fit":script_ref.character_fit if script_ref and script_ref.delivery=="autonomous" else "not_run"}
+        if self.natural_turntaking and script_ref and script_ref.delivery=="autonomous" and generated.dialogue.listener_cue:
+            cue_kind=generated.dialogue.listener_cue.kind
+            if cue_kind and cue_kind in context.get("interaction_options",[]):
+                decision.interaction=cue_kind
         if self.is_autonomous and script_ref and generated.dialogue.listener_cue:
             cue=generated.dialogue.listener_cue
             anchor=dynamics.anchor_char(generated.dialogue.text,cue.after_text)
@@ -737,6 +790,7 @@ class Episode:
             schema_version="1.4" if self.is_podcast else "1.3" if self.is_story else "1.2" if self.request.dynamic_enabled else "1.1",
             genre=self.request.genre,interaction=interaction,story=source_ref,script=script_ref,
             conversational_audio=self.is_organic and self.request.conversational_audio,
+            natural_turntaking=self.natural_turntaking,
             index=len(self.turns)+1,speaker=speaker,listener_character=other,
             action=action,beat_index=min(self.cursor,len(self.beats)-1),
             comment_id=comment.id if comment else None,dialogue=generated.dialogue,decision=decision,
@@ -904,8 +958,21 @@ class Episode:
             if not turn.story or self.cursor>=len(self.story_fragments) or turn.story.fragment_index!=self.cursor+1 or turn.story.source_text!=self.story_fragments[self.cursor].text:
                 raise ValueError("El fragmento preparado no coincide con la posición del relato.")
         if self.is_podcast and turn.script:
-            if not self.plan or turn.script.revision!=self.plan.revision or turn.script.segment_index!=self.cursor+1 or turn.script.line_index!=self.turns_in_beat+1 or turn.speaker!=self.script_line().speaker:
+            if not self.plan or self.cursor>=len(self.beats) or turn.script.revision!=self.plan.revision or turn.script.segment_index!=self.cursor+1 or turn.script.line_index!=self.turns_in_beat+1:
                 raise ValueError("La intervención no coincide con la posición del guion aprobado.")
+            line=self.script_line()
+            if turn.speaker!=line.speaker:
+                # Only a reviewed, non-factual exchange can transfer the
+                # floor. Retain the approved slot/cursor and fallback.
+                prior=next((t for t in reversed(self.turns) if t.script),None)
+                if not (self.natural_turntaking and turn.script.floor_reassigned and turn.script.delivery=="autonomous"
+                        and turn.decision.floor=="hold" and organic.kind(line)=="exchange" and not line.memory_ref
+                        and self.plan.draft.segments[self.cursor].phase=="body" and prior and prior.speaker==turn.speaker
+                        and prior.script.segment_index==self.cursor+1 and prior.script.line_index==self.turns_in_beat
+                        and prior.dialogue.floor_after=="hold"):
+                    raise ValueError("La intervención no coincide con el presentador de la pauta.")
+            elif turn.script.floor_reassigned:
+                raise ValueError("La intervención no cambió de presentador.")
             if turn.script.delivery=="autonomous":
                 if not self.is_autonomous or turn.script.adaptation_review!="accepted" or turn.dialogue_provider!="novita":
                     raise ValueError("La intervención autónoma no tiene una revisión válida.")

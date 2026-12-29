@@ -63,7 +63,7 @@ def clean_timeline(turn):
     listener=[e for e in events if e.channel=="listener"]
     if not any(a.start_ms<b.end_ms and b.start_ms<a.end_ms for a in main for b in listener):
         return events,turn.timeline_duration_ms
-    if listener and all(e.kind=="backchannel" for e in listener):
+    if listener and all(e.kind in {"backchannel","cut_in"} for e in listener):
         return events,turn.timeline_duration_ms
     if len(listener)!=1 or not main:
         raise ExportError("La escena superpuesta no tiene una reacción individual válida.")
@@ -120,8 +120,18 @@ def _render_scene(turn,main,reaction,pcm,mix="clean"):
             start,end=_samples(event.start_ms),_samples(event.end_ms)
             source_start=_samples(event.source_start_ms)
             total=_samples(duration)
+            # Brief edge fades only on modern cut-ins, identical source
+            # ranges and schedule in both exports. Legacy renders unchanged.
+            fade=""
+            span=end-start
+            cut=next((c for c in events if c.kind=="cut_in"),None)
+            if cut:
+                fi=min(span//2,_samples(50 if event.kind=="cut_in" else 120 if event.kind=="resume" else 12))
+                fo=min(span//2,_samples(70 if event.kind=="cut_in" else 40 if channel=="main" and event.start_ms<cut.start_ms<event.end_ms else 12))
+                if fi>0:fade+=f",afade=t=in:ss=0:ns={fi}"
+                if fo>0:fade+=f",afade=t=out:ss={span-fo}:ns={fo}"
             graph.append(f"[{name}]atrim=start_sample={source_start}:end_sample={source_start+end-start},"
-                         f"asetpts=N/SR/TB,volume={event.gain},adelay={start}S,asetpts=N/SR/TB,"
+                         f"asetpts=N/SR/TB,volume={event.gain}{fade},adelay={start}S,asetpts=N/SR/TB,"
                          f"apad=whole_len={total},atrim=end_sample={total},asetpts=N/SR/TB[{out}]")
             parts.append(f"[{out}]")
     if mix=="live":

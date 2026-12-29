@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.10.0 · Conversación entrecortada natural:** entradas directas sin muletillas redundantes, réplicas con anticipación real y reanudación de la voz original, palabra flexible en agendas de intercambio y telemetría de naturalidad. [Guía de prueba](docs/turnos-naturales-1.10.0.md).
+
 **Versión 1.9.0 · Audio conversacional:** tomas conjuntas ElevenLabs por parejas de intervenciones, señales de escucha superpuestas de bajo nivel, banco perezoso de reacciones, actuación física ocasional, transiciones sincronizadas y prueba A/B. [Guía de escucha y límites](docs/audio-conversacional-1.9.0.md).
 
 **Versión 1.8.0 · Estudio libre:** agenda separada de las palabras de respaldo, momentos de escucha, intención elegida por la IA dentro de opciones contextuales, una consulta JEV menos en turnos ordinarios, voz expresiva consistente y preparación durante la pausa. [Guía y ensayo](docs/estudio-libre-1.8.0.md).

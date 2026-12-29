@@ -289,11 +289,11 @@ MODO PODCAST AUTÓNOMO: esta intervención NO es una lectura del guion. El prese
             data = await post("Novita", NOVITA_URL, "NOVITA_API_KEY", {
             "model": NOVITA_MODEL, "messages": messages,
             "response_format": {"type": "json_object"},
-            "temperature": (.82 if free else .7) if attempt==1 else .4, "max_tokens": budget,
+            "temperature": (.82 if free else .7) if attempt==1 else (.68 if free else .4), "max_tokens": budget,
             }, 90)
         except ProviderError:
             if first_usable is not None:
-                return Generation(first_usable[0],first_usable[1],latency(start),input_tokens,output_tokens,attempt)
+                return Generation(first_usable[0],first_usable[1],latency(start),input_tokens,output_tokens,attempt,first_usable[2])
             raise
         u=data.get("usage") if isinstance(data,dict) else {}
         input_tokens+=usage_int(u,"prompt_tokens");output_tokens+=usage_int(u,"completion_tokens")
@@ -303,6 +303,12 @@ MODO PODCAST AUTÓNOMO: esta intervención NO es una lectura del guion. El prese
         except (KeyError,IndexError,TypeError,AttributeError):finish=None
         try:
             dialogue=dialogue_wire.decode(data,speaker,context)
+            actual=None
+            if free:
+                raw=editorial_wire.parse_response(data)
+                actual=raw.get("actual_intent")
+                if actual not in context.get("intent_options",[]):actual=None
+                dialogue=organic.tidy_dialogue(dialogue,context.get("previous_dialogue",[]))
             if context.get("oral_direction"):
                 prior=[t["text"] for t in context.get("previous_dialogue",[]) if (context.get("autonomous_turn") or t.get("speaker")==speaker) and not t.get("action","").startswith(("answer_comment","comment_followup"))]
                 findings=oral.blocking_findings(dialogue.text,prior,compare=not bool(context.get("audience_comment")))
@@ -310,27 +316,28 @@ MODO PODCAST AUTÓNOMO: esta intervención NO es una lectura del guion. El prese
                 if findings:raise editorial_wire.EditorialResponseError("dirección oral: "+", ".join(findings))
             findings=behavior.local_findings(dialogue.text,context)
             if findings:raise editorial_wire.EditorialResponseError("contraste de personalidad: "+", ".join(findings))
+            if free and attempt==1 and context.get("agenda_kind")=="exchange" and organic.repeated_pure_filler(dialogue.text,context.get("previous_dialogue",[])):
+                # A short valid affirmation may be necessary; ask only once
+                # for a direct idea and retain the valid line if repair fails.
+                first_usable=(dialogue,data.get("model",NOVITA_MODEL),actual)
+                messages.append({"role":"user","content":"La respuesta anterior repite un asentimiento reciente. Si hay contenido que añadir, expresa una idea o reacción concreta directamente, sin preámbulo ni otra muletilla. Si realmente solo hace falta confirmar, conserva el sentido de esa respuesta. No inventes datos. Devuelve el JSON completo."})
+                continue
             if not free and attempt==1 and context.get("listener_opportunity",{}).get("strong") and context.get("interaction_kind") in behavior.SPOKEN and not dialogue.listener_cue:
                 from .dynamics import anchor_char
                 if anchor_char(dialogue.text,"") is not None:
-                    first_usable=(dialogue,data.get("model",NOVITA_MODEL))
+                    first_usable=(dialogue,data.get("model",NOVITA_MODEL),None)
                     messages.append({"role":"user","content":"Conserva el punto y la intención. Falta la réplica breve del oyente que tiene una oportunidad concreta: envía text y listener_cue con anchor literal after_text y text breve, más tone/emotion propios. No inventes hechos ni cortes palabras."})
                     continue
             logger.info("Diálogo Novita válido acción=%s personaje=%s intento=%s finish_reason=%s tokens=%s latencia_ms=%s",
                         context.get("action"),speaker,attempt,finish,output_tokens,latency(start))
-            actual=None
-            if free:
-                raw=editorial_wire.parse_response(data)
-                actual=raw.get("actual_intent")
-                if actual not in context.get("intent_options",[]):actual=None
             return Generation(dialogue,data.get("model",NOVITA_MODEL),latency(start),input_tokens,output_tokens,attempt,actual)
         except (editorial_wire.EditorialResponseError,ValidationError,KeyError,IndexError,TypeError,AttributeError) as exc:
             cause=str(exc) if isinstance(exc,editorial_wire.EditorialResponseError) else "estructura de respuesta inesperada"
             logger.warning("Diálogo Novita rechazado acción=%s personaje=%s intento=%s max_tokens=%s finish_reason=%s tokens=%s causa=%s",
                            context.get("action"),speaker,attempt,budget,finish,usage_int(u,"completion_tokens"),cause)
-            messages.append({"role":"user","content":"El resultado anterior no era utilizable: "+cause+". Responde ahora SOLO con un objeto JSON con text completo (máximo 600 caracteres) y, si puedes, tone y emotion. Omite los demás campos y cualquier explicación."})
+            messages.append({"role":"user","content":"El resultado anterior no era utilizable: "+cause+(". Reescribe la idea con otra entrada directa, sin confirmar mecánicamente ni perder la intención. Conserva los hechos, el esquema JSON y, si corresponde, una intervención del otro con ancla literal; no inventes ni añadas relleno." if free else ". Responde ahora SOLO con un objeto JSON con text completo (máximo 600 caracteres) y, si puedes, tone y emotion. Omite los demás campos y cualquier explicación.")})
     if first_usable is not None:
-        return Generation(first_usable[0],first_usable[1],latency(start),input_tokens,output_tokens,2)
+        return Generation(first_usable[0],first_usable[1],latency(start),input_tokens,output_tokens,2,first_usable[2])
     raise DialogueFormatError("Novita: no se obtuvo una intervención completa después de dos intentos ("+cause+").")
 
 
@@ -373,7 +380,7 @@ async def review_autonomous(anchor, dialogue, context):
     if context.get("organic_turn"):
         state["agenda_kind"]=context["agenda_kind"]
         state["intent_options"]=context.get("intent_options",[])
-        questions["adaptation"]["instructions"] += " ESTUDIO LIBRE: approved_point ES LA AGENDA, no una intervención ni palabras que copiar. Para point, los hechos esenciales del punto deben quedar dichos, no exigir estilo ni repetirlos si ya se dijeron inequívocamente en previous_dialogue. Para exchange, no hay hechos nuevos obligatorios: una respuesta específica de una a cinco palabras, reconocimiento, duda, objeción o reacción breve es válida y puede omitir la redacción de la agenda. No obligues a elaborar, avanzar ni hacer una nueva pregunta si el interlocutor ya habló. Juzga escucha y fidelidad, no que complete una frase de demostración; una reacción auténtica puede ser mínima. Rechaza solo problemas concretos y significativos, no diferencias menores de tono o longitud."
+        questions["adaptation"]["instructions"] += " ESTUDIO LIBRE: approved_point ES LA AGENDA, no una intervención ni palabras que copiar. Para point, los hechos esenciales del punto deben quedar dichos, no exigir estilo ni repetirlos si ya se dijeron inequívocamente en previous_dialogue. Para exchange, no hay hechos nuevos obligatorios: una respuesta específica de una a cinco palabras, reconocimiento, duda, objeción o reacción breve es válida y puede omitir la redacción de la agenda. No obligues a elaborar, avanzar ni hacer una nueva pregunta si el interlocutor ya habló. Juzga escucha y fidelidad, no que complete una frase de demostración; una reacción auténtica puede ser mínima. Rechaza solo problemas concretos y significativos, no diferencias menores de tono o longitud. No exijas una señal de asentimiento ni alternancia de hablantes; puede desarrollar otro pensamiento de la misma voz en un exchange. Una réplica intercalada debe surgir de lo dicho hasta su ancla literal y no duplicar la siguiente idea del narrador."
     if context.get("behavior_contract"):
         state["behavior_contract"]=context["behavior_contract"]
         state["listener_contract"]=context.get("listener_contract",{})
@@ -617,7 +624,7 @@ DIRECCIÓN DE ESCENA: imagina una conversación grabada, no un cuestionario. Ant
     wire=editorial_wire.wire_contract()
     if request.podcast_execution=="organic":
         system += """
-ESTUDIO LIBRE: separa el contenido obligatorio de su representación. EN CADA línea, además de text (respaldo oral completo y seguro para fallos de emisión), escribe agenda (máximo 600 caracteres, notas breves en tercera persona, no parlamento, no instrucciones al sistema) y agenda_kind. point contiene los hechos, pistas, pregunta o idea que esa posición debe cubrir; todo dato esencial del text debe estar en agenda y viceversa. Conserva los hechos en el orden de sus posiciones. exchange es una oportunidad de escucha, réplica, pregunta o reacción SIN hecho nuevo obligatorio (si el respaldo contiene un nuevo hecho esencial, es point). La agenda de exchange identifica el asunto ya disponible, no obliga a una frase ni a repetir datos. En desarrollo alterna momentos que aportan hechos con intercambio real cuando surja una oportunidad; hasta la mitad pueden ser exchange, al menos un point por bloque. Aprovecha especialmente 4–6 posiciones para cambiar longitud y cadencia. La apertura y el cierre son point. No incluyas información de una posición posterior en la anterior, ni en agenda ni en texto. Solo TEXT se reproduce en contingencia; la agenda es lo que recibirá la IA en directo y el operador la podrá editar. Un respaldo breve es válido si no contiene un punto nuevo; nunca escribas relleno para igualar longitudes."""
+ESTUDIO LIBRE: separa el contenido obligatorio de su representación. EN CADA línea, además de text (respaldo oral completo y seguro para fallos de emisión), escribe agenda (máximo 600 caracteres, notas breves en tercera persona, no parlamento, no instrucciones al sistema) y agenda_kind. point contiene los hechos, pistas, pregunta o idea que esa posición debe cubrir; todo dato esencial del text debe estar en agenda y viceversa. Conserva los hechos en el orden de sus posiciones. exchange es una oportunidad de escucha, réplica, pregunta o reacción SIN hecho nuevo obligatorio (si el respaldo contiene un nuevo hecho esencial, es point). La agenda de exchange identifica el asunto ya disponible, no obliga a una frase ni a repetir datos. En desarrollo alterna momentos que aportan hechos con intercambio real cuando surja una oportunidad; hasta la mitad pueden ser exchange, al menos un point por bloque. Aprovecha especialmente 4–6 posiciones para cambiar longitud y cadencia. La apertura y el cierre son point. No incluyas información de una posición posterior en la anterior, ni en agenda ni en texto. Solo TEXT se reproduce en contingencia; la agenda es lo que recibirá la IA en directo y el operador la podrá editar. Un respaldo breve es válido si no contiene un punto nuevo; nunca escribas relleno para igualar longitudes. La mayoría de líneas de respaldo empieza directamente por contenido, sin asentimiento inicial ni muletilla repetida entre las dos voces. El intercambio admite una pregunta o una objeción concreta sin necesidad de una fórmula de entrada."""
         for role in ("lead","cohost"):
             wire["segments"][0]["exchanges"][0][role].update(agenda="Contenido obligatorio o asunto de escucha, sin voz ni redacción del respaldo.",agenda_kind="point | exchange")
     if memories:

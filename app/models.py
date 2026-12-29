@@ -48,6 +48,7 @@ class EpisodeRequest(StrictModel):
     cross_episode_memory: bool = False
     adaptive_buffer: bool = True
     conversational_audio: bool = False  # opt-in, backwards-compatible stored episodes
+    natural_turntaking: bool = False  # 1.10: new live turn-taking policy
     podcast_execution: PodcastExecution = "scripted"  # preserve previously approved exact delivery
 
     @model_validator(mode="after")
@@ -204,6 +205,7 @@ class Acting(StrictModel):
 class ListenerCue(StrictModel):
     # An exact excerpt ending at a natural phrase boundary in the main text.
     after_text: clean(1, 240)
+    kind: Literal["reaction","interrupt","overlap"] | None = None
     text: clean(0, 100) = ""
     performance: Acting
     voice: Voice
@@ -254,6 +256,8 @@ class Dialogue(StrictModel):
     camera: Literal["two_shot", "speaker_closeup", "listener_closeup", "wide"]
     listener_cue: ListenerCue | None = None
     vocal_event: Literal["sighs","laughs","inhales"] | None = None
+    floor_after: Literal["hold","handoff"] | None = None
+    filler_trimmed: int = Field(default=0,ge=0,le=10)
     vocal_beats: list[VocalBeat] = Field(default_factory=list,max_length=2)
     sound_design: list[SoundDirection] | None = Field(default=None,max_length=2)
 
@@ -298,7 +302,7 @@ class Interaction(StrictModel):
     error: str | None = None
 
 class TimelineEvent(StrictModel):
-    kind: Literal["speech", "resume", "reaction", "backchannel", "gesture", "pause"]
+    kind: Literal["speech", "resume", "reaction", "backchannel", "cut_in", "gesture", "pause"]
     character: Character
     start_ms: int = Field(ge=0)
     end_ms: int = Field(ge=0)
@@ -387,6 +391,7 @@ class ScriptReference(StrictModel):
     adaptation_note: str = ""
     agenda_kind: Literal["point","exchange"] | None = None
     agenda: str | None = None
+    floor_reassigned: bool = False
     character_fit: Literal["fit","neutralized","not_applicable","not_run"] = "not_run"
     review_latency_ms: int = Field(default=0,ge=0)
     review_input_tokens: int = Field(default=0,ge=0)
@@ -481,6 +486,7 @@ class Turn(StrictModel):
     character_state: dict = Field(default_factory=dict)
     behavior_report: dict = Field(default_factory=dict)
     conversational_audio: bool = False
+    natural_turntaking: bool = False
     audio_render: Literal["single","dialogue","dialogue_fallback"] = "single"
     dialogue_group: str | None = None
     dialogue_join_next: bool = False

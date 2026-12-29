@@ -20,7 +20,8 @@ SCHEMA = {
     "pause_after_ms": "100–2000 (opcional)",
     "vocal_event": "sighs / laughs / inhales, opcional y solo cuando conversational_audio=true",
     "vocal_beats": [{"phrase_start":"inicio EXACTO de una oración posterior a la primera","tone":"tono permitido, opcional"}],
-    "listener_cue": {"after_text": "cita literal intermedia con puntuación", "text": "réplica breve o cadena vacía", "tone": "opcional", "emotion": "opcional", "gesture": "opcional"}
+    "floor_after": "hold / handoff, opcional solo en intercambio libre",
+    "listener_cue": {"kind":"reaction / interrupt / overlap, solo de interaction_options si natural_turntaking", "after_text": "cita literal intermedia con puntuación", "text": "réplica breve o cadena vacía", "tone": "opcional", "emotion": "opcional", "gesture": "opcional"}
 }
 
 
@@ -72,12 +73,23 @@ def decode(data,speaker,context):
     cue=None
     kind=context.get("interaction_kind","none")
     c=mapping(raw.get("listener_cue"))
+    if context.get("organic_turn") and context.get("natural_turntaking") and context.get("interaction_options"):
+        requested=c.get("kind")
+        if isinstance(requested,str) and requested in AUDIBLE and requested in context["interaction_options"]:
+            kind=requested
+        elif requested is not None:
+            kind="none"
+        # Acknowledgments are not substantive interruptions. Respect the
+        # independent cooldown if reaction is no longer available.
+        from .dynamics import backchannel_text
+        if kind in AUDIBLE and isinstance(c.get("text"),str) and backchannel_text(c["text"]):
+            kind="reaction" if "reaction" in context["interaction_options"] else "none"
     excerpt=c.get("after_text");reply=c.get("text","")
     if kind!="none" and isinstance(excerpt,str) and 0<len(excerpt)<=240 and isinstance(reply,str) and len(reply)<=100:
         anchor=anchor_char(text,excerpt)
         max_words=5 if kind=="reaction" else 12
         if anchor is not None and text[:anchor].endswith(excerpt) and (kind not in AUDIBLE or 0<len(reply.split())<=max_words):
-            cue={"after_text":excerpt,"text":reply if kind in AUDIBLE else "",
+            cue={"after_text":excerpt,"kind":kind if context.get("natural_turntaking") and kind in AUDIBLE else None,"text":reply if kind in AUDIBLE else "",
                  "performance":acting({**c,**mapping(c.get("performance"))},genre,listener=True,defaults=ld),
                  "voice":voice({**c,**mapping(c.get("voice"))},genre,other,defaults=ld)}
     beats=[]
@@ -93,6 +105,8 @@ def decode(data,speaker,context):
     # Optional physical reaction, not arbitrary provider markup.
     allowed={"sighs":{"worried","sad","relieved","annoyed"},"laughs":{"amused","happy"},"inhales":{"afraid","surprised","worried"}}
     if not isinstance(event,str) or performance.emotion not in allowed.get(event,set()):event=None
-    return Dialogue(text=text,performance=performance,voice=spoken_voice,listener=listener,vocal_event=event,vocal_beats=sorted(beats,key=lambda x:x["start_char"]),
+    floor=raw.get("floor_after") if context.get("organic_turn") and context.get("natural_turntaking") and context.get("floor_offer") and context.get("phase")=="body" else None
+    if floor not in ("hold","handoff") or text.rstrip().endswith("?"):floor=None
+    return Dialogue(text=text,performance=performance,voice=spoken_voice,listener=listener,vocal_event=event,floor_after=floor,vocal_beats=sorted(beats,key=lambda x:x["start_char"]),
                     sound_design=sound_prompt.decode(raw.get("sound_design"),text) if context.get("sound_enabled") else None,
                     camera=_enum(raw.get("camera"),("two_shot","speaker_closeup","listener_closeup","wide"),"speaker_closeup" if comment else "two_shot"),listener_cue=cue)

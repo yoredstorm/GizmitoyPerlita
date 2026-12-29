@@ -9,7 +9,7 @@ from pathlib import Path
 from datetime import datetime, timezone
 
 from .models import AudienceRecall, CharacterProfile, ProfileSettings
-from .profiles import default_profile, LEGACY_VOICE_IDS, VOICE_IDS, LEGACY_PERSONALITIES
+from .profiles import default_profile, LEGACY_VOICE_IDS, VOICE_IDS, LEGACY_PERSONALITIES, LEGACY_GIZMITO_STYLE
 from . import program_memory, showrunner
 
 def now():
@@ -104,6 +104,8 @@ class Store:
                     settings["voice_id"]=VOICE_IDS[character];changed=True
                 if settings.get("personality")==LEGACY_PERSONALITIES[character]:
                     settings["personality"]=p.settings.personality;changed=True
+                if character=="gizmito" and settings.get("speaking_style")==LEGACY_GIZMITO_STYLE:
+                    settings["speaking_style"]=p.settings.speaking_style;changed=True
                 # New fields only. A customized personality is never overwritten.
                 for field in ("cognition","preferences","positions"):
                     if field not in settings:

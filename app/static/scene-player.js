@@ -23,7 +23,7 @@ function yieldsFloor(events,event){
   return event.channel==="main"&&voiced(events).some(e=>e.channel==="listener"&&e.start_ms>=event.end_ms-1&&e.start_ms-event.end_ms<=200);
 }
 function duckedByListener(events,event){
-  return event.channel==="main"&&voiced(events).some(e=>e.channel==="listener"&&e.kind!=="backchannel"&&overlaps(event,e));
+  return event.channel==="main"&&voiced(events).some(e=>e.channel==="listener"&&!["backchannel","cut_in"].includes(e.kind)&&overlaps(event,e));
 }
 function effectiveLevel(event,events,overlap){
   const level=event.gain*(overlap?MIX_HEADROOM:SOLO_HEADROOM);
@@ -230,6 +230,7 @@ export class ScenePlayer {
       else if(event.kind==="resume")fadeIn=RESUME_FADE;
       else if(event.channel==="listener")fadeIn=LISTENER_IN;
       if(next)fadeOut=0;
+      else if(event.channel==="main"&&voiced(this.events).some(e=>e.kind==="cut_in"&&overlaps(event,e)))fadeOut=.04;
       else if(yieldsFloor(this.events,event))fadeOut=YIELD_FADE;
       else if(event.channel==="listener")fadeOut=LISTENER_OUT;
       fadeIn=Math.min(fadeIn,span/2);fadeOut=Math.min(fadeOut,span/2);
