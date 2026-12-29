@@ -18,6 +18,7 @@ SCHEMA = {
     "pace": "0.75–1.25 (opcional)",
     "energy": "0–1 (opcional)",
     "pause_after_ms": "100–2000 (opcional)",
+    "vocal_event": "sighs / laughs / inhales, opcional y solo cuando conversational_audio=true",
     "vocal_beats": [{"phrase_start":"inicio EXACTO de una oración posterior a la primera","tone":"tono permitido, opcional"}],
     "listener_cue": {"after_text": "cita literal intermedia con puntuación", "text": "réplica breve o cadena vacía", "tone": "opcional", "emotion": "opcional", "gesture": "opcional"}
 }
@@ -88,6 +89,10 @@ def decode(data,speaker,context):
             start=text.find(excerpt)
             if start<=0 or not re.search(r"[.!?…][«»”\"]?\s*$",text[:start]) or any(x["start_char"]==start for x in beats):continue
             beats.append({"start_char":start,"tone":tone})
-    return Dialogue(text=text,performance=performance,voice=spoken_voice,listener=listener,vocal_beats=sorted(beats,key=lambda x:x["start_char"]),
+    event=raw.get("vocal_event") if context.get("conversational_audio") else None
+    # Optional physical reaction, not arbitrary provider markup.
+    allowed={"sighs":{"worried","sad","relieved","annoyed"},"laughs":{"amused","happy"},"inhales":{"afraid","surprised","worried"}}
+    if not isinstance(event,str) or performance.emotion not in allowed.get(event,set()):event=None
+    return Dialogue(text=text,performance=performance,voice=spoken_voice,listener=listener,vocal_event=event,vocal_beats=sorted(beats,key=lambda x:x["start_char"]),
                     sound_design=sound_prompt.decode(raw.get("sound_design"),text) if context.get("sound_enabled") else None,
                     camera=_enum(raw.get("camera"),("two_shot","speaker_closeup","listener_closeup","wide"),"speaker_closeup" if comment else "two_shot"),listener_cue=cue)

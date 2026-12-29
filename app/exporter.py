@@ -63,6 +63,8 @@ def clean_timeline(turn):
     listener=[e for e in events if e.channel=="listener"]
     if not any(a.start_ms<b.end_ms and b.start_ms<a.end_ms for a in main for b in listener):
         return events,turn.timeline_duration_ms
+    if listener and all(e.kind=="backchannel" for e in listener):
+        return events,turn.timeline_duration_ms
     if len(listener)!=1 or not main:
         raise ExportError("La escena superpuesta no tiene una reacción individual válida.")
     cue=listener[0]

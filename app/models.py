@@ -47,6 +47,7 @@ class EpisodeRequest(StrictModel):
     track_playback: bool = False
     cross_episode_memory: bool = False
     adaptive_buffer: bool = True
+    conversational_audio: bool = False  # opt-in, backwards-compatible stored episodes
     podcast_execution: PodcastExecution = "scripted"  # preserve previously approved exact delivery
 
     @model_validator(mode="after")
@@ -153,7 +154,7 @@ class VoicePlan(StrictModel):
     speed: float = Field(ge=0.7, le=1.2)
     use_speaker_boost: bool
     phrase_tags: list[dict] = Field(default_factory=list,max_length=2)
-    delivery_tag: Literal["whispers","nervously","serious","curious","laughs","excited","softly"] | None = None
+    delivery_tag: Literal["whispers","nervously","serious","curious","laughs","excited","softly","sighs","inhales"] | None = None
     output_gain: float = Field(default=1, ge=.3, le=1)
 
     def provider_settings(self):
@@ -252,6 +253,7 @@ class Dialogue(StrictModel):
     listener: Acting
     camera: Literal["two_shot", "speaker_closeup", "listener_closeup", "wide"]
     listener_cue: ListenerCue | None = None
+    vocal_event: Literal["sighs","laughs","inhales"] | None = None
     vocal_beats: list[VocalBeat] = Field(default_factory=list,max_length=2)
     sound_design: list[SoundDirection] | None = Field(default=None,max_length=2)
 
@@ -296,7 +298,7 @@ class Interaction(StrictModel):
     error: str | None = None
 
 class TimelineEvent(StrictModel):
-    kind: Literal["speech", "resume", "reaction", "gesture", "pause"]
+    kind: Literal["speech", "resume", "reaction", "backchannel", "gesture", "pause"]
     character: Character
     start_ms: int = Field(ge=0)
     end_ms: int = Field(ge=0)
@@ -478,6 +480,10 @@ class Turn(StrictModel):
     studio_audience: Literal["off","bookends","live"] = "off"
     character_state: dict = Field(default_factory=dict)
     behavior_report: dict = Field(default_factory=dict)
+    conversational_audio: bool = False
+    audio_render: Literal["single","dialogue","dialogue_fallback"] = "single"
+    dialogue_group: str | None = None
+    dialogue_join_next: bool = False
     oral_delivery: OralDelivery | None = None
     memory_references: list[dict] = Field(default_factory=list,max_length=4)
     editorial_feedback: EditorialRating | None = None

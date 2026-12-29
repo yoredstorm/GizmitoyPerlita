@@ -1,6 +1,6 @@
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.7.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.8.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.9.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.9.0";
 import {OperationProgress} from "./operation-progress.js?v=1.5.0";
 import {AudioMonitor} from "./audio-monitor.js?v=1.7.0";
 const $ = id => document.getElementById(id);
@@ -88,6 +88,7 @@ function refreshControls(){
   const advanceable=!awaiting&&(active||!!pendingAudio());
   $("play").disabled=stationActive()||!advanceable||(busy&&!playing)||previewBusy;
   $("play").textContent=playing?"Ⅱ Pausar":"▶ Automático";
+  for(const id of ["audition-single","audition-joint"])$(id).disabled=previewBusy||busy||!config?.elevenlabs_configured;
   $("step").disabled=stationActive()||!advanceable||busy||playing||previewBusy;
   $("send-comment").disabled=!active||posting;
   $("export").disabled=!episode;
@@ -95,7 +96,7 @@ function refreshControls(){
   $("archive-new").disabled=busy||posting||settingUp;
   $("create").disabled=!!episode||settingUp||!config;
   $("create").textContent=settingUp&&setupAction==="episode"?($("mode").value==="live"&&$("source-mode").value==="podcast"?"Preparando guion con IA…":"Preparando episodio…"):"Preparar episodio →";
-  for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","podcast-rhythm","podcast-execution","audio-create","sound-create","sound-level","audience-mode","fluid-create","memory-create","idea-premise","propose-idea","generate-story"]) $(id).disabled=!!episode||settingUp;
+  for(const id of ["title","guide","mode","source-mode","narrator","source-kind","genre","voice-direction","dynamic-create","turns-per-beat","podcast-rhythm","podcast-execution","audio-create","conversational-audio","sound-create","sound-level","audience-mode","fluid-create","memory-create","idea-premise","propose-idea","generate-story"]) $(id).disabled=!!episode||settingUp;
   $("propose-idea").textContent=settingUp&&setupAction==="idea"?"Proponiendo idea…":"Proponer idea";
   $("generate-story").textContent=settingUp&&setupAction==="story"?"Generando historia…":"Generar historia";
   $("audience-mode").disabled=!!episode||settingUp||!$("sound-create").checked;
@@ -145,8 +146,8 @@ function renderBuffer(){
   $("buffer-heading").textContent=queued?"RESERVA DE EMISIÓN":"PRÓXIMA INTERVENCIÓN";
   $("buffer-chat").hidden=!queued||!b.chat_status||b.chat_status==="idle";
   const reserveError=b.generation_error||b.reserve_audio_error;
-  $("buffer-work").hidden=!queued||(!b.generating_text&&!b.synthesizing&&!reserveError);
-  $("buffer-work").textContent=[b.generating_text?"Texto en preparación":null,b.synthesizing?"Voz: "+b.synthesizing+" en proceso":null,reserveError?"Reserva: "+reserveError:null].filter(Boolean).join(" · ");
+  $("buffer-work").hidden=!queued||(!b.generating_text&&!b.synthesizing&&!reserveError&&!b.dialogue_failures);
+  $("buffer-work").textContent=[b.generating_text?"Texto en preparación":null,b.synthesizing?"Voz: "+b.synthesizing+" en proceso":null,reserveError?"Reserva: "+reserveError:null,b.dialogue_failures?"Toma conjunta no disponible · voz individual":null].filter(Boolean).join(" · ");
   if(queued){
     const chatLabels={pending:"Comentario en espera",preparing:"Preparando respuesta en segundo plano",ready:"Respuesta lista · entra en la próxima pausa",responding:"Atendiendo comentario",voice_error:"Respuesta pendiente de voz"};
     $("buffer-chat").textContent=chatLabels[b.chat_status]||"";
@@ -281,6 +282,7 @@ function renderSourceControls(){
   $("podcast-execution-option").hidden=!podcast;
   const free=$("podcast-execution").value==="organic",autonomous=$("podcast-execution").value!=="scripted";
   $("execution-hint").textContent=free?(mode==="demo"?"Ensayo local: se leerá el respaldo, no se simula una conversación libre. Cambia a IA real.":"Los personajes reciben ideas y hechos, no el libreto. Pueden escuchar, reaccionar brevemente y cambiar de intención. JEV conserva la continuidad; ante fallos se usa el respaldo aprobado."):autonomous?(mode==="demo"?"En ensayo sin IA se usa el guion de respaldo. Cambia a IA real para decisiones autónomas.":"Cada personaje utiliza su ficha vigente para decidir la intención, redactar y actuar. JEV revisa cada adaptación. Usa más tokens y puede tardar más; la pauta aprobada sirve de respaldo."):"Las palabras aprobadas no cambian aunque modifiques las barras; solo cambia la actuación posible. Para escuchar cambios de personalidad en las palabras, elige Podcast autónomo o prepara una pauta nueva.";
+  $("conversational-audio").closest("label").hidden=!(podcast&&free);
   const rhythm=$("podcast-rhythm").value;
   $("rhythm-hint").textContent=rhythm==="classic"?"Dos intervenciones principales por bloque.":rhythm==="dynamic"?"Cuatro réplicas ágiles por bloque. Se generan por lotes cuando hace falta.":"Seis réplicas por bloque para explorar más ideas; aumenta el número de síntesis de voz.";
   $("narrator-label").textContent=podcast?"Conductor principal · ambos conversan":"Narrador principal";
@@ -589,11 +591,11 @@ function renderStage(){
   $("metric-scenes").textContent=episode?.metrics.interaction_turns||0;
   const active=sceneSounding?scene.active:[];
   const voiced=active.filter(e=>e.channel);
-  const floor=voiced.find(e=>e.channel==="listener")||voiced[0];
+  const floor=voiced.find(e=>e.channel==="listener"&&e.kind!=="backchannel")||voiced.find(e=>e.channel==="main")||voiced[0];
   const side=active.find(e=>e.channel==="listener"||e.kind==="gesture"||e.kind==="pause");
-  const cueEnd=last?.timeline?.find(e=>e.channel==="listener")?.end_ms;
+  const cueEnd=last?.timeline?.find(e=>e.channel==="listener"&&e.kind!=="backchannel")?.end_ms;
   const resumed=active.some(e=>e.kind==="resume")||(sceneSounding&&cueEnd!=null&&scene.position*1000>=cueEnd&&!voiced.some(e=>e.channel==="listener"));
-  const state=side?interactionNames[last?.interaction?.kind]:resumed?"Narración retomada":sceneSounding?"Narración":last?.interaction?interactionNames[last.interaction.kind]:"Sin escena";
+  const state=side?.kind==="backchannel"?"Escucha activa · ambas voces":side?interactionNames[last?.interaction?.kind]:resumed?"Narración retomada":sceneSounding?"Narración":last?.interaction?interactionNames[last.interaction.kind]:"Sin escena";
   const productionCue=sceneSounding?(last?.sound_cues||[]).find(c=>["opening","closing"].includes(c.production)&&scene.position*1000>=c.start_ms&&scene.position*1000<c.start_ms+c.duration_ms):null;
   $("scene-now").textContent=productionCue&&!floor?(productionCue.production==="opening"?"Bienvenida · público simulado":"Despedida · público simulado"):state||"En espera";
   const activeSounds=sceneSounding?scene.cueTelemetry.filter(t=>scene.cueState(t)==="signal").map(t=>t.cue):[];
@@ -605,7 +607,7 @@ function renderStage(){
   $("metric-sounds").textContent=episode?.metrics.sound_ready??0;
   for(const name of ["gizmito","perlita"]){
     const isSpeaker=last?.speaker===name;
-    const audible=sceneSounding?floor?.character===name:isSpeaker&&sounding;
+    const audible=sceneSounding?voiced.some(e=>e.character===name):isSpeaker&&sounding;
     $("host-"+name).classList.toggle("speaking",!!audible||(!sounding&&!!isSpeaker&&episode?.status!=="finished"));
     $("host-"+name).classList.toggle("audio-playing",!!audible);
     const reaction=active.find(e=>e.character===name);
@@ -616,9 +618,10 @@ function renderStage(){
   if(productionCue&&!floor&&productionCue.production==="opening"){
     line.append(el("span","Apertura del programa"),el("p","Aplausos de bienvenida · público simulado"));
   }else if(last){
-    const reacting=side&&side.channel==="listener";
+    const reacting=side&&side.channel==="listener"&&side.kind!=="backchannel";
     const text=reacting?last.interaction.text:sceneSounding&&last.interaction?(resumed?textSlice(last.dialogue.text,last.interaction.after_char).trim():last.dialogue.text):last.dialogue.text;
     line.append(el("span",reacting?hostName(last.interaction.character)+" · "+interactionNames[last.interaction.kind]:hostName(last.speaker)+" · "+actions[last.action]),el("p",text));
+    if(side?.kind==="backchannel")line.append(el("span",hostName(side.character)+" · "+last.interaction.text,"hint"));
   }
   else line.append(el("span",episode?"Pauta preparada":"La cabina está lista."),el("p",episode?"Inicia el modo automático o avanza turno a turno.":"Prepara el episodio para escuchar o leer la conversación."));
 }
@@ -730,7 +733,10 @@ function renderInspector(){
     parent.append(signal("Efectos",turn.sound_cues?.length?turn.sound_cues.map(c=>soundNames[c.category]||c.category).join(" + "):"Silencio"));
     if(turn.sound_policy_version==="scene_v2"&&sr)parent.append(signal("Mezcla natural",(sr.overlay_count||0)+" capas · "+(sr.carried_count||0)+" continuadas"),signal("Pausa dramática añadida",(sr.inserted_silence_ms||0)+" ms"));
   }
-  if(turn.oral_delivery){const o=turn.oral_delivery,labels={quick:"Réplica",handoff:"Cesión de palabra",develop:"Desarrollo",reflection:"Reflexión",suspense:"Suspenso",closing:"Cierre"};parent.append(signal("Ritmo oral",(labels[o.kind]||o.kind)+" · "+o.pause_ms+" ms"),signal("Motivo de pausa",o.reason));}
+  if(turn.audio_render==="dialogue")parent.append(signal("Síntesis","Toma conjunta"+(turn.dialogue_join_next?" · transición incorporada":"")),signal("Ajustes acústicos","Interpretación del modelo conjunto; parámetros individuales no aplicados por la API."));
+  if(turn.audio_render==="dialogue_fallback")parent.append(signal("Síntesis","Respaldo individual · toma conjunta no disponible"));
+  if(turn.timeline?.some(e=>e.kind==="backchannel"))parent.append(signal("Escucha","Reacción suave superpuesta"));
+  if(turn.oral_delivery){const o=turn.oral_delivery,labels={quick:"Réplica",handoff:"Cesión de palabra",develop:"Desarrollo",reflection:"Reflexión",suspense:"Suspenso",closing:"Cierre"};parent.append(signal("Ritmo oral",(labels[o.kind]||o.kind)+" · "+(turn.dialogue_join_next?"pausa de la toma":o.pause_ms+" ms")),signal("Motivo de pausa",o.reason));}
   if(turn.voice_plan?.delivery_tag)parent.append(signal("Actuación vocal",turn.voice_plan.delivery_tag+" · "+turn.voice_plan.model_id));
   if(turn.script)parent.append(signal("Punto editorial",turn.script.segment_index+"."+turn.script.line_index+" · v"+turn.script.revision),signal("Entrega",scriptDeliveryNames[turn.script.delivery]||"Guion"));
   if(turn.decision.intent)parent.append(signal("Intención propia",(intentNames[turn.decision.intent]||turn.decision.intent)+(turn.decision.intent_confidence==null?"":" · "+Math.round(turn.decision.intent_confidence*100)+"%")));
@@ -1068,7 +1074,7 @@ $("plan-use-ai").addEventListener("click",()=>{
 $("setup").addEventListener("submit",async e=>{
   e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;setupAction="episode";refreshControls();
   try{
-    const next=await trackedApi($("source-mode").value==="podcast"?"Preparar guion":"Preparar episodio","/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value,fluid_dialogue:$("fluid-create").checked,sound_enabled:$("sound-create").checked,sound_level:Number($("sound-level").value)/100,audience_mode:$("audience-mode").value,cross_episode_memory:$("memory-create").checked,track_playback:true});
+    const next=await trackedApi($("source-mode").value==="podcast"?"Preparar guion":"Preparar episodio","/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value,conversational_audio:$("source-mode").value==="podcast"&&$("podcast-execution").value==="organic"&&$("conversational-audio").checked,fluid_dialogue:$("fluid-create").checked,sound_enabled:$("sound-create").checked,sound_level:Number($("sound-level").value)/100,audience_mode:$("audience-mode").value,cross_episode_memory:$("memory-create").checked,track_playback:true});
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
   }catch(error){showError(error);}finally{settingUp=false;setupAction=null;refreshControls();}
 });
@@ -1097,7 +1103,7 @@ function newEpisode(){
   if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();episode=null;selected=null;followLatest=true;showAlignment=false;
   sessionStorage.removeItem("gp-episode");sessionStorage.removeItem("podcast-episode");
   if(config)$("mode").value=config.live_available?"live":"demo";
-  $("memory-create").checked=true;
+  $("memory-create").checked=true;$("conversational-audio").checked=true;
   $("setup-panel").open=true;render();switchView("studio");clearError();
 }
 $("new").addEventListener("click",newEpisode);$("archive-new").addEventListener("click",newEpisode);
@@ -1376,6 +1382,25 @@ async function loadProfiles(){
   catch(error){showError(error);}
 }
 
+for(const method of ["single","joint"]){
+  const audio=$("audition-audio-"+method);
+  audio.addEventListener("playing",()=>{stopAuto();for(const other of document.querySelectorAll(".profile-preview-audio"))if(other!==audio)other.pause();});
+  $("audition-"+method).addEventListener("click",async()=>{
+    if(previewBusy||busy||!config?.elevenlabs_configured)return;
+    stopAuto();pausePreviews();previewBusy=true;refreshControls();
+    $("audition-single").disabled=$("audition-joint").disabled=true;
+    const status=$("audition-status");status.textContent="Generando "+(method==="single"?"A · voces separadas":"B · diálogo conjunto")+"…";
+    try{
+      const blob=await api("/studio/dialogue-preview?method="+method,"POST",undefined,true);
+      const key="dialogue-"+method;if(previewUrls.has(key))URL.revokeObjectURL(previewUrls.get(key));
+      const url=URL.createObjectURL(blob);previewUrls.set(key,url);audio.src=url;audio.hidden=false;
+      status.textContent=(method==="single"?"A":"B")+" · listo. Los audios aparecen en orden A, B.";
+      try{await audio.play();}catch{}
+    }catch(error){status.textContent="No se pudo generar la opción "+(method==="single"?"A":"B")+": "+error.message;}
+    finally{previewBusy=false;$("audition-single").disabled=$("audition-joint").disabled=false;refreshControls();}
+  });
+}
+
 // Audience memory
 function renderViewers(){
   const parent=$("viewers");parent.replaceChildren();const q=$("viewer-search").value.trim().toLowerCase();
@@ -1456,7 +1481,7 @@ $("program-memory-form").addEventListener("submit",e=>{e.preventDefault();loadPr
 $("program-memory-mode").addEventListener("change",loadProgramMemory);
 
 function loadSetup(c){
-$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";$("podcast-rhythm").value=c.podcast_rhythm||"classic";$("podcast-execution").value=c.podcast_execution||"scripted";$("fluid-create").checked=!!c.fluid_dialogue;$("sound-create").checked=!!c.sound_enabled;$("audience-mode").value=c.audience_mode||"off";$("sound-level").value=Math.round((c.sound_level??1)*100);$("sound-level-value").textContent=$("sound-level").value+"%";$("memory-create").checked=!!c.cross_episode_memory;
+$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";$("podcast-rhythm").value=c.podcast_rhythm||"classic";$("podcast-execution").value=c.podcast_execution||"scripted";$("conversational-audio").checked=!!c.conversational_audio;$("fluid-create").checked=!!c.fluid_dialogue;$("sound-create").checked=!!c.sound_enabled;$("audience-mode").value=c.audience_mode||"off";$("sound-level").value=Math.round((c.sound_level??1)*100);$("sound-level-value").textContent=$("sound-level").value+"%";$("memory-create").checked=!!c.cross_episode_memory;
 }
 async function openEpisode(id){
   if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();clearError();

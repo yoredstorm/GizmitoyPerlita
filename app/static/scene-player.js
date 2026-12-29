@@ -23,7 +23,7 @@ function yieldsFloor(events,event){
   return event.channel==="main"&&voiced(events).some(e=>e.channel==="listener"&&e.start_ms>=event.end_ms-1&&e.start_ms-event.end_ms<=200);
 }
 function duckedByListener(events,event){
-  return event.channel==="main"&&voiced(events).some(e=>e.channel==="listener"&&overlaps(event,e));
+  return event.channel==="main"&&voiced(events).some(e=>e.channel==="listener"&&e.kind!=="backchannel"&&overlaps(event,e));
 }
 function effectiveLevel(event,events,overlap){
   const level=event.gain*(overlap?MIX_HEADROOM:SOLO_HEADROOM);

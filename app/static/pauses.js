@@ -2,6 +2,7 @@
 const SHORT_ACTIONS=new Set(["banter","answer_comment","comment_followup"]);
 
 export function turnPauseMs(turn){
+  if(turn?.dialogue_join_next)return 0;
   if(turn?.oral_delivery) return turn.oral_delivery.pause_ms;
   let pause=turn?.dialogue?.voice?.pause_after_ms||450;
   if(SHORT_ACTIONS.has(turn?.action))pause=Math.min(pause,280);

@@ -22,11 +22,11 @@ from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
-from . import providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral
+from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.8.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.9.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -250,6 +250,41 @@ async def preview(character: Character, settings: ProfileSettings | None = None,
     except speech.SpeechError as e:
         raise HTTPException(e.status,str(e)) from None
     return Response(content=result.mp3,media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
+
+# An explicit, billable audition. Keep wording, voice IDs and model equal.
+audition_lock=asyncio.Semaphore(1)
+@app.post("/api/studio/dialogue-preview")
+async def dialogue_preview(method: Literal["single","joint"]):
+    if audition_lock.locked():raise HTTPException(409,"Ya hay una comparación en curso.")
+    profiles=get_store().profiles()
+    lines=[
+        ("gizmito","A ver… ¿escuchaste ese ruido detrás de la puerta?"),
+        ("perlita","Ajá. Era tu plato, pues. ¿Qué pensabas que era?"),
+        ("gizmito","No, no… bueno, por un segundo pensé que había alguien."),
+        ("perlita","¡Ay, Gizmito! Tú sí que tienes imaginación."),
+    ]
+    items=[]
+    for character,text in lines:
+        plan=voice_plan(profiles[character],Voice(tone="warm",pace=1,pitch="normal",energy=.60,pause_after_ms=350),
+                        Acting(emotion="neutral",intensity=.45,gesture="idle",look_at="other_host",ears="neutral",tail="slow"),
+                        "casual",True,natural=True,continuous=True)
+        # This expressly requested preview uses the same compatible expressive
+        # model for both approaches, even if a profile normally opts out.
+        if ELEVENLABS_EXPRESSIVE_MODEL not in dialogue_audio.MODELS:
+            raise HTTPException(422,"Configura eleven_v4 o eleven_v3 como modelo expresivo para la comparación.")
+        plan=plan.model_copy(update={"model_id":ELEVENLABS_EXPRESSIVE_MODEL})
+        items.append((text,plan))
+    async with audition_lock:
+        try:
+            if method=="joint":
+                result=await dialogue_audio.synthesize(items,split=False)
+                mp3=result.audio
+            else:
+                clips=[]
+                for text,plan in items:clips.append(await speech.synthesize(text,plan))
+                mp3=await asyncio.to_thread(dialogue_audio.join_separate,clips)
+        except speech.SpeechError as exc:raise HTTPException(exc.status,str(exc)) from None
+    return Response(content=mp3,media_type="audio/mpeg",headers={"Cache-Control":"no-store"})
 
 # Same situations for both hosts; use the draft settings without persisting them.
 PERSONALITY_SCENARIOS={

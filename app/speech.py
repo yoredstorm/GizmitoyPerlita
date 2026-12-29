@@ -80,12 +80,7 @@ def measure_loudness(mp3):
         return round(level,2),round(max(.1,gain),4)
     except (OSError,ValueError,subprocess.TimeoutExpired):return None,1
 
-async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
-    key=os.getenv("ELEVENLABS_API_KEY")
-    if not key:
-        raise SpeechError("Configura ELEVENLABS_API_KEY en el servidor.",503)
-    start=perf_counter()
-    url=f"https://api.elevenlabs.io/v1/text-to-speech/{plan.voice_id}/with-timestamps"
+def render_text(text,plan):
     prefix=f"[{plan.delivery_tag}] " if plan.delivery_tag and plan.model_id in {"eleven_v4","eleven_v4_turbo","eleven_v3"} else ""
     rendered=prefix+text
     # Inline direction tags add acting changes without another synthesis call.
@@ -105,6 +100,15 @@ async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
         piece=text[pos:];parts.append(piece);indices.extend(range(offset,offset+len(piece)))
         rendered=prefix+"".join(parts)
     else:indices=list(range(len(prefix),len(prefix)+len(text)))
+    return rendered,indices,prefix,selected
+
+async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
+    key=os.getenv("ELEVENLABS_API_KEY")
+    if not key:
+        raise SpeechError("Configura ELEVENLABS_API_KEY en el servidor.",503)
+    start=perf_counter()
+    url=f"https://api.elevenlabs.io/v1/text-to-speech/{plan.voice_id}/with-timestamps"
+    rendered,indices,prefix,selected=render_text(text,plan)
     payload={"text":rendered,"model_id":plan.model_id,"voice_settings":plan.provider_settings()}
     try:
         async with httpx.AsyncClient(timeout=60,follow_redirects=False) as client:

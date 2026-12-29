@@ -9,7 +9,8 @@ import copy
 import logging
 from time import perf_counter, monotonic
 
-from . import dynamics, providers, speech, media_identity
+from . import dynamics, providers, speech, media_identity, dialogue_audio
+from .playback import effective_turn_pause
 from .director import Episode, PreparedTurn
 from .profiles import default_profiles
 
@@ -36,6 +37,9 @@ class ProgramBuffer:
         self.producer=None
         self.chat_task=None
         self.audio_jobs={}
+        self.dialogue_disabled=False
+        self.pair_waits={}
+        self.dialogue_failures=0
         self.error=None
         self.chat_retry_at=0.
         self.closed=False
@@ -88,7 +92,7 @@ class ProgramBuffer:
             t=draft.turn;count+=1
             seconds+=(t.timeline_duration_ms/1000 if t.timeline_duration_ms is not None else
                       t.audio.duration_seconds if t.audio else max(1,len(t.dialogue.text.split())*.4))
-            seconds+=(t.oral_delivery.pause_ms if t.oral_delivery else t.dialogue.voice.pause_after_ms)/1000
+            seconds+=effective_turn_pause(t)/1000
         return count,round(seconds,1)
 
     def chat_ready(self):
@@ -163,7 +167,8 @@ class ProgramBuffer:
                 "preload_reaction_url":f"/api/episodes/{e.id}/buffer/assets/{media_id}/reaction" if media_id and head.reaction_mp3 else None,
                 "chat_status":chat_status,"chat_ready_turns":sum(self.ready(d) for _,d in self.chat),
                 "generation_error":self.error,"reserve_audio_error":next((d.audio_error for _,d in self.main if d.audio_error),None),"generating_text":bool(self.producer and not self.producer.done()),
-                "synthesizing":len(self.audio_jobs)}
+                "synthesizing":len(self.audio_jobs),"dialogue_failures":self.dialogue_failures,
+                "dialogue_available":not self.dialogue_disabled}
 
     def versions(self):
         return {k:p.version for k,p in (self.ep.store.profiles() if self.ep.store else default_profiles()).items()}
@@ -183,6 +188,9 @@ class ProgramBuffer:
                 break
             n+=1
         stale=self.main[n:];self.main=self.main[:n];self.drop(stale)
+        for key,_ in stale:
+            timer=self.pair_waits.pop(key,None)
+            if timer:timer.cancel()
         if self.chat:
             cid=self.chat[0][1].turn.comment_id
             c=next((c for c in e.comments if c.id==cid),None)
@@ -228,7 +236,71 @@ class ProgramBuffer:
 
     def _audio(self,key,draft):
         if not self.ep.request.audio_enabled or self.ready(draft) or draft.audio_error or key in self.audio_jobs or len(self.audio_jobs)>=2:return
+        if not self.dialogue_disabled and self.ep.request.conversational_audio and key.startswith("m:") and dialogue_audio.eligible(draft.turn):
+            t=draft.turn;s=t.script
+            first=s.line_index if s.line_index%2 else s.line_index-1
+            a=f"m:{s.segment_index:02}:{first:02}";b=f"m:{s.segment_index:02}:{first+1:02}"
+            entries=dict(self.main)
+            left,right=entries.get(a),entries.get(b)
+            count,seconds=self.reserve()
+            urgent=self.started and count<2 and seconds<LOW_SECONDS
+            if not urgent and left and right and all(dialogue_audio.eligible(d.turn) and not self.ready(d) and not d.audio_error for d in (left,right)) and a not in self.audio_jobs and b not in self.audio_jobs and left.turn.speaker!=right.turn.speaker and left.turn.voice_plan.model_id==right.turn.voice_plan.model_id:
+                # Reserve both slots; do not race independent synthesis.
+                if self.audio_jobs:return
+                timer=self.pair_waits.pop(a,None)
+                if timer:timer.cancel()
+                job=asyncio.create_task(self._synthesize_pair(a,left,b,right))
+                self.audio_jobs[a]=self.audio_jobs[b]=job
+                return
+            if key==a and right is None and b in self.keys_remaining() and not self.error:
+                if not urgent:
+                    if a not in self.pair_waits:
+                        self.pair_waits[a]=asyncio.get_running_loop().call_later(12,self.kick)
+                        return
+                    if not self.pair_waits[a].when()<=asyncio.get_running_loop().time():return
+        timer=self.pair_waits.pop(key,None)
+        if timer:timer.cancel()
         self.audio_jobs[key]=asyncio.create_task(self._synthesize(key,draft))
+
+    async def _synthesize_pair(self,a,left,b,right):
+        start=perf_counter()
+        entries=[(a,left),(b,right)]
+        try:
+            async with self.ep.audio_slots:
+                take=await dialogue_audio.synthesize([(d.turn.dialogue.text,d.turn.voice_plan) for _,d in entries])
+            if not all(self._contains(k,d) and d.profile_versions==self.versions() for k,d in entries):
+                self.prune()
+                return
+            if len(take.clips)!=2:raise speech.SpeechError("Toma conjunta incompleta.")
+            elapsed=round((perf_counter()-start)*1000)
+            copies=[]
+            group=f"{self.ep.plan.revision}:{a}"
+            for i,((k,d),clip) in enumerate(zip(entries,take.clips)):
+                new=copy.copy(d);new.turn=d.turn.model_copy(deep=True)
+                t=new.turn
+                t.audio_render="dialogue";t.dialogue_group=group;t.dialogue_join_next=i==0
+                dynamics.attach_scene(self.ep.id,t,dynamics.SceneAudio(clip))
+                new.mp3=clip.mp3;new.alignment=clip.alignment;new.audio_error=None
+                t.preparation_ms=(t.preparation_ms or 0)+elapsed
+                copies.append((k,new))
+            # Both clips become durable/visible together, before either is emitted.
+            self.save(copies)
+            for (_,d),(_,new) in zip(entries,copies):d.__dict__.update(new.__dict__)
+            self.voice_latency_ms=elapsed
+            duration=sum(c.duration for c in take.clips)
+            ratio=elapsed/max(1000,duration*1000)
+            self.production_ratio=round(ratio if self.production_ratio is None else .25*ratio+.75*self.production_ratio,3)
+        except asyncio.CancelledError:raise
+        except Exception:
+            log.warning("Diálogo conjunto no disponible; se utilizará voz individual.",exc_info=True)
+            self.dialogue_disabled=True
+            self.dialogue_failures+=1
+            for k,d in entries:
+                if self._contains(k,d):d.turn.audio_render="dialogue_fallback"
+        finally:
+            for k,_ in entries:
+                if self.audio_jobs.get(k) is asyncio.current_task():self.audio_jobs.pop(k,None)
+            if not self.closed:self.kick()
 
     async def _synthesize(self,key,draft):
         start=perf_counter()
@@ -290,6 +362,8 @@ class ProgramBuffer:
 
     def close(self):
         self.active=False;self.closed=True
+        for timer in self.pair_waits.values():timer.cancel()
+        self.pair_waits.clear()
         for task in [self.producer,self.chat_task,*self.audio_jobs.values()]:
             if task and not task.done():task.cancel()
 
@@ -341,14 +415,16 @@ class ProgramBuffer:
                 draft.turn.prefetched=True;draft.turn.preparation_ms=round((perf_counter()-start)*1000)
                 self.text_latency_ms=draft.turn.preparation_ms
                 key=expected[0];self.save([(key,draft)]);self.main.append((key,draft))
-                if self.active and self.ep.request.prefetch_enabled:self._audio(key,draft)
+                if self.active and self.ep.request.prefetch_enabled:self.kick()
                 self.kick_chat()
         except asyncio.CancelledError:raise
         except providers.ProviderError as exc:self.error=str(exc)
         except Exception:
             log.exception("Error de producción de reserva")
             self.error="No se pudo preparar la siguiente intervención de la reserva."
-        finally:self.producer=None
+        finally:
+            self.producer=None
+            if self.active and self.error:self.kick()
 
     def kick_chat(self):
         e=self.ep

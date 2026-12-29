@@ -704,7 +704,7 @@ def _insert_rest(turn,at,ms):
             events.append(e.model_copy(update={"kind":"resume","start_ms":at+ms,"end_ms":e.end_ms+ms,
                                                  "source_start_ms":e.source_start_ms+at-e.start_ms}))
         else:events.append(e.model_copy(update={"end_ms":e.end_ms+ms}))
-    # The main and listener lanes remain independent and never overlap.
+    # The main and listener lanes remain independent; callers avoid rests inside listener speech.
     events.append(TimelineEvent(kind="pause",character=turn.speaker,start_ms=at,end_ms=at+ms))
     turn.timeline=sorted(events,key=lambda e:e.start_ms)
     turn.timeline_duration_ms=(turn.timeline_duration_ms or 0)+ms
@@ -876,7 +876,7 @@ def place(turn,alignment,previous=(),final=False):
             total=min(cue.duration_ms,soundmix.OVERLAY_MAX_MS)
             tail=_pause(turn) if turn.action in NARRATIVE_ACTIONS else 0
             span=min(total,max(0,turn.timeline_duration_ms+tail-at))
-            cue.remaining_ms=max(0,total-span) if cue.mix_mode=="overlay" and tail else 0
+            cue.remaining_ms=max(0,total-span) if cue.mix_mode=="overlay" and (tail or getattr(turn,"dialogue_join_next",False)) else 0
             cue.fade_in_ms=50 if cue.bed else 30
             cue.fade_out_ms=85 if cue.remaining_ms else 220 if cue.production=="reaction" or cue.bed else 100
         else:

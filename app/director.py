@@ -593,6 +593,7 @@ class Episode:
         comment=candidate if action in {"answer_comment","comment_followup"} else None
         context=self.context(comment,reveal_story=action=="narrate")
         context["action"]=action
+        context["conversational_audio"]=self.is_organic and self.request.conversational_audio
         context["interaction_kind"]=decision.interaction
         if decision.direction:context["conversational_direction"]=decision.direction
         if self.request.sound_enabled:context["sound_intent"]=decision.sound_intent
@@ -735,6 +736,7 @@ class Episode:
         turn=Turn(
             schema_version="1.4" if self.is_podcast else "1.3" if self.is_story else "1.2" if self.request.dynamic_enabled else "1.1",
             genre=self.request.genre,interaction=interaction,story=source_ref,script=script_ref,
+            conversational_audio=self.is_organic and self.request.conversational_audio,
             index=len(self.turns)+1,speaker=speaker,listener_character=other,
             action=action,beat_index=min(self.cursor,len(self.beats)-1),
             comment_id=comment.id if comment else None,dialogue=generated.dialogue,decision=decision,
@@ -749,6 +751,10 @@ class Episode:
             memory_references=[{k:r[k] for k in ("episode_id","title","first_turn","last_turn","source_kind","reference_id") if k in r}
                                for r in context.get("program_memories",[])
                                if not self.is_podcast or (script_ref and line.memory_ref and r.get("reference_id")==line.memory_ref)][:4])
+        if turn.conversational_audio and self.request.voice_direction=="expressive" and profiles[speaker].settings.voice.adapt_emotion and profiles[speaker].settings.voice.dramatic_intensity>0 and turn.dialogue.vocal_event and turn.voice_plan.model_id in {"eleven_v3","eleven_v4","eleven_v4_turbo"}:
+            tags={"sighs","laughs","inhales"}
+            if not any(t.voice_plan and t.voice_plan.delivery_tag in tags for t in self.turns[-3:]):
+                turn.voice_plan=turn.voice_plan.model_copy(update={"delivery_tag":turn.dialogue.vocal_event})
         if turn.behavior_report:
             turn.behavior_report["selected_intent"]=decision.intent
             turn.behavior_report["interaction_result"]=interaction.kind if interaction else "none"

@@ -1,11 +1,13 @@
 """Bounded, sample-timed dialogue scenes. The director owns narrative order.
 
 One listener cue per main turn, never on audience answers or bookends.
-Spoken listener cues take the floor: the narrator yields, the listener
-speaks alone, then the same MP3 resumes at the phrase anchor.
+Substantive listener cues take the floor; opt-in short acknowledgment
+clips can instead overlay the uninterrupted narrator at a safe anchor.
 """
 import asyncio
 import re
+import unicodedata
+from collections import OrderedDict
 from dataclasses import dataclass
 from . import speech
 from .models import Interaction, TimelineEvent
@@ -24,6 +26,40 @@ AUDIBLE = {"interrupt", "reaction", "overlap"}
 # same breath as newly built turn-taking scenes.
 YIELD_LEAD_MS = 90
 YIELD_TAIL_MS = 130
+BACKCHANNELS={"aja","si","si si","mmm","mm","uhm","hmm","ya","claro","uf","uy","ah","ah ya","oh","ok","okay"}
+BACKCHANNEL_MAX_MS=850
+_cache=OrderedDict()
+_cache_pending={}
+
+def backchannel_text(text):
+    text=unicodedata.normalize("NFD",text.lower())
+    text="".join(c for c in text if not unicodedata.combining(c))
+    return " ".join(re.findall(r"[a-z]+",text)) in BACKCHANNELS
+
+async def cached_reaction(text,plan,slots):
+    # Exact voice + settings + wording; bounded process-local cache, no advance spending.
+    key=(plan.voice_id,plan.model_dump_json(),text)
+    if key in _cache:
+        _cache.move_to_end(key)
+        return _cache[key]
+    async def create():
+        async with slots:
+            result=await speech.synthesize(text,plan)
+        if result.duration*1000<=BACKCHANNEL_MAX_MS:
+            _cache[key]=result
+            same=[k for k in _cache if k[0]==plan.voice_id]
+            for k in same[:-12]:_cache.pop(k,None)
+            while len(_cache)>24:_cache.popitem(last=False)
+        return result
+    if key not in _cache_pending:
+        task=asyncio.create_task(create())
+        _cache_pending[key]=task
+        def done(t):
+            if _cache_pending.get(key) is t:_cache_pending.pop(key,None)
+            if not t.cancelled():t.exception()
+        task.add_done_callback(done)
+    return await asyncio.shield(_cache_pending[key])
+
 
 def options(request, turns, listener):
     if not request.dynamic_enabled:
@@ -35,7 +71,8 @@ def options(request, turns, listener):
     settings = listener.settings.interaction
     result = ["none", "nonverbal"]
     if settings.interruptions>0 and (settings.curiosity >= .2 or settings.fear_sensitivity >= .5):
-        result.append("reaction")
+        if not (getattr(request,"conversational_audio",False) and request.source_mode=="podcast" and request.podcast_execution=="organic" and any(t.interaction and t.interaction.kind=="reaction" for t in turns[-2:])):
+            result.append("reaction")
     propensity = .6*settings.interruptions + .4*settings.impulsiveness
     # Low interruption tendency is an independent restraint, even when
     # impulsiveness is high and patience is low. A short reaction may still
@@ -140,6 +177,16 @@ def timeline(turn, main, reaction=None):
         events.append(cue_event("gesture",at,min(length,at+700)))
     elif i.kind in AUDIBLE:
         d=max(1,round(reaction.duration*1000))
+        if getattr(turn,"conversational_audio",False) and i.kind=="reaction" and backchannel_text(i.text):
+            start=max(0,at-100)
+            if d<=BACKCHANNEL_MAX_MS and start+d<=length-80:
+                cue=cue_event("backchannel",start,start+d,"listener")
+                cue.gain=round(cue.gain*.4,4)
+                i.status="ready"
+                return [main_event(0,length),cue],length
+            # A late acknowledgment is optional, not a reason to stop the host.
+            i.status="degraded";i.error="Se omitió una señal de escucha demasiado larga o sin espacio seguro."
+            return events,length
         resume=at+YIELD_LEAD_MS+d+YIELD_TAIL_MS
         events=[main_event(0,at),cue_event("reaction",at+YIELD_LEAD_MS,at+YIELD_LEAD_MS+d,"listener"),
                 main_event(resume,resume+length-at,at,kind="resume")]
@@ -168,7 +215,10 @@ async def synthesize_scene(turn, slots):
     # independent clip; no more than one additional billable call per scene.
     main_task=render(turn.dialogue.text,turn.voice_plan)
     if cue and cue.kind in AUDIBLE and cue.voice_plan:
-        main,reaction=await asyncio.gather(main_task,render(cue.text,cue.voice_plan),return_exceptions=True)
+        reaction_task=(cached_reaction(cue.text,cue.voice_plan,slots)
+                       if getattr(turn,"conversational_audio",False) and cue.kind=="reaction" and backchannel_text(cue.text)
+                       else render(cue.text,cue.voice_plan))
+        main,reaction=await asyncio.gather(main_task,reaction_task,return_exceptions=True)
         if isinstance(main,BaseException):raise main
         if isinstance(reaction,speech.SpeechError):
             cue.error=str(reaction);reaction=None
