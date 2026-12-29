@@ -1,6 +1,6 @@
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.10.1";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.10.1";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.11.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.11.0";
 import {OperationProgress} from "./operation-progress.js?v=1.5.0";
 import {AudioMonitor} from "./audio-monitor.js?v=1.7.0";
 const $ = id => document.getElementById(id);
@@ -563,7 +563,8 @@ function renderGuide(){
   if(planProgress){
     storyProgress.append(el("strong",planProgress.lines_delivered+" / "+planProgress.lines_total+(episode.config.podcast_execution!=="scripted"?" puntos recorridos":" líneas del guion")),el("span","Gizmito: "+planProgress.gizmito_lines+" · Perlita: "+planProgress.perlita_lines));
     if(episode.config.podcast_execution!=="scripted")storyProgress.append(el("span",(episode.config.podcast_execution==="organic"?"Libres: ":"Autónomas: ")+(planProgress.autonomous_lines||0)+" · Respaldo: "+(planProgress.fallback_lines||0)));
-    if(episode.config.natural_turntaking)storyProgress.append(el("span","Entradas anticipadas: "+(planProgress.cut_ins||0)+" · palabra conservada: "+(planProgress.floor_holds||0)+" · muletillas recortadas: "+(planProgress.filler_trimmed||0)));
+    if(episode.config.natural_turntaking)storyProgress.append(el("span","Entradas anticipadas: "+(planProgress.cut_ins||0)+" · palabra conservada: "+(planProgress.floor_holds||0)+" · devueltas: "+(planProgress.floor_returns||0)+" · muletillas recortadas: "+(planProgress.filler_trimmed||0)));
+    if(episode.config.podcast_execution==="organic")storyProgress.append(el("span","Complicidad: "+(planProgress.spark_used||0)+" / "+(planProgress.spark_offers||0)+" oportunidades · JEV: "+(planProgress.spark_confirmed||0)+" · recuerdos retomados: "+(planProgress.spark_callbacks||0)));
   }
   if(progress){
     const percent=Math.round(100*progress.source_chars_delivered/Math.max(1,progress.source_chars_total));
@@ -739,7 +740,12 @@ function renderInspector(){
   if(turn.audio_render==="dialogue_fallback")parent.append(signal("Síntesis","Respaldo individual · toma conjunta no disponible"));
   if(turn.timeline?.some(e=>e.kind==="backchannel"))parent.append(signal("Escucha","Reacción suave superpuesta"));
   if(turn.timeline?.some(e=>e.kind==="cut_in"))parent.append(signal("Interrupción","Entrada anticipada · cede y retoma la palabra"));
-  if(turn.script?.floor_reassigned)parent.append(signal("Turno libre","Conservó la palabra para aportar otra idea"));
+  if(turn.script?.floor_reassigned)parent.append(signal("Turno libre",turn.script.floor_role==="return"?"Devolución al otro presentador":"Conservó la palabra para aportar otra idea"));
+  if(turn.script?.fallback_line_index)parent.append(signal("Respaldo", "Intercambio aprobado "+turn.script.segment_index+"."+turn.script.fallback_line_index+" de la voz que recupera la palabra"));
+  if(turn.script?.spark){
+    const moves={tease:"Picardía",imagine:"Imaginación",literal:"Doble sentido",detail:"Detalle curioso",reconsider:"Cambio de postura",contagion:"Contagio emocional",callback:"Recuerdo del episodio",anticipate:"Entrada anticipada"};
+    parent.append(signal("Complicidad",(moves[turn.script.spark]||turn.script.spark)+(turn.script.spark_used?(turn.script.spark_review==="used"?" · uso reconocido por JEV":" · uso declarado"):" · oportunidad opcional")+(turn.script.spark_ref?" · ref. "+turn.script.spark_ref:"")));
+  }
   if(turn.dialogue?.filler_trimmed)parent.append(signal("Fluidez",turn.dialogue.filler_trimmed+" inicio(s) redundante(s) eliminado(s) antes de revisión"));
   if(turn.oral_delivery){const o=turn.oral_delivery,labels={quick:"Réplica",handoff:"Cesión de palabra",develop:"Desarrollo",reflection:"Reflexión",suspense:"Suspenso",closing:"Cierre"};parent.append(signal("Ritmo oral",(labels[o.kind]||o.kind)+" · "+(turn.dialogue_join_next?"pausa de la toma":o.pause_ms+" ms")),signal("Motivo de pausa",o.reason));}
   if(turn.voice_plan?.delivery_tag)parent.append(signal("Actuación vocal",turn.voice_plan.delivery_tag+" · "+turn.voice_plan.model_id));
@@ -1160,6 +1166,7 @@ function renderEvaluation(){
   root.append(grid);
   const metrics=el("div",undefined,"evaluation-grid");
   const values=[["Repeticiones",v.repetitions],["Pausa prevista",v.planned_pause_ms==null?"—":v.planned_pause_ms+" ms"],["Espera observada",v.observed_gap_ms==null?"Sin medición":(v.observed_gap_ms/1000).toFixed(2)+" s · "+v.observed_gap_samples+" muestras"],["Reacciones con voz",v.spoken_reactions],["Momentos de contraste",v.contrast_intentions??0],["Intercambios cálidos",v.warm_exchanges??0]];
+  if(v.complicity_signals&&episode?.config.podcast_execution==="organic"){const c=v.complicity_signals;values.push(["Complicidad reconocida por JEV",c.reviewed_used+" / "+c.offered],["Recuerdos retomados",c.callbacks],["Devoluciones de palabra",c.returns+" / "+c.holds],["Respaldos en desarrollo",c.fallbacks]);}
   for(const [key,val] of values){const item=el("div",undefined,"evaluation-host");item.append(el("span",key,"hint"),el("strong",String(val)));metrics.append(item);}
   root.append(metrics,el("p",v.measurement,"hint"));
   if(v.suggestions?.length){root.append(el("strong","Sugerencias para futuros episodios"));for(const tip of v.suggestions)root.append(el("p",tip,"hint"));}

@@ -2,7 +2,7 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
-**Versión 1.10.1 · Escucha y entradas directas.** En Estudio libre, DeepSeek y JEV reciben instrucciones para que una interrupción influya en la continuación incluso cuando la pista secundaria falle. Dos arranques similares en los últimos cuatro turnos activan una sugerencia de entrada directa sin recortar conectores. Se conserva la distribución de turnos de 1.10.0.
+**Versión 1.11.0 · Complicidad y espontaneidad conversacional.** Estudio libre ofrece jugadas opcionales según contexto y personalidad, recupera detalles relevantes del mismo episodio fuera de la ventana de seis turnos, distingue ironía e imaginación de hechos y conserva la revisión JEV. Turnos naturales devuelve obligatoriamente la palabra tras un hold en dos exchange consecutivos, incluso en respaldo o restauración. Ver [diseño, límites y validación](docs/complicidad-1.11.0.md).
 
 **Versión 1.10.0 · Conversación entrecortada natural:** entradas directas sin muletillas redundantes, réplicas con anticipación real y reanudación de la voz original, palabra flexible en agendas de intercambio y telemetría de naturalidad. [Guía de prueba](docs/turnos-naturales-1.10.0.md).
 

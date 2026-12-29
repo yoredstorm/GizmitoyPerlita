@@ -130,7 +130,18 @@ def evaluate(checkpoint):
     if any(h["longest_words"]>65 for h in hosts.values()) and checkpoint["config"].get("source_mode","guide")=="podcast":
         suggestions.append("Alternar intervenciones largas con réplicas breves sustantivas.")
     if gaps and average(gaps)>1800:suggestions.append("Revisar la reserva de audio y las pausas manuales; hubo esperas observadas superiores al objetivo conversacional.")
+    scripts=[t.get("script") or {} for t in ts]
+    # Structural observations only. A reviewer accepting a move is not
+    # evidence that the audience found it funny or that a laugh was audible.
+    complicity={"offered":sum(bool(s.get("spark")) for s in scripts),
+                "used":sum(bool(s.get("spark_used")) for s in scripts),
+                "reviewed_used":sum(bool(s.get("spark_used") and s.get("spark_review")=="used") for s in scripts),
+                "callbacks":sum(bool(s.get("spark")=="callback" and s.get("spark_used")) for s in scripts),
+                "holds":sum(s.get("floor_role")=="hold" for s in scripts),
+                "returns":sum(s.get("floor_role")=="return" for s in scripts),
+                "fallbacks":sum(s.get("delivery")=="fallback" for s in scripts)}
     return {"version":1,"program_turns":len(ts),"hosts":hosts,"repetitions":repeat,"planned_pause_ms":average(pauses),
+            "complicity_signals":complicity,
             "observed_gap_ms":average(gaps),"observed_gap_samples":len(gaps),"longest_gap_ms":max(gaps) if gaps else None,
             "spoken_reactions":reactions,"autonomous_turns":adapted,"contrast_intentions":contrast,"warm_exchanges":warm_exchanges,"suggestions":suggestions[:5],
             "relationship_state":checkpoint.get("relationship_state") or showrunner.relationship_state(ts),

@@ -102,6 +102,11 @@ class FloorAndAudio1100(unittest.IsolatedAsyncioTestCase):
     async def build_ep(self):
         ep=await base.Organic180().episode()
         ep.request=ep.request.model_copy(update={"natural_turntaking":True,"conversational_audio":True,"genre":"casual","dynamic_enabled":True})
+        # 1.11: a hold is only possible when a second optional exchange
+        # gives the other host back their slot without touching a point.
+        line=ep.plan.draft.segments[1].lines[2]
+        line.agenda_kind="exchange";line.agenda="Añadir una observación sobre lo ya escuchado."
+        line.text="La causa del ruido sigue siendo incierta."
         return ep
 
     async def opening_and_point(self,ep):
@@ -169,6 +174,7 @@ class FloorAndAudio1100(unittest.IsolatedAsyncioTestCase):
         with patch.object(providers,"generate",new=AsyncMock(return_value=providers.Generation(spoken("No se sabe todavía."),"mock"))),patch.object(providers,"review_autonomous",new=AsyncMock(return_value={"adaptation_review":"accepted","character_fit":"fit"})):
             b=await ep.step()
             b.dialogue.floor_after="hold"
+            # The final body slot is a required point; a second hold is forbidden.
             c=await ep._build()
         self.assertEqual(b.speaker,planned)
         self.assertFalse(b.script.floor_reassigned)

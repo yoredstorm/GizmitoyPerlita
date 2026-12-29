@@ -21,6 +21,7 @@ SCHEMA = {
     "vocal_event": "sighs / laughs / inhales, opcional y solo cuando conversational_audio=true",
     "vocal_beats": [{"phrase_start":"inicio EXACTO de una oración posterior a la primera","tone":"tono permitido, opcional"}],
     "floor_after": "hold / handoff, opcional solo en intercambio libre",
+    "spark_used": "true solo si se aprovechó realmente la oportunidad spark ofrecida; opcional",
     "listener_cue": {"kind":"reaction / interrupt / overlap, solo de interaction_options si natural_turntaking", "after_text": "cita literal intermedia con puntuación", "text": "réplica breve o cadena vacía", "tone": "opcional", "emotion": "opcional", "gesture": "opcional"}
 }
 
@@ -107,6 +108,7 @@ def decode(data,speaker,context):
     if not isinstance(event,str) or performance.emotion not in allowed.get(event,set()):event=None
     floor=raw.get("floor_after") if context.get("organic_turn") and context.get("natural_turntaking") and context.get("floor_offer") and context.get("phase")=="body" else None
     if floor not in ("hold","handoff") or text.rstrip().endswith("?"):floor=None
-    return Dialogue(text=text,performance=performance,voice=spoken_voice,listener=listener,vocal_event=event,floor_after=floor,vocal_beats=sorted(beats,key=lambda x:x["start_char"]),
+    from . import spark
+    return Dialogue(text=text,performance=performance,voice=spoken_voice,listener=listener,vocal_event=event,floor_after=floor,spark_used=spark.valid_usage(raw,context),vocal_beats=sorted(beats,key=lambda x:x["start_char"]),
                     sound_design=sound_prompt.decode(raw.get("sound_design"),text) if context.get("sound_enabled") else None,
                     camera=_enum(raw.get("camera"),("two_shot","speaker_closeup","listener_closeup","wide"),"speaker_closeup" if comment else "two_shot"),listener_cue=cue)

@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -77,6 +77,9 @@ class Episode:
     preparing: bool = False
     plan: EditorialPlan | None = None
     program_buffer: Any = field(default=None,repr=False)
+    # A buffer projection has its own speculative turns. Only this real
+    # published prefix may furnish long-range episode memory.
+    published_history: list[Turn] | None = field(default=None,repr=False)
 
     def __post_init__(self):
         self.story_fragments=story.split_story(self.request.guide) if self.is_story else []
@@ -117,6 +120,28 @@ class Episode:
 
     def script_line(self):
         return self.plan.draft.segments[self.cursor].lines[self.turns_in_beat]
+
+    def floor_return_due(self):
+        """Recover a committed hold's counterpart from the stable cursor.
+
+        No mutable debt: restore and buffer projection derive the same answer.
+        """
+        if not self.natural_turntaking or not self.plan or self.complete or not self.turns_in_beat:
+            return False
+        segment=self.plan.draft.segments[self.cursor]
+        if segment.phase!="body" or not organic.exchange_pair(segment.lines,self.turns_in_beat-1):
+            return False
+        prior=next((t for t in reversed(self.turns) if t.script),None)
+        return bool(prior and prior.script.floor_role=="hold" and prior.script.floor_reassigned
+                    and prior.script.segment_index==self.cursor+1 and prior.script.line_index==self.turns_in_beat
+                    and prior.speaker==self.script_line().speaker)
+
+    def fallback_line(self):
+        # The other sibling's approved backup was never aired at the held
+        # exchange. Both slots are optional and have no required new fact.
+        if self.floor_return_due():
+            return self.plan.draft.segments[self.cursor].lines[self.turns_in_beat-1]
+        return self.script_line()
 
     def scripted_action(self):
         if self.cursor==0 and self.turns_in_beat==0:return "intro"
@@ -205,7 +230,12 @@ class Episode:
                               "perlita_lines":sum(bool(t.script and t.speaker=="perlita") for t in self.turns),
                               "autonomous_lines":sum(bool(t.script and t.script.delivery=="autonomous") for t in self.turns),
                               "fallback_lines":sum(bool(t.script and t.script.delivery=="fallback") for t in self.turns),
-                              "floor_holds":sum(bool(t.script and t.script.floor_reassigned) for t in self.turns),
+                              "floor_holds":sum(bool(t.script and t.script.floor_reassigned and t.script.floor_role!="return") for t in self.turns),
+                              "floor_returns":sum(bool(t.script and t.script.floor_role=="return") for t in self.turns),
+                              "spark_offers":sum(bool(t.script and t.script.spark) for t in self.turns),
+                              "spark_used":sum(bool(t.script and t.script.spark_used) for t in self.turns),
+                              "spark_confirmed":sum(bool(t.script and t.script.spark_used and t.script.spark_review=="used") for t in self.turns),
+                              "spark_callbacks":sum(bool(t.script and t.script.spark_used and t.script.spark=="callback") for t in self.turns),
                               "cut_ins":sum(any(e.kind=="cut_in" for e in t.timeline) for t in self.turns),
                               "filler_trimmed":sum(t.dialogue.filler_trimmed for t in self.turns)}
                              if self.is_podcast and self.plan else None),
@@ -378,7 +408,7 @@ class Episode:
             return self.policy("resume_guide", "Retomar el mismo apartado de la guía."), None
         if self.cursor >= len(self.beats):
             return self.policy("outro", "Todos los apartados de la guía fueron recorridos."), None
-        candidate = next((c for c in self.comments if c.status == "pending"), None) if self.cooldown == 0 else None
+        candidate = next((c for c in self.comments if c.status == "pending"), None) if self.cooldown == 0 and not self.floor_return_due() else None
         if self.is_podcast and self.cursor==len(self.beats)-1:
             candidate=None
             decision=self.policy(self.scripted_action(),"Cierre del guion aprobado.")
@@ -445,6 +475,15 @@ class Episode:
             # there is no additional JEV request to prescribe each utterance.
             line=self.script_line()
             direction["direct_entry"]=organic.prefer_direct_opening(decision_context.get("previous_dialogue",[]))
+            # Do not recommend yet another joke while asking the writer to
+            # let the exchange breathe. The optional spark policy may still
+            # permit one direct, pertinent response to a joke.
+            if (spark.resting(self.turns) or profiles[speaker].settings.cognition.playfulness<=.2
+                    or (0<self.cursor<len(self.beats)-1 and scene.get("sensitive"))):
+                direction["intent_options"]=[i for i in direction["intent_options"] if i!="humor"]
+                if direction["recommended_intent"]=="humor":
+                    direction["recommended_intent"]=next((i for i in ("interpret","advance","clarify") if i in direction["intent_options"]),direction["intent_options"][0])
+                    direction["reason"]="Dejar respirar la conversación con una reacción propia al contenido."
             allowed_intents=organic.intentions(direction,line)
             direction["intent_options"]=allowed_intents
             recommendation=direction["recommended_intent"]
@@ -583,25 +622,32 @@ class Episode:
         self.require_plan()
         profiles=self.store.profiles() if self.store else default_profiles()
         speaker=self.script_line().speaker if self.is_podcast else self.request.narrator if self.is_story else ("gizmito" if not self.turns or self.turns[-1].speaker=="perlita" else "perlita")
-        floor_reassigned=False
-        if (self.natural_turntaking and self.request.mode=="live" and not force_script and decision_pair is None
+        floor_role=None
+        if self.floor_return_due() and not buffered_chat and not self.active_comment_id:
+            speaker=self.fallback_line().speaker
+            floor_role="return"
+        if (not floor_role and self.natural_turntaking and self.request.mode=="live" and not force_script and decision_pair is None
                 and not buffered_chat and not self.active_comment_id and not self.resume_required
                 and not (self.cooldown==0 and any(c.status=="pending" for c in self.comments))
                 and 0<self.cursor<len(self.beats)-1 and self.turns_in_beat>0
-                and organic.kind(self.script_line())=="exchange" and not self.script_line().memory_ref
+                and organic.exchange_pair(self.plan.draft.segments[self.cursor].lines,self.turns_in_beat)
                 and self.turns and self.turns[-1].script and self.turns[-1].script.segment_index==self.cursor+1
                 and organic.can_hold(self.turns,speaker,profiles[self.turns[-1].speaker],self.context().get("narrative_state",{}))):
             speaker=self.turns[-1].speaker
-            floor_reassigned=True
+            floor_role="hold"
+        floor_reassigned=bool(floor_role)
         other="perlita" if speaker=="gizmito" else "gizmito"
         if force_script:
             decision,candidate=self.policy(self.scripted_action(),"Reserva baja: se prioriza la pauta aprobada."),None
         else:
             decision,candidate=decision_pair if decision_pair is not None else await self.choose(profiles,speaker,other)
         action=decision.action
-        if floor_reassigned:
+        if floor_role=="hold":
             decision.floor="hold"
             decision.reason+=" El presentador conserva la palabra para una idea adicional sin hechos nuevos."
+        elif floor_role=="return":
+            decision.floor="handoff"
+            decision.reason+=" La palabra vuelve al otro presentador en el intercambio reservado."
         if self.request.fluid_dialogue and not self.is_podcast and not self.is_story and action in {"narrate","banter"} and decision.floor=="hold" and "hold" in conversation.floor_options(self.turns):
             speaker=self.turns[-1].speaker;other="perlita" if speaker=="gizmito" else "gizmito"
             # Interaction was selected for the opposite listener; recalculate eligibility.
@@ -622,7 +668,8 @@ class Episode:
         context["action"]=action
         context["conversational_audio"]=self.is_organic and self.request.conversational_audio
         context["natural_turntaking"]=self.natural_turntaking
-        context["floor_continues"]=floor_reassigned
+        context["floor_continues"]=floor_role=="hold"
+        context["floor_returns"]=floor_role=="return"
         context["interaction_options"]=decision.direction.get("interaction_options",[]) if self.natural_turntaking else []
         context["interaction_kind"]=decision.interaction
         if decision.direction:context["conversational_direction"]=decision.direction
@@ -662,16 +709,21 @@ class Episode:
         script_ref=None
         if self.is_podcast and comment is None:
             line=self.script_line()
+            backup=self.fallback_line() if floor_role=="return" else line
             if not self.is_autonomous and line.intent:decision.intent=line.intent
             script_ref=ScriptReference(revision=self.plan.revision,segment_index=self.cursor+1,line_index=self.turns_in_beat+1,
                                        source_index=self.plan.draft.segments[self.cursor].source_index,
                                        agenda_kind=organic.kind(line) if self.is_organic else None,agenda=self.current_point() if self.is_organic else None)
+            if floor_role=="return":
+                script_ref.floor_role="return"
+                script_ref.floor_reassigned=True
             actual_provider="script"
             if self.is_autonomous and force_script:
                 script_ref.delivery="fallback"
                 script_ref.adaptation_note="Reserva de emisión baja; se conserva el punto aprobado para mantener continuidad."
-                decision.intent=line.intent
-                generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,"none",natural=True,listener_defaults=context.get("oral_direction",{}).get("listener_defaults")),self.plan.model)
+                decision.intent=backup.intent
+                if floor_role=="return":script_ref.fallback_line_index=self.turns_in_beat
+                generated=providers.Generation(planner.dialog_from_line(backup,self.request.genre,"none",natural=True,listener_defaults=context.get("oral_direction",{}).get("listener_defaults")),self.plan.model)
             elif self.is_autonomous:
                 # Supply only this approved point, not the entire story or
                 # the plan summary; prior turns are already in context.
@@ -685,15 +737,30 @@ class Episode:
                     context.update(organic_turn=True,agenda_kind=organic.kind(line),
                                    intent_options=organic.intentions(decision.direction,line) if decision.direction else [decision.intent] if decision.intent else [],
                                    floor_offer=bool(self.natural_turntaking and context["phase"]=="body" and following
-                                       and organic.kind(following[0])=="exchange" and following[0].speaker!=speaker and not following[0].memory_ref
-                                       and not floor_reassigned and (not self.turns or self.turns[-1].speaker!=speaker)))
+                                       and organic.exchange_pair(following,0) and following[0].speaker!=speaker
+                                       and not floor_reassigned and (not self.turns or self.turns[-1].speaker!=speaker)
+                                       and profiles[speaker].settings.cognition.initiative>=.45
+                                       and not context.get("narrative_state",{}).get("pending_question")
+                                       and not context.get("behavior_contract",{}).get("opportunities",{}).get("sensitive")))
+                    published=self.turns if self.published_history is None else self.published_history
+                    invitation=spark.opportunity(self.turns,published,profiles[speaker],profiles[other],context,
+                        confirmed=self.request.audio_enabled and self.request.track_playback)
+                    context["spark_rest"]=spark.resting(self.turns) and not (invitation and invitation["kind"]=="contagion")
+                    if invitation:
+                        context["spark"]=invitation
+                        if invitation["kind"] in spark.PLAY and "humor" not in context["intent_options"]:
+                            # An explicit, safe relief opportunity can be
+                            # humorous even in an otherwise suspenseful scene.
+                            context["intent_options"]=[*context["intent_options"],"humor"]
+                        script_ref.spark=invitation["kind"]
+                        script_ref.spark_ref=invitation.get("detail",{}).get("ref")
                     # When no model cue is warranted, the result may be a
                     # direct solo reply. Do not force it through a repair.
                 if self.request.sound_enabled and line.sound_design and not self.is_organic:
                     context["sound_plan"]=[p.model_dump() for p in line.sound_design]
-                generated,actual_provider=await self.autonomous_dialogue(line,context,decision,script_ref)
+                generated,actual_provider=await self.autonomous_dialogue(backup,context,decision,script_ref)
                 if script_ref.delivery!="autonomous":
-                    if floor_reassigned:
+                    if floor_role=="hold":
                         # The alternative was never approved. Render only
                         # the original speaker's safe, literal fallback.
                         safe=await self._build(force_script=True,allow_sound_lookup=allow_sound_lookup)
@@ -706,9 +773,17 @@ class Episode:
                         safe.turn.dialogue_input_tokens=generated.input_tokens
                         safe.turn.dialogue_output_tokens=generated.output_tokens
                         return safe
-                    decision.intent=line.intent;decision.intent_confidence=None;decision.intent_probabilities={}
-                elif floor_reassigned:
-                    script_ref.floor_reassigned=True
+                    decision.intent=backup.intent;decision.intent_confidence=None;decision.intent_probabilities={}
+                    if floor_role=="return":script_ref.fallback_line_index=self.turns_in_beat
+                else:
+                    if floor_role=="hold":
+                        script_ref.floor_reassigned=True
+                        script_ref.floor_role="hold"
+                    # Self-reported use, after independent acceptance. Never
+                    # present an optional hint as a proven successful joke.
+                    script_ref.spark_used=bool(script_ref.spark and (script_ref.spark_review=="used" or
+                        script_ref.spark_review=="not_run" and generated.dialogue.spark_used))
+
             else:
                 generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,decision.interaction,natural=True,listener_defaults=context.get("oral_direction",{}).get("listener_defaults")),self.plan.model)
         else:
@@ -961,23 +1036,36 @@ class Episode:
             if not self.plan or self.cursor>=len(self.beats) or turn.script.revision!=self.plan.revision or turn.script.segment_index!=self.cursor+1 or turn.script.line_index!=self.turns_in_beat+1:
                 raise ValueError("La intervención no coincide con la posición del guion aprobado.")
             line=self.script_line()
-            if turn.speaker!=line.speaker:
-                # Only a reviewed, non-factual exchange can transfer the
-                # floor. Retain the approved slot/cursor and fallback.
+            role=turn.script.floor_role
+            due=self.floor_return_due()
+            if due:
+                if not (role=="return" and turn.script.floor_reassigned and turn.speaker==self.fallback_line().speaker
+                        and turn.decision.floor=="handoff"):
+                    raise ValueError("El intercambio debe devolver la palabra al otro presentador.")
+            elif role=="return":
+                raise ValueError("No hay una conservación de palabra pendiente de devolver.")
+            elif turn.speaker!=line.speaker:
+                # Old persisted 1.10 drafts may lack the pair marker. New
+                # holds must reserve the following opposite-host exchange.
                 prior=next((t for t in reversed(self.turns) if t.script),None)
                 if not (self.natural_turntaking and turn.script.floor_reassigned and turn.script.delivery=="autonomous"
                         and turn.decision.floor=="hold" and organic.kind(line)=="exchange" and not line.memory_ref
                         and self.plan.draft.segments[self.cursor].phase=="body" and prior and prior.speaker==turn.speaker
                         and prior.script.segment_index==self.cursor+1 and prior.script.line_index==self.turns_in_beat
-                        and prior.dialogue.floor_after=="hold"):
+                        and prior.dialogue.floor_after=="hold"
+                        and (role is None or role=="hold" and organic.exchange_pair(
+                            self.plan.draft.segments[self.cursor].lines,self.turns_in_beat))):
                     raise ValueError("La intervención no coincide con el presentador de la pauta.")
-            elif turn.script.floor_reassigned:
+            elif turn.script.floor_reassigned or role:
                 raise ValueError("La intervención no cambió de presentador.")
             if turn.script.delivery=="autonomous":
-                if not self.is_autonomous or turn.script.adaptation_review!="accepted" or turn.dialogue_provider!="novita":
+                if not self.is_autonomous or turn.script.adaptation_review!="accepted" or turn.dialogue_provider!="novita" or turn.script.fallback_line_index is not None:
                     raise ValueError("La intervención autónoma no tiene una revisión válida.")
-            elif turn.dialogue.text!=self.script_line().text:
-                raise ValueError("La intervención de respaldo no coincide con el guion aprobado.")
+            else:
+                expected=self.fallback_line() if due else line
+                if (turn.dialogue.text!=expected.text or turn.script.fallback_line_index!=(self.turns_in_beat if due else None)
+                        or due and turn.script.delivery!="fallback"):
+                    raise ValueError("La intervención de respaldo no coincide con el guion aprobado.")
         # Audio may have been prepared against a speculative sequence. Reconcile
         # the actual editorial order, including any intervening chat, before
         # the turn is committed. Reuses alignment and audio; no provider calls.

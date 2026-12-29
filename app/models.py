@@ -258,6 +258,7 @@ class Dialogue(StrictModel):
     vocal_event: Literal["sighs","laughs","inhales"] | None = None
     floor_after: Literal["hold","handoff"] | None = None
     filler_trimmed: int = Field(default=0,ge=0,le=10)
+    spark_used: bool = False
     vocal_beats: list[VocalBeat] = Field(default_factory=list,max_length=2)
     sound_design: list[SoundDirection] | None = Field(default=None,max_length=2)
 
@@ -392,6 +393,12 @@ class ScriptReference(StrictModel):
     agenda_kind: Literal["point","exchange"] | None = None
     agenda: str | None = None
     floor_reassigned: bool = False
+    floor_role: Literal["hold","return"] | None = None
+    fallback_line_index: int | None = Field(default=None,ge=1,le=6)
+    spark: Literal["tease","imagine","literal","detail","reconsider","contagion","callback","anticipate"] | None = None
+    spark_ref: str | None = None
+    spark_used: bool = False
+    spark_review: Literal["used","not_used","not_run"] = "not_run"
     character_fit: Literal["fit","neutralized","not_applicable","not_run"] = "not_run"
     review_latency_ms: int = Field(default=0,ge=0)
     review_input_tokens: int = Field(default=0,ge=0)

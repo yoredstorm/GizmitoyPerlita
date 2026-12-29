@@ -104,7 +104,7 @@ class ProgramBuffer:
         e=self.ep
         if not e.is_podcast:
             return bool(e.turns and not e.cooldown and (e.is_story or self.program_count(e)%2==0 or len(self.keys_remaining())==1))
-        return 0<e.cursor<len(e.beats) and e.turns_in_beat%2==0 and (
+        return not e.floor_return_due() and 0<e.cursor<len(e.beats) and e.turns_in_beat%2==0 and (
             e.cursor<len(e.beats)-1 or e.turns_in_beat==0) and e.cooldown==0
 
     def target_seconds(self):
@@ -213,6 +213,9 @@ class ProgramBuffer:
         e=self.ep
         p=Episode(e.request,store=e.store,id=e.id,plan=e.plan)
         p.turns=list(e.turns);p.cursor=e.cursor;p.turns_in_beat=e.turns_in_beat
+        # Memory anchors must be from the actual published prefix, not the
+        # forecast appended below, even if text-only playback is enabled.
+        p.published_history=list(e.turns)
         p.cooldown=e.cooldown;p.complete=e.complete
         if forecast:
             # No pending comments enter a forecast. This keeps moderation
