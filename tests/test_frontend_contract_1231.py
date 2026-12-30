@@ -15,11 +15,11 @@ class IDs(HTMLParser):
 class Frontend1231(unittest.TestCase):
     def test_static_ids_and_workspace_contract(self):
         root=Path(__file__).resolve().parents[1]/"app"/"static"
-        parser=IDs();parser.feed((root/"index.html").read_text())
+        parser=IDs();parser.feed((root/"index.html").read_text(encoding="utf-8"))
         self.assertTrue(all(n==1 for n in Counter(parser.ids).values()))
         self.assertEqual(parser.panes,["prepare","live","audio","review"])
         self.assertEqual(parser.tabs,parser.panes)
-        js=(root/"app.js").read_text()
+        js=(root/"app.js").read_text(encoding="utf-8")
         self.assertFalse(set(re.findall(r'\$\("([^"]+)"\)',js))-set(parser.ids))
         self.assertIn("audience-memory-mode",parser.ids)
         self.assertIn("audience-mode",parser.ids)

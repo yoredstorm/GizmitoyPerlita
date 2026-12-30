@@ -1,0 +1,245 @@
+.live-layout {
+  display: grid;
+  grid-template:
+    "stage chapters" auto
+    "stage chat" 1fr / minmax(0, 1fr) minmax(290px, 350px);
+  gap: 30px 36px;
+}
+.stage {
+  grid-area: stage;
+  min-width: 0;
+}
+.live-chat {
+  grid-area: chat;
+  min-width: 0;
+}
+.chapters {
+  grid-area: chapters;
+  min-width: 0;
+}
+
+.lyric {
+  min-height: 178px;
+  padding: 26px 4px 20px;
+}
+.lyric-who {
+  margin-bottom: 8px;
+  color: var(--text-2);
+  font-weight: 650;
+}
+.cover[data-speaker="gizmito"] ~ .lyric .lyric-who {
+  color: var(--gizmito);
+}
+.cover[data-speaker="perlita"] ~ .lyric .lyric-who {
+  color: var(--perlita);
+}
+.lyric-text {
+  max-width: 34ch;
+  font: 650 clamp(22px, 2.5vw, 34px) / 1.28 var(--display);
+  letter-spacing: -0.015em;
+}
+.lyric-text.long {
+  max-width: 58ch;
+  font-size: clamp(18px, 1.7vw, 23px);
+  line-height: 1.42;
+}
+.lyric-aside {
+  margin-top: 12px;
+  color: var(--text-2);
+  font-size: 17px;
+}
+.word {
+  display: inline-block;
+}
+.word.is-new {
+  animation: word-in 0.4s var(--out) both;
+}
+@keyframes word-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.4em);
+  }
+}
+
+.buffer-monitor {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 0 4px 18px;
+}
+.buffer-monitor span,
+.buffer-monitor strong {
+  display: block;
+}
+.buffer-monitor strong {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.buffer-monitor span {
+  color: var(--text-3);
+  font-size: 14px;
+}
+.buffer-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  margin-top: 6px;
+  border-radius: 50%;
+  background: #5b5b80;
+}
+.buffer-dot.ready {
+  background: var(--good);
+}
+.buffer-dot:is(.preparing, .text_ready, .awaiting_approval) {
+  background: var(--caution);
+}
+.buffer-dot.preparing {
+  animation: beacon 1.4s infinite;
+}
+.buffer-dot.failed {
+  background: var(--bad);
+}
+.buffer-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 16px;
+  padding-top: 14px;
+}
+.buffer-metric span {
+  display: block;
+  color: var(--text-3);
+  font-size: 14px;
+}
+.buffer-metric strong {
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.scene-status {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 20px;
+  padding: 8px 0;
+  color: var(--text-2);
+  font-size: 15px;
+}
+.sound-active {
+  color: var(--good);
+}
+.stage-shortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+#jump-live-chat {
+  display: none;
+}
+
+.progress-track {
+  height: 5px;
+  margin-bottom: 8px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--raised);
+}
+#progress-fill {
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--text);
+}
+.beats {
+  max-height: 340px;
+  margin: 0 -12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.beats .empty {
+  padding: 14px 12px;
+}
+.beat {
+  display: flex;
+  gap: 14px;
+  padding: 11px 12px;
+  border-radius: var(--r-s);
+  color: var(--text-2);
+  font-size: 15px;
+}
+.beat div {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.beat-index {
+  flex: none;
+  width: 20px;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.beat.active {
+  background: var(--seat);
+  color: var(--text);
+  font-weight: 600;
+}
+.beat.active .beat-index {
+  color: var(--text);
+}
+.beat.done {
+  color: var(--text-3);
+}
+.beat.done .beat-index {
+  color: var(--good);
+}
+
+#comment-form {
+  padding: 18px;
+  border-radius: var(--r-m);
+  background: var(--room);
+}
+#comment-form .button {
+  width: 100%;
+}
+.comments {
+  max-height: 420px;
+  margin-top: 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.comment {
+  margin-bottom: 10px;
+  padding: 12px 16px;
+  border-radius: 4px var(--r-m) var(--r-m) var(--r-m);
+  background: var(--seat);
+}
+.comment-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 3px;
+}
+
+@media (max-width: 1000px) {
+  .live-layout {
+    grid-template:
+      "stage stage" auto
+      "chat chapters" auto / minmax(0, 1fr) minmax(0, 1fr);
+    gap: 32px;
+  }
+  .lyric {
+    min-height: 150px;
+  }
+}
+@media (max-width: 760px) {
+  .live-layout {
+    grid-template: "stage" "chat" "chapters" / minmax(0, 1fr);
+  }
+  .lyric {
+    min-height: 168px;
+    padding-top: 20px;
+  }
+  #jump-live-chat {
+    display: inline-flex;
+  }
+}

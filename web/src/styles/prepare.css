@@ -1,0 +1,219 @@
+.setup-panel > summary,
+.plan-panel > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 60px;
+  cursor: pointer;
+  list-style: none;
+}
+.setup-panel > summary {
+  padding: 12px 18px;
+  border-radius: var(--r-m);
+  background: var(--room);
+}
+.setup-panel[open] > summary {
+  margin-bottom: 24px;
+}
+.setup-panel > summary strong,
+.setup-panel > summary small {
+  display: block;
+}
+.setup-panel > summary small {
+  color: var(--text-3);
+  font-size: 14px;
+}
+/* With no episode there is nothing to collapse: the sheet is the page. */
+#view-studio:not(.has-episode) .setup-panel > summary {
+  display: none;
+}
+
+.setup-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
+  gap: 24px 48px;
+  align-items: start;
+}
+.setup-script {
+  min-width: 0;
+}
+.sheet-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 26px;
+  margin-bottom: 26px;
+}
+.sheet-cover {
+  position: relative;
+  flex: none;
+  width: 176px;
+  height: 176px;
+  overflow: hidden;
+  border-radius: var(--r-m);
+  background: linear-gradient(100deg, var(--gizmito-deep) 0 50%, var(--perlita-deep) 50%);
+}
+.sheet-cover img {
+  position: absolute;
+  bottom: 0;
+  width: 112px;
+  max-width: none;
+}
+.sheet-cover img:first-child {
+  left: -14px;
+}
+.sheet-cover img:last-child {
+  right: -16px;
+}
+.sheet-title {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-title input:not([type="checkbox"], [type="range"]) {
+  height: auto;
+  margin: 4px 0 0 -10px;
+  padding: 4px 10px;
+  background: none;
+  font: 800 clamp(25px, 2.6vw, 40px) / 1.1 var(--display);
+  letter-spacing: -0.03em;
+}
+.sheet-title input:not([type="checkbox"], [type="range"]):is(:hover:enabled, :focus) {
+  background: var(--seat);
+}
+#guide {
+  min-height: 320px;
+  padding: 20px 22px;
+  border-radius: var(--r-m);
+  background: var(--room);
+  font-size: 18px;
+  line-height: 1.7;
+}
+.source-advice {
+  margin: 12px 0;
+  padding: 14px 18px;
+  border-radius: var(--r-s);
+  background: var(--raised);
+  font-size: 15px;
+}
+.idea-workshop {
+  margin-top: 18px;
+}
+.setup-options {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.field select {
+  margin-bottom: 8px;
+}
+.field .hint {
+  margin-bottom: 16px;
+}
+.setup-options > .field select {
+  margin-bottom: 4px;
+}
+.mode-note {
+  margin: 6px 0 4px;
+  color: var(--good);
+  font-size: 14px;
+}
+.mode-note.warning {
+  color: var(--caution);
+}
+.setup-actions {
+  position: sticky;
+  z-index: 5;
+  bottom: calc(var(--player) + var(--dock) + 14px);
+  grid-column: 1 / -1;
+  justify-self: end;
+}
+.setup-actions .button {
+  min-width: 250px;
+  min-height: 54px;
+  box-shadow: 0 10px 30px rgb(4 4 16 / 0.6);
+}
+.setup-actions .button:disabled {
+  opacity: 1;
+  background: var(--raised);
+  color: var(--text-2);
+}
+/* Once an episode exists the button cannot be used: give the room back. */
+.has-episode .setup-actions {
+  display: none;
+}
+
+.plan-panel {
+  margin-bottom: 26px;
+}
+.plan-panel h2 {
+  font-size: 28px;
+}
+.plan-refine {
+  margin-top: 26px;
+}
+.plan-actions {
+  position: sticky;
+  z-index: 5;
+  bottom: calc(var(--player) + var(--dock) + 14px);
+  width: fit-content;
+  max-width: 100%;
+  padding: 10px;
+  border-radius: 34px;
+  background: var(--room);
+}
+
+@media (max-width: 1000px) {
+  .setup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 760px) {
+  .sheet-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+  .sheet-cover {
+    width: 100%;
+    height: 148px;
+  }
+  .sheet-cover img {
+    width: 150px;
+  }
+  .sheet-cover img:first-child {
+    left: 6%;
+  }
+  .sheet-cover img:last-child {
+    right: 6%;
+  }
+  #guide {
+    min-height: 240px;
+    padding: 16px;
+    font-size: 17px;
+  }
+  .setup-actions {
+    justify-self: stretch;
+  }
+  .setup-actions .button {
+    width: 100%;
+  }
+  .plan-actions {
+    position: static;
+    padding: 0;
+    background: none;
+  }
+}
+@media (max-height: 500px) {
+  .setup-actions,
+  .plan-actions {
+    position: static;
+  }
+  .sheet-cover {
+    height: 110px;
+    width: 110px;
+  }
+  .sheet-cover img {
+    width: 72px;
+  }
+}

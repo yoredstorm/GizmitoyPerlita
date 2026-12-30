@@ -2,7 +2,9 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
-**Versión 1.23.1 · Rediseño de cabina.** Estudio organizado en Preparar, Cabina, Mezcla y Registro; configuración progresiva, pausas comerciales accesibles, personajes con fichas plegables, controles táctiles y navegación adaptada a celular/tablet/escritorio. Misma API y mismo motor 1.23.0. [Pruebas de interfaz](docs/cabina-1.23.1.md).
+**Versión 1.25.0 · App de podcast.** Interfaz nueva en índigo y naranja con portada del episodio y reproductor siempre visible. La portada ilumina a quien habla y sigue el volumen medido de cada voz; las interrupciones encienden a los dos. Avisos apilados, confirmaciones propias, estados de carga y transiciones que respetan «reducir movimiento». Fuentes incluidas, sin peticiones a Google. Misma API y mismo motor.
+
+**Versión 1.24.0 · Cabina de radio.** Interfaz React con estética de estudio de radio, lámpara ON AIR, bahías de micrófono y layout para celular, tablet y PC. Conserva la API, el motor y los controles de 1.23. [Pruebas de interfaz](docs/cabina-1.23.1.md).
 
 **Versión 1.23.0 · Inteligencia de audiencia.** Prioridad de preguntas por pertinencia, grupos y equidad, ingress autenticado por lotes con recibos persistentes y cola acotada. Moderación JEV independiente. [Roadmap y ensayo](docs/roadmap-1.17-1.23.md).
 
@@ -119,6 +121,18 @@ Activa el entorno (`source .venv/bin/activate` en Linux/macOS o `.\.venv\Scripts
 
 ```bash
 python -m pip install -r requirements.txt
+```
+
+Si cambias la interfaz, reconstruye el estudio React (Node 22):
+
+```bash
+cd web
+npm install
+npm run build
+cd ..
+```
+
+```bash
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --env-file .env
 ```
 
@@ -290,6 +304,7 @@ Pruebas locales sin créditos:
 python -m unittest discover -s tests -v
 node --check app/static/app.js
 node --check app/static/scene-player.js
+node --test tests/test_live_effects_1250.mjs
 ```
 
 Prueba opcional del navegador (requiere Playwright, FFmpeg y Chromium; usa pistas de prueba, no proveedores reales):
@@ -299,6 +314,8 @@ python -m pip install playwright
 python -m playwright install chromium
 python scripts/smoke_browser_scene.py
 ```
+
+Con una instancia de demostración en el puerto 8765, `python scripts/check_workspace_browser.py` recorre toda la interfaz en seis tamaños de celular, tablet y PC.
 
 Si ya existe un binario Chromium, puedes establecer `CHROMIUM_PATH` con su ruta.
 

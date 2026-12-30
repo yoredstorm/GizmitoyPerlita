@@ -1,0 +1,352 @@
+/* Entrances run when a hidden section is shown, or once per new entry. */
+.view,
+.workspace-pane {
+  animation: enter 0.32s var(--out);
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+.is-new:is(.turn, .comment, .beat) {
+  animation: arrive 0.48s var(--out) both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.98);
+  }
+}
+#profiles > .profile-card,
+#archive-list > .archive-row,
+#viewers > .viewer-item,
+#viewer-history > .history-entry,
+#program-memory-results > .memory-card {
+  animation: enter 0.3s var(--out);
+}
+
+/* Sources read by live/notices.js. The stack below is what people see. */
+.notice-source {
+  display: none;
+}
+.toasts {
+  position: fixed;
+  z-index: 50;
+  top: calc(var(--top) + 16px);
+  right: 0;
+  left: var(--rail);
+  margin: 0 auto;
+  display: grid;
+  gap: 10px;
+  width: min(390px, calc(100vw - 32px));
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+}
+.toast {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 6px 8px 16px;
+  border-radius: var(--r-m);
+  background: var(--text);
+  color: var(--night);
+  font-size: 15px;
+  font-weight: 550;
+  line-height: 1.35;
+  box-shadow: 0 12px 32px rgb(4 4 16 / 0.5);
+  pointer-events: auto;
+  animation: toast-in 0.34s var(--out);
+}
+.toast p {
+  max-height: 40vh;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.toast.leaving {
+  opacity: 0;
+  transform: translateY(-12px);
+  transition:
+    opacity 0.16s,
+    transform 0.16s;
+}
+.toast-icon {
+  display: grid;
+}
+.toast-success .toast-icon {
+  color: #0f766e;
+}
+.toast-info .toast-icon {
+  color: #3730a3;
+}
+.toast-error {
+  background: var(--bad-fill);
+  color: #fff;
+}
+.toast button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+.toast button .icon {
+  width: 18px;
+  height: 18px;
+}
+.toast button:focus-visible {
+  outline-color: currentColor;
+  outline-offset: -4px;
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-22px);
+  }
+}
+
+.button[data-busy]::after,
+.button[data-done]::after {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.button[data-busy] {
+  opacity: 1;
+}
+.button[data-busy]::after {
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+.button[data-done]::after {
+  width: 9px;
+  height: 15px;
+  margin: -4px 3px 0 4px;
+  border: solid currentColor;
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(42deg);
+  animation: fade 0.2s;
+}
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+.skeleton {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  padding: 8px 0;
+}
+.skeleton i {
+  height: 56px;
+  border-radius: var(--r-m);
+  background: var(--seat);
+  animation: wait 1.5s ease-in-out infinite alternate;
+}
+.skeleton i:nth-of-type(2) {
+  animation-delay: 0.15s;
+}
+.skeleton i:nth-of-type(3) {
+  animation-delay: 0.3s;
+}
+.skeleton.tall {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 28px;
+}
+.skeleton.tall i {
+  height: 270px;
+  border-radius: var(--r-l);
+}
+@keyframes wait {
+  to {
+    opacity: 0.45;
+  }
+}
+
+.confirm {
+  width: min(460px, calc(100vw - 32px));
+  padding: 28px;
+  border: 0;
+  border-radius: var(--r-l);
+  background: var(--raised);
+  color: var(--text);
+}
+.confirm[open] {
+  animation: dialog-in 0.26s var(--out);
+}
+.confirm::backdrop {
+  background: rgb(6 6 20 / 0.72);
+}
+.confirm p {
+  max-height: 50vh;
+  overflow: auto;
+  font-size: 18px;
+  line-height: 1.5;
+}
+.confirm .actions {
+  justify-content: flex-end;
+  margin: 26px 0 0;
+}
+.confirm .outline {
+  background: #3b3b60;
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+}
+
+.operation-progress {
+  position: fixed;
+  z-index: 35;
+  right: 16px;
+  bottom: calc(var(--player) + var(--dock) + 16px);
+  width: min(400px, calc(100vw - 32px));
+  max-height: 46vh;
+  padding: 18px 20px;
+  overflow: auto;
+  border-radius: var(--r-l);
+  background: var(--raised);
+  box-shadow: 0 16px 40px rgb(4 4 16 / 0.55);
+  animation: rise 0.34s var(--out);
+}
+.op-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 30px;
+}
+.op-indicator {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--caution);
+  animation: beacon 1.4s infinite;
+}
+[data-state="success"] .op-indicator {
+  background: var(--good);
+  animation: none;
+}
+[data-state="error"] .op-indicator {
+  background: var(--bad);
+  animation: none;
+}
+.op-elapsed {
+  margin-left: auto;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.op-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -8px -12px -8px 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+.op-bar {
+  position: relative;
+  display: block;
+  height: 5px;
+  margin: 12px 0;
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--night);
+}
+.op-bar i {
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: var(--text);
+  transform-origin: left;
+  animation: sweep 1.5s ease-in-out infinite;
+}
+.op-bar.known i {
+  transform: scaleX(var(--done));
+  transition: transform 0.5s var(--out);
+  animation: none;
+}
+[data-state="success"] .op-bar i {
+  transform: none;
+  animation: none;
+}
+[data-state="error"] .op-bar i {
+  background: var(--bad);
+  animation: none;
+}
+@keyframes sweep {
+  from {
+    transform: translateX(-100%) scaleX(0.5);
+  }
+  to {
+    transform: translateX(100%) scaleX(0.5);
+  }
+}
+.op-stage {
+  font-weight: 600;
+}
+.op-detail,
+.op-blocks,
+.op-wait,
+.op-connection {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.op-history ol {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  list-style: none;
+}
+.op-history li {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  color: var(--text-2);
+  font-size: 14px;
+}
+
+/* Colour still tells who speaks; nothing travels across the screen. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+  }
+  .host,
+  .player-faces img,
+  .marker,
+  .button,
+  .toast.leaving {
+    transition-property: opacity, background-color !important;
+  }
+  .cover .host,
+  .portrait,
+  .player .player-faces img {
+    transform: none !important;
+  }
+  .halo {
+    transform: scale(1.05);
+  }
+}

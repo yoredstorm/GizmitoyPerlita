@@ -1,0 +1,367 @@
+.content {
+  min-width: 0;
+  max-width: 1480px;
+  margin-left: var(--rail);
+  padding: 30px var(--gutter) calc(var(--player) + var(--dock) + 40px);
+}
+.shell {
+  min-height: 100dvh;
+}
+
+.sidebar {
+  position: fixed;
+  z-index: 20;
+  inset: 0 auto var(--player) 0;
+  display: flex;
+  flex-direction: column;
+  gap: 30px;
+  width: var(--rail);
+  padding: 26px 16px;
+  background: var(--room);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: var(--r-s);
+  text-decoration: none;
+}
+.brand-faces {
+  display: flex;
+  flex: none;
+}
+.brand-faces img {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: 50% 12%;
+  background: var(--gizmito-deep);
+}
+.brand-faces img + img {
+  margin-left: -12px;
+  background: var(--perlita-deep);
+  box-shadow: 0 0 0 3px var(--room);
+}
+.brand-name {
+  font: 700 17px/1.1 var(--display);
+  letter-spacing: -0.01em;
+}
+
+.nav {
+  position: relative;
+  display: grid;
+  gap: 4px;
+}
+.nav-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: none;
+  color: var(--text-2);
+  font-weight: 600;
+  text-align: left;
+  transition: color 0.16s;
+}
+.nav-btn:hover,
+.nav-btn.active {
+  color: var(--text);
+}
+.marker {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: var(--r-m);
+  background: var(--raised);
+  pointer-events: none;
+}
+.ready > .marker {
+  transition: transform 0.32s var(--out);
+}
+
+.signal-state {
+  display: grid;
+  gap: 12px;
+  margin-top: auto;
+  padding: 0 6px;
+}
+.on-air-lamp {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--text-2);
+}
+.on-air-lamp::before {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #5b5b80;
+}
+.on-air .on-air-lamp {
+  color: var(--play);
+}
+.on-air .on-air-lamp::before {
+  background: var(--play);
+  animation: beacon 1.8s ease-out infinite;
+}
+@keyframes beacon {
+  50% {
+    opacity: 0.35;
+  }
+}
+.connection {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-3);
+  font-size: 14px;
+}
+.online-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #5b5b80;
+}
+.online-dot.active {
+  background: var(--good);
+}
+.online-dot.warning {
+  background: var(--caution);
+}
+[data-connection="lost"] .connection .online-dot {
+  background: var(--bad);
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  margin-bottom: 14px;
+}
+.page-head h1 {
+  font-size: clamp(30px, 3.4vw, 42px);
+}
+.head-actions,
+.inline-control {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.inline-control select {
+  width: auto;
+  margin: 0;
+}
+.status-indicator {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text-2);
+  font-size: 15px;
+}
+.tabs {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  margin: 0 0 26px -14px;
+}
+.tab {
+  position: relative;
+  min-height: 46px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text-2);
+  font-weight: 650;
+  transition: color 0.16s;
+}
+.tab:hover {
+  color: var(--text);
+}
+.tab.active {
+  color: var(--night);
+}
+.tabs .marker {
+  border-radius: 999px;
+  background: var(--text);
+}
+.colophon {
+  margin-top: 48px;
+  color: var(--text-3);
+  font-size: 14px;
+}
+
+/* Tablet and sideways phone: icon rail. */
+@media (max-width: 1199px), (max-height: 500px) {
+  .sidebar {
+    align-items: center;
+    padding: 20px 0;
+  }
+  .brand-name,
+  .nav-btn span,
+  .connection span:last-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .brand {
+    padding: 0;
+  }
+  .brand-faces img {
+    width: 34px;
+    height: 34px;
+  }
+  .brand-faces img + img {
+    margin-left: -14px;
+  }
+  .nav-btn {
+    justify-content: center;
+    width: 52px;
+    padding: 0;
+  }
+  .signal-state {
+    justify-items: center;
+    padding: 0 4px;
+  }
+  .on-air-lamp {
+    flex-direction: column;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.15;
+    text-align: center;
+  }
+}
+@media (max-height: 500px) and (min-width: 761px) {
+  .sidebar {
+    gap: 8px;
+    padding: 10px 0;
+  }
+  .brand,
+  .connection {
+    display: none;
+  }
+  .nav {
+    gap: 0;
+  }
+  .nav-btn {
+    min-height: 44px;
+  }
+  .content {
+    padding-top: 16px;
+  }
+  .page-head {
+    margin-bottom: 6px;
+  }
+  .page-head h1 {
+    font-size: 26px;
+  }
+  .tabs {
+    margin-bottom: 14px;
+  }
+}
+
+@media (max-width: 760px) {
+  .sidebar {
+    inset: 0 0 auto;
+    flex-direction: row;
+    justify-content: space-between;
+    width: auto;
+    height: var(--top);
+    padding: env(safe-area-inset-top) var(--gutter) 0;
+  }
+  .brand-name {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .nav {
+    position: fixed;
+    z-index: 30;
+    inset: auto 0 0;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0;
+    height: var(--dock);
+    padding: 0 6px env(safe-area-inset-bottom);
+    background: var(--room);
+  }
+  .nav-btn {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    width: auto;
+    font-size: 12px;
+  }
+  .nav-btn span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+  .nav .marker {
+    background: none;
+  }
+  .nav .marker::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 28px;
+    height: 3px;
+    margin-left: -14px;
+    border-radius: 0 0 3px 3px;
+    background: var(--text);
+  }
+  .signal-state {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    padding: 0;
+  }
+  .on-air-lamp {
+    flex-direction: row;
+    gap: 8px;
+    max-width: 40vw;
+    font-size: 13px;
+    text-align: left;
+  }
+  .content {
+    padding-top: calc(var(--top) + 20px);
+  }
+  .tabs {
+    gap: 0;
+    margin: 0 -6px 20px;
+  }
+  .tab {
+    flex: 1;
+    padding: 0 6px;
+    font-size: 15px;
+  }
+  .page-head {
+    flex-wrap: nowrap;
+  }
+  /* The top bar already shows this state on phones. */
+  .status-indicator {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}

@@ -1,0 +1,70 @@
+@import "@fontsource-variable/bricolage-grotesque/index.css";
+@import "@fontsource-variable/figtree/index.css";
+
+:root {
+  color-scheme: dark;
+  /* One indigo hue; depth is a step of lightness, never a border. */
+  --night: #0f0f23;
+  --room: #171730;
+  --seat: #1f1f3a;
+  --raised: #2a2a49;
+  --cover: #1e1b4b;
+  --text: #f8fafc;
+  --text-2: #c3c9dc;
+  --text-3: #a0a8c2;
+  --rule: rgb(195 201 220 / 0.14);
+
+  /* Orange means play or the one main action. */
+  --play: #f97316;
+  --play-hover: #fb8a3c;
+  --on-play: #1a0f05;
+
+  /* Taken from each dog's bow. They only ever mean who is speaking. */
+  --gizmito: #7ba7ff;
+  --gizmito-deep: #2f5fd6;
+  --perlita: #ff93a8;
+  --perlita-deep: #d9506e;
+
+  --good: #5eead4;
+  --caution: #fcd34d;
+  --bad: #fca5a5;
+  --bad-fill: #b42335;
+
+  --display: "Bricolage Grotesque Variable", "Segoe UI", sans-serif;
+  --body: "Figtree Variable", "Segoe UI", sans-serif;
+
+  --r-s: 8px;
+  --r-m: 14px;
+  --r-l: 22px;
+  --out: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --rail: 236px;
+  --player: 92px;
+  --dock: 0px;
+  --top: 0px;
+  --gutter: 36px;
+}
+
+@media (max-width: 1199px) {
+  :root {
+    --rail: 80px;
+    --gutter: 26px;
+  }
+}
+@media (max-width: 760px) {
+  :root {
+    --rail: 0px;
+    --player: 68px;
+    --dock: calc(58px + env(safe-area-inset-bottom));
+    --top: calc(56px + env(safe-area-inset-top));
+    --gutter: 16px;
+  }
+}
+/* A phone on its side is wide but very short. */
+@media (max-height: 500px) and (min-width: 761px) {
+  :root {
+    --rail: 80px;
+    --player: 58px;
+    --gutter: 20px;
+  }
+}

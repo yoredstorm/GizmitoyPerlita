@@ -1,7 +1,7 @@
 /** Decoded waveform (pre-master, shared full-scale amplitude) and live bus telemetry.
  * This is intentionally independent of the decorative character animation. */
 export const LANES=["gizmito","perlita","listener","effects","ambience"];
-const COLORS={gizmito:"#efbc88",perlita:"#aabcf5",listener:"#b2e2e4",effects:"#f3ce60",ambience:"#81c5a0"};
+const COLORS={gizmito:"#7ba7ff",perlita:"#ff93a8",listener:"#e2e8f0",effects:"#fdba74",ambience:"#5eead4"};
 const STATES={ready:"Cargado",missing:"Archivo no disponible",late:"Omitido a tiempo · voz priorizada",scheduled:"Programado",signal:"Señal medida",waiting_signal:"En ventana, sin señal",observed:"Señal registrada",unconfirmed:"Finalizó sin señal medida",skipped:"No ejecutado",muted:"Silenciado",empty:"Fragmento sin audio",error:"Error de reproducción"};
 const db=x=>Number.isFinite(x)&&x>-99?x.toFixed(1)+" dBFS":"—";
 const seconds=ms=>(ms/1000).toFixed(2)+" s";

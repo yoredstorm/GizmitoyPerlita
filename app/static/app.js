@@ -1,12 +1,14 @@
-import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.23.1";
-import {readEpisodeRequest} from "./setup-form.js?v=1.23.1";
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.23.1";
+import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.25.0";
+import {readEpisodeRequest} from "./setup-form.js?v=1.25.0";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.25.0";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.23.1";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.23.1";
-import {OperationProgress} from "./operation-progress.js?v=1.23.1";
-import {AudioMonitor} from "./audio-monitor.js?v=1.23.1";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.25.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.25.0";
+import {OperationProgress} from "./operation-progress.js?v=1.25.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.25.0";
 const $ = id => document.getElementById(id);
+// The studio dialog resolves like window.confirm; audio keeps playing meanwhile.
+const confirmDialog=message=>globalThis.gpConfirm?globalThis.gpConfirm(message):Promise.resolve(confirm(message));
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
 const soundNames={applause:"Aplausos",laughter:"Risas",rain:"Lluvia",wind:"Viento",creak:"Crujido",footsteps:"Pasos",thunder:"Truenos",heartbeat:"Latidos",knock:"Golpe en la puerta",chime:"Campanilla",room_tone:"Ambiente de cabina",rustle:"Papel y tela",door_open:"Puerta abriéndose",door_close:"Puerta cerrándose",scratch:"Arañazos",dog_bark:"Ladridos",dog_whine:"Gemidos caninos",toy_squeak:"Juguete chillón",collar:"Collar y placas",bowl:"Plato y croquetas",clock:"Reloj",object_drop:"Objeto cayendo",switch:"Interruptor",water:"Agua",forest:"Bosque y aves",night:"Noche e insectos",traffic:"Calle y tráfico",motor:"Motor de moto",phone:"Teléfono vibrando",suspense:"Tensión ambiental",audience_open:"Público · bienvenida",audience_close:"Público · despedida",audience_applause:"Público · aplausos breves",audience_laugh:"Público · risas",audience_gasp:"Público · sorpresa",audience_cheer:"Público · celebración",audience_room:"Público · murmullo de estudio"};
@@ -515,7 +517,7 @@ function applyIdea(data){
 async function proposeIdea(){
   if(episode||settingUp)return;
   const live=$("mode").value==="live";
-  if(live&&!confirm("Proponer una idea con IA consume tokens. ¿Continuar?"))return;
+  if(live&&(!await confirmDialog("Proponer una idea con IA consume tokens. ¿Continuar?")||episode||settingUp))return;
   settingUp=true;setupAction="idea";clearError();refreshControls();
   $("idea-status").textContent=live?"Pidiendo una idea a DeepSeek…":"Cargando una idea de ensayo…";
   try{
@@ -529,7 +531,7 @@ async function generateStory(){
   const premise=$("idea-premise").value.trim()||$("guide").value.trim();
   if(premise.length<10){showError("Escribe o propón una idea de al menos diez caracteres antes de generar la historia.");return;}
   const live=$("mode").value==="live";
-  if(live&&!confirm("Generar la historia con IA consume tokens. ¿Continuar?"))return;
+  if(live&&(!await confirmDialog("Generar la historia con IA consume tokens. ¿Continuar?")||episode||settingUp))return;
   settingUp=true;setupAction="story";clearError();refreshControls();
   $("idea-status").textContent=live?"Escribiendo la historia con DeepSeek…":"Cargando una historia de ensayo…";
   try{
@@ -543,6 +545,8 @@ async function generateStory(){
 async function planAction(kind){
   if(!episode?.plan||planBusy||busy)return;
   const p=episode.plan;
+  // The dialog does not block the page: recheck the draft after every answer.
+  const stale=()=>planBusy||busy||episode?.plan!==p;
   let body={expected_revision:p.revision};
   if(kind==="save")body.draft=planDraft;
   if(kind==="approve"){
@@ -551,17 +555,17 @@ async function planAction(kind){
       const message=p.review==="unavailable"
         ?"La revisión técnica de JEV no se completó. El servicio no ha confirmado ni rechazado el contenido. Puedes volver a revisar sin generar otro guion. ¿Aprobar este borrador tras revisarlo manualmente?"
         :"Hay hallazgos editoriales pendientes. "+p.review_note+" ¿Has revisado esos puntos y deseas aprobar manualmente este guion?";
-      if(!confirm(message))return;
+      if(!await confirmDialog(message)||stale())return;
       body.acknowledge_warning=true;
     }
   }
   if(kind==="review"&&planDirty)return;
-  if(kind==="regenerate"&&planDirty&&!confirm("¿Descartar los cambios del borrador?"))return;
+  if(kind==="regenerate"&&planDirty&&(!await confirmDialog("¿Descartar los cambios del borrador?")||stale()))return;
   if(kind==="refine"){
     const instruction=$("plan-refine").value.trim();
     if(instruction.length<3){showError("Escribe una indicación de al menos tres caracteres para afinar el guion.");return;}
-    if(planDirty&&!confirm("¿Descartar los cambios del borrador y afinar el guion?"))return;
-    if(episode.config.mode==="live"&&!confirm("Afinar el guion con IA consume tokens. ¿Continuar?"))return;
+    if(planDirty&&(!await confirmDialog("¿Descartar los cambios del borrador y afinar el guion?")||stale()))return;
+    if(episode.config.mode==="live"&&(!await confirmDialog("Afinar el guion con IA consume tokens. ¿Continuar?")||stale()))return;
     body.instruction=instruction;
   }
   planBusy=true;busy=true;clearError();refreshControls();
@@ -1111,9 +1115,10 @@ $("plan-refine").addEventListener("input",updatePlanButtons);
 $("plan-refine-btn").addEventListener("click",()=>planAction("refine"));
 $("propose-idea").addEventListener("click",proposeIdea);
 $("generate-story").addEventListener("click",generateStory);
-$("plan-use-ai").addEventListener("click",()=>{
+$("plan-use-ai").addEventListener("click",async()=>{
   if(!episode?.plan||episode.config.mode!=="demo"||!config?.live_available||busy||posting||settingUp)return;
-  if(planDirty&&!confirm("Hay cambios de guion sin guardar. ¿Deseas preparar una nueva versión con IA usando la pauta original?"))return;
+  const source=episode;
+  if(planDirty&&(!await confirmDialog("Hay cambios de guion sin guardar. ¿Deseas preparar una nueva versión con IA usando la pauta original?")||episode!==source||busy||posting||settingUp))return;
   loadSetup(episode.config);newEpisode();$("mode").value="live";renderSourceControls();
   toast("Pauta conservada. Pulsa Preparar episodio para generar el guion con IA.");
 });
@@ -1283,7 +1288,8 @@ $("copy-transcript").addEventListener("click",async()=>{
 $("complete-voices").addEventListener("click",async()=>{
   if(!episode||busy||playing)return;
   const missing=episode.turns.filter(t=>!t.audio);
-  if(!missing.length||!confirm("Se generarán "+missing.length+" voces principales pendientes con ElevenLabs. También pueden generarse reacciones previstas. Se consumirán créditos. ¿Continuar?"))return;
+  const source=episode;
+  if(!missing.length||!await confirmDialog("Se generarán "+missing.length+" voces principales pendientes con ElevenLabs. También pueden generarse reacciones previstas. Se consumirán créditos. ¿Continuar?")||episode?.id!==source.id||busy||playing)return;
   busy=true;clearError();refreshControls();
   try{
     for(let i=0;i<missing.length;i++){
@@ -1535,8 +1541,8 @@ async function openViewer(v){
 $("audience-memory-mode").addEventListener("change",loadAudience);$("viewer-search").addEventListener("input",renderViewers);
 async function forgetReply(reply){
   if(!viewerKey||!reply?.episode_id||!reply?.turn_index)return;
-  if(!confirm("¿Olvidar este recuerdo? El resto de la memoria de esta persona se conservará."))return;
-  const mode=$("audience-memory-mode").value,key=viewerKey,name=$("viewer-title").textContent;
+  const mode=$("audience-memory-mode").value,key=viewerKey;
+  if(!await confirmDialog("¿Olvidar este recuerdo? El resto de la memoria de esta persona se conservará.")||viewerKey!==key)return;
   try{
     await api("/audience/reply?mode="+mode+"&key="+encodeURIComponent(key)+"&episode_id="+encodeURIComponent(reply.episode_id)+"&turn_index="+reply.turn_index,"DELETE");
     await loadAudience();
@@ -1547,8 +1553,8 @@ async function forgetReply(reply){
   }catch(error){showError(error);}
 }
 $("forget-viewer").addEventListener("click",async()=>{
-  if(!viewerKey)return;const name=$("viewer-title").textContent;
-  if(!confirm("¿Olvidar a "+name+"? Se borra toda su memoria. Las transcripciones de episodios se conservarán."))return;
+  if(!viewerKey)return;const name=$("viewer-title").textContent,key=viewerKey;
+  if(!await confirmDialog("¿Olvidar a "+name+"? Se borra toda su memoria. Las transcripciones de episodios se conservarán.")||viewerKey!==key)return;
   try{await api("/audience?mode="+$("audience-memory-mode").value+"&key="+encodeURIComponent(viewerKey),"DELETE");await loadAudience();toast("Memoria de "+name+" eliminada");}catch(error){showError(error);}
 });
 
