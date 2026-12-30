@@ -4,6 +4,7 @@ import contextvars
 import functools
 import logging
 import math
+import os
 from time import perf_counter
 
 log=logging.getLogger(__name__)
@@ -83,10 +84,27 @@ def report(rows,turns=(),budget=None):
         p["latencies"].append(d["ms"])
         for k in ("input_tokens","output_tokens","characters"):p[k]+=d.get(k) or 0
         p["usage_samples"]+=any(d.get(k) is not None for k in ("input_tokens","output_tokens","characters"))
-    for p in providers.values():p["p90_ms"]=p90(p.pop("latencies"))
+    known=0.;complete=bool(providers);rated=0
+    for name,p in providers.items():
+        p["p90_ms"]=p90(p.pop("latencies"))
+        try:
+            if name in {"Novita","JEV"}:
+                ir=float(os.environ["PODCAST_RATE_"+name.upper()+"_INPUT_PER_M"])
+                orate=float(os.environ["PODCAST_RATE_"+name.upper()+"_OUTPUT_PER_M"])
+                estimate=(ir*p["input_tokens"]+orate*p["output_tokens"])/1_000_000
+                valid=min(ir,orate)>=0 and math.isfinite(estimate)
+            else:
+                rate=float(os.environ["PODCAST_RATE_ELEVENLABS_PER_1K_CHARS"])
+                estimate=rate*p["characters"]/1000
+                valid=rate>=0 and math.isfinite(estimate)
+            if valid:known+=estimate;rated+=1
+            else:complete=False
+        except (KeyError,ValueError):complete=False
+        if p["usage_samples"]!=p["calls"] or p["errors"] or p["cancelled"]:complete=False
     return {"version":1,"providers":providers,"discarded_drafts":sum(r["data"].get("count",0) for r in rows if r["kind"]=="discard"),
             "published":len(turns),"fallbacks":sum(bool(t.script and t.script.delivery=="fallback") for t in turns),
             "confirmed":sum(bool(t.airing_completed_at) for t in turns),
-            "cost_usd":None,"cost_note":"Uso observado, no factura. Las tarifas y cargos de llamadas fallidas pueden variar.",
+            "cost_usd":round(known,6) if complete else None,"known_cost_usd":round(known,6) if rated else None,
+            "cache_hits":sum(r["kind"]=="cache_hit" for r in rows),"cost_note":"Estimación solo con tarifas configuradas y uso observado; no factura. Las llamadas fallidas pueden tener cargos desconocidos.",
             "recent_decisions":[{"turn":t.index,"action":t.action,"intent":t.decision.intent,"reason":t.decision.reason,
                                  "context_id":t.studio_context_id,"delivery":t.script.delivery if t.script else t.dialogue_provider} for t in turns[-12:]]}

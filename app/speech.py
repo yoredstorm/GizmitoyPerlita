@@ -16,7 +16,7 @@ from time import perf_counter
 import httpx
 
 from .models import AudioMetadata, VoicePlan
-from . import telemetry
+from . import telemetry, gateway
 from datetime import datetime, timezone
 from .providers import ProviderError
 
@@ -103,6 +103,7 @@ def render_text(text,plan):
     else:indices=list(range(len(prefix),len(prefix)+len(text)))
     return rendered,indices,prefix,selected
 
+@gateway.cache_voice
 @telemetry.provider_call("ElevenLabs")
 async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
     key=os.getenv("ELEVENLABS_API_KEY")
@@ -113,7 +114,7 @@ async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
     rendered,indices,prefix,selected=render_text(text,plan)
     payload={"text":rendered,"model_id":plan.model_id,"voice_settings":plan.provider_settings()}
     try:
-        async with httpx.AsyncClient(timeout=60,follow_redirects=False) as client:
+        async with gateway.client(timeout=60,follow_redirects=False) as client:
             response=await client.post(url,params={"output_format":"mp3_44100_128"},
                                        headers={"xi-api-key":key},json=payload)
     except (httpx.HTTPError,ImportError) as exc:

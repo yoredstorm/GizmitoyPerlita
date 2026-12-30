@@ -101,7 +101,7 @@ def _split(data,items,rendered,latency):
                          length,len(text),latency,loudness,gain))
     return Take(mp3,clips)
 
-from . import telemetry
+from . import telemetry, gateway
 
 @telemetry.provider_call("ElevenLabsJoint")
 async def synthesize(items,*,split=True):
@@ -114,7 +114,7 @@ async def synthesize(items,*,split=True):
     if sum(len(t) for t,_ in rendered)>LIMIT:raise speech.SpeechError("Diálogo demasiado extenso.")
     start=perf_counter()
     try:
-        async with httpx.AsyncClient(timeout=65,follow_redirects=False) as client:
+        async with gateway.client(timeout=65,follow_redirects=False) as client:
             response=await client.post("https://api.elevenlabs.io/v1/text-to-dialogue/with-timestamps",
                 params={"output_format":"mp3_44100_128"},headers={"xi-api-key":key},
                 json={"model_id":model,"language_code":"es","inputs":[{"text":r[0],"voice_id":p.voice_id} for r,(_,p) in zip(rendered,items)]})

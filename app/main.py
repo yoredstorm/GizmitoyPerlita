@@ -22,11 +22,11 @@ from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
-from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry
+from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry, gateway
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.20.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.21.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -50,6 +50,7 @@ def require_local_transport(episode_id):
 
 @app.on_event("startup")
 async def restore_broadcasts():
+    await gateway.start()
     for row in get_store().pending_broadcasts():
         try:
             ep=get_episode(row["episode_id"])
@@ -62,6 +63,7 @@ async def restore_broadcasts():
 async def shutdown_broadcasts():
     await asyncio.gather(*(job.stop(shutdown=True) for job in list(broadcasts.values())),return_exceptions=True)
     broadcasts.clear()
+    await gateway.close()
 
 @app.post("/api/episodes/{episode_id}/broadcast/start")
 async def start_broadcast(episode_id:str,req:BroadcastStart|None=None):

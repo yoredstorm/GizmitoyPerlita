@@ -140,6 +140,10 @@ class Store:
             return [{"turn":r["turn_index"],"kind":r["kind"],"receipt":json.loads(r["receipt"])}
                     for r in conn.execute("SELECT * FROM publication_journal WHERE episode_id=? ORDER BY turn_index,kind",(episode_id,))]
 
+    def llm_call_count(self,episode_id):
+        with self.connect() as conn:
+            return conn.execute("SELECT COUNT(*) FROM engine_trace WHERE episode_id=? AND kind='provider' AND json_extract(data,'$.provider') IN ('Novita','JEV')",(episode_id,)).fetchone()[0]
+
     def engine_trace(self,episode_id):
         with self.connect() as conn:
             return [{"kind":r["kind"],"data":json.loads(r["data"]),"created_at":r["created_at"]} for r in conn.execute("SELECT kind,data,created_at FROM engine_trace WHERE episode_id=? ORDER BY id",(episode_id,))]

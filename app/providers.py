@@ -11,7 +11,7 @@ import httpx
 from pydantic import ValidationError
 from .models import Dialogue, Decision, IdeaDraft, IdeaRequest, StoryDraft, StoryRequest, EditorialCheck
 from .profiles import default_profiles
-from . import persona, behavior, studio, telemetry
+from . import persona, behavior, studio, telemetry, gateway
 from . import editorial_wire, sound_prompt, progress, soundstage
 
 logger=logging.getLogger(__name__)
@@ -102,6 +102,7 @@ def http_error_message(label, response):
     return f"{label}: HTTP {status}. Revisa la clave, saldo o disponibilidad."
 
 @telemetry.provider_call()
+@gateway.llm_gate(ProviderError)
 async def post(label, url, secret_name, payload, timeout):
     key = os.getenv(secret_name)
     if not key:
@@ -111,7 +112,7 @@ async def post(label, url, secret_name, payload, timeout):
         telemetry.attempt()
         progress.waiting(label,timeout)
         try:
-            async with httpx.AsyncClient(timeout=httpx.Timeout(timeout,connect=min(timeout,15)), follow_redirects=False) as client:
+            async with gateway.client(timeout=httpx.Timeout(timeout,connect=min(timeout,15)), follow_redirects=False) as client:
                 response = await client.post(url, headers={"Authorization": f"Bearer {key}"}, json=payload)
         except httpx.ReadTimeout:
             raise ProviderError(f"{label}: superó {timeout} s de espera de respuesta. El proveedor puede seguir procesando; revisa el tiempo de espera o reintenta cuando termine.") from None
