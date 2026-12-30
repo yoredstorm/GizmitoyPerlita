@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.18.0 · Orquestador modular.** Separación del reductor de estado y diario transaccional idempotente de publicaciones; validación de borradores y orden de la audiencia.
+
 **Versión 1.17.0 · Observabilidad del motor.** Diagnóstico durable por episodio, llamadas y errores del proveedor, descartes de reserva y decisiones. Sin almacenar prompts, claves ni respuestas completas.
 
 **Versión 1.16.0 · Estudio autónomo (piloto).** Integra las etapas de memoria compartida (1.13), rutas deliberadas y ramas de audiencia (1.14), dirección de voz/sonido coordinada (1.15) y autorización editorial automática con recuperación limitada (1.16). Activable en Estudio libre; conserva los puntos obligatorios y el respaldo. El motor puede responder en dos o cuatro parlamentos y regenerar la reserva posterior sin perder el hilo. [Diseño, límites y ensayo](docs/estudio-autonomo-1.16.0.md). La 2.0 queda pendiente de validar emisiones largas con servicios reales.

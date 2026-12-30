@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio, telemetry
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio, telemetry, orchestrator
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -1017,7 +1017,7 @@ class Episode:
         stale=draft.turn.index!=len(self.turns)+1
         if self.store:
             versions={k:p.version for k,p in self.store.profiles().items()}
-            stale=stale or versions!=draft.profile_versions
+            stale=stale or not orchestrator.current_draft(self,draft,versions)
             recall=draft.turn.audience_recall
             if recall and recall.returning and draft.turn.comment_id:
                 comment=next((c for c in self.comments if c.id==draft.turn.comment_id),None)
@@ -1136,48 +1136,8 @@ class Episode:
         if turn.audio and soundstage.soundmix.modern(turn):
             dynamics.finalize_cached_sound(turn,draft.alignment,self.turns)
         before=self.checkpoint() if self.store else None
-        if candidate and candidate.status=="pending":
-            if turn.decision.comment_verdict=="reject":
-                candidate.status="rejected"
-            elif turn.decision.comment_verdict=="skip":
-                candidate.status="skipped"
-        if self.is_podcast and turn.script:
-            self.resume_required=False
-            self.cooldown=max(0,self.cooldown-1)
-            self.turns_in_beat+=1
-            if self.turns_in_beat==len(self.plan.draft.segments[self.cursor].lines):
-                self.cursor+=1
-                self.turns_in_beat=0
-            if self.cursor>=len(self.beats):
-                self.complete=True
-                for c in self.comments:
-                    if c.status=="pending":c.status="skipped"
-        elif action=="answer_comment":
-            self.active_comment_id=comment.id
-        elif action=="comment_followup":
-            if not studio.enabled(self.request) or studio.chat_count(self.turns,comment.id)+1>=studio.chat_depth(self.turns,comment.id):
-                comment.status="answered"
-                self.active_comment_id=None
-                self.resume_required=True
-                self.cooldown=1 if self.request.genre=="audience" and self.request.dynamic_enabled else 2
-        elif action=="outro":
-            self.complete=True
-            self.resume_required=False
-            for c in self.comments:
-                if c.status=="pending":
-                    c.status="skipped"
-        elif action in {"narrate","banter","resume_guide"}:
-            self.resume_required=False
-            self.cooldown=max(0,self.cooldown-1)
-            if self.is_story:
-                if action=="narrate":
-                    self.cursor+=1
-                    self.turns_in_beat=0
-            else:
-                self.turns_in_beat+=1
-                if self.turns_in_beat>=self.request.turns_per_beat:
-                    self.cursor+=1
-                    self.turns_in_beat=0
+        transition=orchestrator.reduce(self,turn,candidate,comment)
+        transition.apply(self)
         # created_at is the publication time, rather than speculative generation.
         turn.created_at=now()
         self.turns.append(turn)

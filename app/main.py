@@ -26,7 +26,7 @@ from . import dialogue_audio, providers, speech, dynamics, planner, exporter, st
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.17.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.18.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -422,7 +422,9 @@ async def create(req: EpisodeRequest):
 @app.get("/api/episodes/{episode_id}/diagnostics")
 async def engine_diagnostics(episode_id:str):
     ep=get_episode(episode_id)
-    return telemetry.report(ep.store.engine_trace(ep.id),ep.turns)
+    result=telemetry.report(ep.store.engine_trace(ep.id),ep.turns)
+    result["publication_journal"]=ep.store.publication_journal(ep.id)[-20:]
+    return result
 
 @app.get("/api/episodes/{episode_id}")
 async def read(episode_id: str):

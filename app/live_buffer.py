@@ -9,7 +9,7 @@ import copy
 import logging
 from time import perf_counter, monotonic
 
-from . import dynamics, providers, speech, media_identity, dialogue_audio, studio, telemetry
+from . import dynamics, providers, speech, media_identity, dialogue_audio, studio, telemetry, orchestrator
 from .playback import effective_turn_pause
 from .director import Episode, PreparedTurn
 from .profiles import default_profiles
@@ -186,7 +186,7 @@ class ProgramBuffer:
         e=self.ep;expected=self.keys_remaining();versions=self.versions()
         n=0
         for i,(k,d) in enumerate(self.main):
-            if i>=len(expected) or k!=expected[i] or d.profile_versions!=versions or not self.main_valid(d,k):
+            if i>=len(expected) or k!=expected[i] or not orchestrator.current_draft(e,d,versions,expected_index=False) or not self.main_valid(d,k):
                 break
             n+=1
         # A completed audience exchange changes the editorial context. Keep

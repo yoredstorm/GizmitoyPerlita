@@ -35,6 +35,9 @@ class Store:
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript("""
+            CREATE TABLE IF NOT EXISTS publication_journal(
+              episode_id TEXT NOT NULL, turn_index INTEGER NOT NULL, kind TEXT NOT NULL, receipt TEXT NOT NULL,
+              PRIMARY KEY(episode_id,turn_index,kind));
             CREATE TABLE IF NOT EXISTS engine_trace(
               id INTEGER PRIMARY KEY AUTOINCREMENT, episode_id TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS engine_trace_episode ON engine_trace(episode_id,id);
@@ -132,6 +135,11 @@ class Store:
         with self.connect() as conn:
             conn.execute("INSERT INTO engine_trace(episode_id,kind,data,created_at) VALUES (?,?,?,?)",(episode_id,kind,dumps(data),now()))
 
+    def publication_journal(self,episode_id):
+        with self.connect() as conn:
+            return [{"turn":r["turn_index"],"kind":r["kind"],"receipt":json.loads(r["receipt"])}
+                    for r in conn.execute("SELECT * FROM publication_journal WHERE episode_id=? ORDER BY turn_index,kind",(episode_id,))]
+
     def engine_trace(self,episode_id):
         with self.connect() as conn:
             return [{"kind":r["kind"],"data":json.loads(r["data"]),"created_at":r["created_at"]} for r in conn.execute("SELECT kind,data,created_at FROM engine_trace WHERE episode_id=? ORDER BY id",(episode_id,))]
@@ -173,6 +181,15 @@ class Store:
         # Checkpoint and accepted memory are committed in one transaction.
         with self.connect() as conn:
             self._save_episode(conn, episode)
+            if turn:
+                receipt={"version":1,"action":turn.action,"speaker":turn.speaker,"media_id":turn.media_id,
+                         "segment":turn.script.segment_index if turn.script else None,"slot":turn.script.line_index if turn.script else None,
+                         "cursor":episode.cursor,"position":episode.turns_in_beat,"active_comment":episode.active_comment_id,
+                         "complete":episode.complete}
+                # Playback updates must never overwrite the original commit receipt.
+                conn.execute("INSERT OR IGNORE INTO publication_journal VALUES (?,?,?,?)",(episode.id,turn.index,"committed",dumps(receipt)))
+                if turn.airing_completed_at:
+                    conn.execute("INSERT OR IGNORE INTO publication_journal VALUES (?,?,?,?)",(episode.id,turn.index,"played",dumps({"media_id":turn.media_id,"at":turn.airing_completed_at})))
             if turn and comment and turn.action in {"answer_comment", "comment_followup"} and (not episode.request.track_playback or not episode.request.audio_enabled or turn.airing_completed_at):
                 conn.execute("""INSERT OR IGNORE INTO audience_replies VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                     (episode.id,turn.index,episode.request.mode,viewer_key(comment.name,comment.platform,comment.viewer_id),comment.name,
@@ -416,6 +433,7 @@ class Store:
         # is an independent record and is removed through the audience page.
         with self.connect() as conn:
             conn.execute("DELETE FROM engine_trace WHERE episode_id=?",(episode_id,))
+            conn.execute("DELETE FROM publication_journal WHERE episode_id=?",(episode_id,))
             conn.execute("DELETE FROM audio_assets WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM reaction_audio_assets WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode_id,))
