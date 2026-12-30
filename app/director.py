@@ -144,6 +144,7 @@ class Episode:
         return self.script_line()
 
     def scripted_action(self):
+        if self.plan and self.plan.draft.segments[self.cursor].phase=="commercial":return "commercial"
         if self.cursor==0 and self.turns_in_beat==0:return "intro"
         if self.cursor==len(self.beats)-1 and self.turns_in_beat==len(self.plan.draft.segments[self.cursor].lines)-1:return "outro"
         return "narrate" if self.turns_in_beat%2==0 else "banter"
@@ -306,7 +307,7 @@ class Episode:
 
     def context(self, comment=None, reveal_story=True):
         previous = []
-        for t in self.turns[-12:]:
+        for t in [t for t in self.turns if t.action!="commercial"][-12:]:
             item={"speaker":t.speaker,"action":t.action,"text":t.dialogue.text}
             if self.is_autonomous:
                 item.update(emotion=t.dialogue.performance.emotion,tone=t.dialogue.voice.tone,
@@ -423,6 +424,8 @@ class Episode:
             return self.policy("resume_guide", "Retomar el mismo apartado de la guía."), None
         if self.cursor >= len(self.beats):
             return self.policy("outro", "Todos los apartados de la guía fueron recorridos."), None
+        if self.is_podcast and self.plan.draft.segments[self.cursor].phase=="commercial":
+            return self.policy("commercial","Pausa comercial autorizada: texto exacto, sin improvisar."),None
         candidate = next((c for c in self.comments if c.status == "pending"), None) if self.cooldown == 0 and not self.floor_return_due() else None
         if self.is_podcast and self.cursor==len(self.beats)-1:
             candidate=None
@@ -739,12 +742,18 @@ class Episode:
             if not self.is_autonomous and line.intent:decision.intent=line.intent
             script_ref=ScriptReference(revision=self.plan.revision,segment_index=self.cursor+1,line_index=self.turns_in_beat+1,
                                        source_index=self.plan.draft.segments[self.cursor].source_index,
+                                       section_kind=self.plan.draft.segments[self.cursor].phase,
                                        agenda_kind=organic.kind(line) if self.is_organic else None,agenda=self.current_point() if self.is_organic else None)
             if floor_role=="return":
                 script_ref.floor_role="return"
                 script_ref.floor_reassigned=True
             actual_provider="script"
-            if self.is_autonomous and force_script:
+            if script_ref.section_kind=="commercial":
+                decision.action="commercial";action="commercial";decision.interaction="none";decision.intent=None
+                script_ref.delivery="approved"
+                generated=providers.Generation(planner.dialog_from_line(line,"casual","none",natural=True),self.plan.model)
+                generated.dialogue.sound_design=[]
+            elif self.is_autonomous and force_script:
                 script_ref.delivery="fallback"
                 script_ref.adaptation_note="Reserva de emisión baja; se conserva el punto aprobado para mantener continuidad."
                 decision.intent=backup.intent
@@ -932,8 +941,8 @@ class Episode:
             dialogue_input_tokens=generated.input_tokens,dialogue_output_tokens=generated.output_tokens,dialogue_attempts=generated.attempts,
             created_at=now(),character_profile_version=profiles[speaker].version,
             behavior_report=behavior_report,
-            voice_plan=voice_plan(profiles[speaker],generated.dialogue.voice,generated.dialogue.performance,self.request.genre,self.request.voice_direction=="expressive",natural=natural,beats=generated.dialogue.vocal_beats,continuous=self.is_organic),
-            oral_delivery=oral.delivery(generated.dialogue,profiles[speaker],action=action,genre=self.request.genre,intent=decision.intent,interaction=interaction.kind if interaction else None,phase=context.get("phase"),previous=self.turns,organic_mode=self.is_organic) if natural else None,
+            voice_plan=voice_plan(profiles[speaker],generated.dialogue.voice,generated.dialogue.performance,"casual" if action=="commercial" else self.request.genre,self.request.voice_direction=="expressive",natural=natural,beats=generated.dialogue.vocal_beats,continuous=self.is_organic),
+            oral_delivery=oral.delivery(generated.dialogue,profiles[speaker],action=action,genre="casual" if action=="commercial" else self.request.genre,intent=decision.intent,interaction=interaction.kind if interaction else None,phase=context.get("phase"),previous=self.turns,organic_mode=self.is_organic) if natural else None,
             audience_recall=recall,
             memory_references=[{k:r[k] for k in ("episode_id","title","first_turn","last_turn","source_kind","reference_id") if k in r}
                                for r in context.get("program_memories",[])
@@ -968,7 +977,9 @@ class Episode:
                 design=sound_prompt.decode([x.model_dump() for x in design],turn.dialogue.text)
             origin="novita_script" if actual_provider=="script" else "novita_dialogue"
             ms=ti=to=0
-            if self.request.mode=="demo":
+            if action=="commercial":
+                design=[];origin="local_fallback"
+            elif self.request.mode=="demo":
                 origin="demo"
                 # A prepared demo script has the same local editorial cues.
                 if not self.is_podcast:design=None

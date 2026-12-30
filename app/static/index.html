@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0c0d11">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=1.18.0">
+  <link rel="stylesheet" href="/styles.css?v=1.19.0">
 </head>
 <body>
 <header class="masthead">
@@ -75,6 +75,15 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <div id="turns-option"><label for="turns-per-beat">Turnos por apartado</label><select id="turns-per-beat"><option value="2">2 · ágil</option><option value="3" selected>3 · equilibrado</option><option value="4">4 · detallado</option><option value="5">5 · extenso</option><option value="6">6 · muy extenso</option></select></div>
           <div id="podcast-execution-option" hidden><label for="podcast-execution">Libertad de la conversación</label><select id="podcast-execution"><option value="organic" selected>Estudio libre · conversación sobre una agenda</option><option value="autonomous">Podcast autónomo · adaptación de guion</option><option value="scripted">Guion fijo · reproducir lo aprobado</option></select><p class="hint" id="execution-hint"></p></div>
           <div id="podcast-rhythm-option" hidden><label for="podcast-rhythm">Ritmo del guion</label><select id="podcast-rhythm"><option value="classic">Clásico · 2 intervenciones por bloque</option><option value="dynamic" selected>Ágil · 4 réplicas por bloque</option><option value="extended">Extendido · 6 réplicas por bloque</option></select><p class="hint" id="rhythm-hint">Apertura y cierre: 2 intervenciones. Los bloques extensos se preparan por lotes.</p></div>
+          <div id="agenda-options" hidden>
+            <label for="target-minutes">Duración objetivo aproximada (minutos, opcional)</label><input type="number" id="target-minutes" min="2" max="60" placeholder="Sin objetivo">
+            <label for="extra-exchanges">Exploraciones adicionales</label><input type="number" id="extra-exchanges" min="0" max="4" value="0">
+            <p class="hint">El objetivo ayuda a planificar hasta cuatro intercambios extra, no garantiza la duración.</p>
+            <details><summary>Pautas comerciales (hasta 2)</summary>
+              <div id="promotion-fields"></div><button type="button" id="add-promotion">Añadir pausa comercial</button>
+              <p class="hint">Texto, beneficios y llamada a la acción autorizados por el operador. Se indica que es publicidad y se vuelve al tema.</p>
+            </details>
+          </div>
           <label for="voice-direction">Actuación vocal</label><select id="voice-direction"><option value="expressive" selected>Expresiva · modelo configurado</option><option value="classic">Clásica · voz habitual</option></select>
           <label class="switch-line" for="audio-create"><input type="checkbox" id="audio-create"><span>Generar voces con ElevenLabs<small>Consume créditos de audio.</small></span></label>
           <label class="switch-line" for="autonomous-studio"><input type="checkbox" id="autonomous-studio" checked><span>Estudio autónomo · piloto<small>Memoria compartida, rutas de intercambio y ramas moderadas del público. Aprueba automáticamente únicamente una pauta validada; si JEV no la valida, requiere revisión.</small></span></label>
@@ -254,7 +263,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <ol data-op="history-list"></ol>
   </details>
 </aside>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.18.0</span></footer>
-<script type="module" src="/app.js?v=1.18.0"></script>
+<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.19.0</span></footer>
+<script type="module" src="/app.js?v=1.19.0"></script>
 </body>
 </html>

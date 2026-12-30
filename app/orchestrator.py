@@ -37,7 +37,10 @@ def reduce(episode,turn,candidate=None,comment=None):
         elif turn.decision.comment_verdict=="skip":updates[candidate.id]="skipped"
     if episode.is_podcast and turn.script:
         resume=False;cooldown=max(0,cooldown-1);position+=1
-        if position==len(episode.plan.draft.segments[cursor].lines):cursor+=1;position=0
+        if position==len(episode.plan.draft.segments[cursor].lines):
+            resume=turn.action=="commercial"
+            if resume:cooldown=max(1,cooldown)
+            cursor+=1;position=0
         if cursor>=len(episode.beats):complete=True
     elif turn.action=="answer_comment":
         active=comment.id

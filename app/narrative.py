@@ -38,7 +38,7 @@ def live_state(turns,cursor,line_index,total,*,phase=None,line_total=None,scene=
     open_question=question_at_end(last)
     if last and turns[-1] is not last:
         tail=[t for t in turns if showrunner.value(t,"index",0)>showrunner.value(last,"index",0)]
-        if len(tail)>4 or any(not showrunner.value(t,"comment_id") and showrunner.value(t,"action")!="resume_guide" for t in tail):
+        if len(tail)>4 or any(not showrunner.value(t,"comment_id") and showrunner.value(t,"action") not in {"resume_guide","commercial"} for t in tail):
             open_question=None
     after_chat=bool(after_chat or (last and turns[-1] is not last and showrunner.value(turns[-1],"action") in {"comment_followup","resume_guide"}))
     objective="develop"
@@ -75,9 +75,13 @@ def live_state(turns,cursor,line_index,total,*,phase=None,line_total=None,scene=
 def block_contract(draft,genre):
     """Private operator outline; derived from the reviewed draft, not new facts."""
     arc=showrunner.narrative_map(genre,sum(s.phase=="body" for s in draft.segments))
-    out=[]
+    out=[];arc_index=0
     for i,segment in enumerate(draft.segments):
-        item={**arc[i],"title":segment.title,"objective":segment.objective,"phase":segment.phase,
+        if segment.phase in {"commercial","explore"}:
+            direction={"moment":"quiet" if segment.phase=="commercial" else "conversation","intensity":.45,"direction":segment.objective,"purpose":segment.objective,"entry":"Pausa señalizada" if segment.phase=="commercial" else "Explorar lo ya dicho","exit":"Volver al hilo"}
+        else:
+            direction=arc[arc_index];arc_index+=1
+        item={**direction,"block":i+1,"title":segment.title,"objective":segment.objective,"phase":segment.phase,
               "planned_lines":len(segment.lines),"intents":dict(Counter(l.intent for l in segment.lines if l.intent))}
         out.append(item)
     return out
@@ -85,8 +89,8 @@ def block_contract(draft,genre):
 
 def progress(plan,turns,confirmed=False):
     if not plan:return None
-    ts=program_turns(turns,confirmed)
-    published=program_turns(turns)
+    ts=program_turns(turns,confirmed)+[t for t in turns if showrunner.value(t,"action")=="commercial" and (not confirmed or showrunner.value(t,"airing_completed_at"))]
+    published=program_turns(turns)+[t for t in turns if showrunner.value(t,"action")=="commercial"]
     counts=Counter(showrunner.path(t,"script","segment_index") for t in ts if showrunner.value(t,"script"))
     committed=Counter(showrunner.path(t,"script","segment_index") for t in published if showrunner.value(t,"script"))
     blocks=[]

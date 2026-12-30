@@ -3,7 +3,7 @@ of truth for the live episode; chat turns do not consume its lines."""
 import re
 import unicodedata
 from difflib import SequenceMatcher
-from . import story, oral, organic
+from . import story, oral, organic, agenda
 from .models import PlanDraft,EditorialPlan,ScriptLine,ScriptSegment,Dialogue,Acting,Voice,ListenerCue
 
 def source_blocks(request):
@@ -70,6 +70,8 @@ def lines_for(request,phase):
 
 
 def validate_draft(draft, request, blocks):
+    agenda.validate_extras(request,draft)
+    draft=agenda.base_draft(draft)
     expected=len(blocks) if blocks else 3
     if len(draft.segments)!=expected+2:
         raise ValueError(f"El guion necesita apertura, {expected} bloques y cierre.")
@@ -312,6 +314,7 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
         soundstage.enrich_script(draft,request)
     progress.report("validate","Comprobando el guion final")
     validate_draft(draft,request,blocks)
+    draft=agenda.compose(request,draft)
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,
         repair_attempted=attempted,repair_applied=applied,memory_context=memories,learning_context=learning,character_bible=bible,
         studio_preproduction=review_kwargs.get("studio_preproduction",{}),
@@ -325,7 +328,7 @@ async def recheck_plan(request,previous):
     if request.mode!="live":raise ValueError("La revisión con JEV solo está disponible en el modo IA real.")
     validate_draft(previous.draft.model_copy(deep=True),request,previous.source_blocks)
     progress.report("review","Reintentando solo la revisión JEV")
-    result=await providers.review_editorial(request,previous.source_blocks,previous.draft,**({"memories":previous.memory_context} if previous.memory_context else {}),**({"profiles":previous.character_bible} if previous.character_bible else {}),**({"studio_preproduction":previous.studio_preproduction} if previous.studio_preproduction else {}))
+    result=await providers.review_editorial(request,previous.source_blocks,agenda.base_draft(previous.draft),**({"memories":previous.memory_context} if previous.memory_context else {}),**({"profiles":previous.character_bible} if previous.character_bible else {}),**({"studio_preproduction":previous.studio_preproduction} if previous.studio_preproduction else {}))
     review,note,ri,ro=result
     return previous.model_copy(update={"review":review,"review_note":note,"review_checks":getattr(result,"checks",[]),
         "revision":previous.revision+1,"review_input_tokens":previous.review_input_tokens+ri,
@@ -336,6 +339,7 @@ async def update_plan(request,previous,draft):
     from . import providers, progress, soundstage, showrunner, narrative, studio
     progress.report("validate","Comprobando los cambios del guion")
     blocks=source_blocks(request)
+    draft=agenda.base_draft(draft)
     for segment in draft.segments:
         for line in segment.lines:
             clean,design=soundstage.parse_script_markers(line.text)
@@ -352,6 +356,7 @@ async def update_plan(request,previous,draft):
         result=await providers.review_editorial(request,blocks,draft,**({"memories":previous.memory_context} if previous.memory_context else {}),**({"profiles":previous.character_bible} if previous.character_bible else {}),**({"studio_preproduction":previous.studio_preproduction} if previous.studio_preproduction else {}))
         review,note,ri,ro=result;checks=getattr(result,"checks",[])
     else:review,note,ri,ro="demo","Ensayo técnico editado; sin generación ni revisión real de IA.",0,0
+    draft=agenda.compose(request,draft)
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,memory_context=previous.memory_context,learning_context=previous.learning_context,character_bible=previous.character_bible,
         narrative_map=narrative.block_contract(draft,request.genre),preflight=showrunner.preflight(draft),provider=previous.provider,model=previous.model,
         revision=previous.revision+1,planning_input_tokens=previous.planning_input_tokens,planning_output_tokens=previous.planning_output_tokens,

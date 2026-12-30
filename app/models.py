@@ -8,7 +8,7 @@ Emotion = Literal["neutral", "happy", "curious", "surprised", "amused", "sad", "
 Gesture = Literal["idle", "head_tilt", "head_turn", "nod", "shake_head", "wag_tail", "ears_back", "laugh", "look_down", "blink", "small_jump", "tremble", "flinch", "look_around", "lean_back"]
 LookAt = Literal["other_host", "camera", "chat", "down"]
 Tone = Literal["warm", "playful", "sarcastic", "serious", "excited", "soft", "curious", "reassuring", "whisper", "tense"]
-Action = Literal["intro", "narrate", "banter", "answer_comment", "comment_followup", "resume_guide", "outro"]
+Action = Literal["intro", "narrate", "banter", "answer_comment", "comment_followup", "resume_guide", "commercial", "outro"]
 Mode = Literal["demo", "live"]
 SourceMode = Literal["guide", "story_read", "story_adapt", "podcast"]
 SourceKind = Literal["story","topic","factual"]
@@ -25,6 +25,13 @@ def clean(minimum: int, maximum: int):
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+class PromotionalSpot(StrictModel):
+    product: clean(1,100)
+    phrase: clean(1,260)
+    benefits: clean(1,260)
+    call_to_action: clean(0,100) = ""
+    placement: Literal["early","middle","late"] = "middle"
 
 class EpisodeRequest(StrictModel):
     title: clean(1, 140)
@@ -48,12 +55,18 @@ class EpisodeRequest(StrictModel):
     cross_episode_memory: bool = False
     adaptive_buffer: bool = True
     conversational_audio: bool = False  # opt-in, backwards-compatible stored episodes
+    target_minutes: int | None = Field(default=None,ge=2,le=60)
+    extra_exchanges: int = Field(default=0,ge=0,le=4)
+    promotions: list[PromotionalSpot] = Field(default_factory=list,max_length=2)
     autonomous_studio: bool = False  # opt-in: shared state and adaptive routing
     natural_turntaking: bool = False  # 1.10: new live turn-taking policy
     podcast_execution: PodcastExecution = "scripted"  # preserve previously approved exact delivery
 
     @model_validator(mode="after")
     def validate_source(self):
+        if self.source_mode!="podcast" and (self.promotions or self.extra_exchanges or self.target_minutes is not None):
+            raise ValueError("Las pautas comerciales y exploración se configuran en Podcast dialogado.")
+        if self.extra_exchanges and self.podcast_execution!="organic":raise ValueError("La exploración adicional requiere Estudio libre.")
         if self.source_mode!="podcast" and len(self.guide)<10:
             raise ValueError("Para pauta libre o relato, escribe al menos diez caracteres.")
         if self.source_mode=="podcast" and self.source_kind=="story" and len(self.guide)<10:
@@ -345,7 +358,7 @@ class ScriptLine(StrictModel):
     sound_design: list[SoundDirection] | None = Field(default=None,max_length=2)
 
 class ScriptSegment(StrictModel):
-    phase: Literal["opening","body","closing"]
+    phase: Literal["opening","body","closing","commercial","explore"]
     title: clean(1, 120)
     objective: clean(1, 400)
     source_index: int | None = Field(default=None, ge=1)
@@ -354,7 +367,7 @@ class ScriptSegment(StrictModel):
 class PlanDraft(StrictModel):
     summary: clean(1, 1600)
     caveats: list[clean(1,400)] = Field(default_factory=list,max_length=8)
-    segments: list[ScriptSegment] = Field(min_length=3,max_length=8)
+    segments: list[ScriptSegment] = Field(min_length=3,max_length=13)
 
 class EditorialCheck(StrictModel):
     criterion: Literal["grounding","naturalness"]
@@ -375,7 +388,7 @@ class EditorialPlan(StrictModel):
     character_bible: dict = Field(default_factory=dict)
     studio_preproduction: dict = Field(default_factory=dict)
     approved_by_studio: bool = False
-    narrative_map: list[dict] = Field(default_factory=list,max_length=8)
+    narrative_map: list[dict] = Field(default_factory=list,max_length=13)
     preflight: dict = Field(default_factory=dict)
     provider: Literal["novita","demo"]
     model: str | None = None
@@ -392,6 +405,7 @@ class ScriptReference(StrictModel):
     segment_index: int = Field(ge=1)
     line_index: int = Field(ge=1,le=6)
     source_index: int | None = None
+    section_kind: Literal["opening","body","closing","commercial","explore"] | None = None
     delivery: Literal["approved","autonomous","fallback"] = "approved"
     adaptation_review: Literal["accepted","rejected","unavailable","not_run"] = "not_run"
     adaptation_note: str = ""
@@ -505,6 +519,9 @@ class Turn(StrictModel):
     character_state: dict = Field(default_factory=dict)
     behavior_report: dict = Field(default_factory=dict)
     conversational_audio: bool = False
+    target_minutes: int | None = Field(default=None,ge=2,le=60)
+    extra_exchanges: int = Field(default=0,ge=0,le=4)
+    promotions: list[PromotionalSpot] = Field(default_factory=list,max_length=2)
     autonomous_studio: bool = False  # opt-in: shared state and adaptive routing
     natural_turntaking: bool = False
     audio_render: Literal["single","dialogue","dialogue_fallback"] = "single"

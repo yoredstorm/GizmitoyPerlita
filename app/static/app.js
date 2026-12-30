@@ -1,15 +1,15 @@
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.18.0";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.19.0";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.18.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.18.0";
-import {OperationProgress} from "./operation-progress.js?v=1.18.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.18.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.19.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.19.0";
+import {OperationProgress} from "./operation-progress.js?v=1.19.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.19.0";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
 const soundNames={applause:"Aplausos",laughter:"Risas",rain:"Lluvia",wind:"Viento",creak:"Crujido",footsteps:"Pasos",thunder:"Truenos",heartbeat:"Latidos",knock:"Golpe en la puerta",chime:"Campanilla",room_tone:"Ambiente de cabina",rustle:"Papel y tela",door_open:"Puerta abriéndose",door_close:"Puerta cerrándose",scratch:"Arañazos",dog_bark:"Ladridos",dog_whine:"Gemidos caninos",toy_squeak:"Juguete chillón",collar:"Collar y placas",bowl:"Plato y croquetas",clock:"Reloj",object_drop:"Objeto cayendo",switch:"Interruptor",water:"Agua",forest:"Bosque y aves",night:"Noche e insectos",traffic:"Calle y tráfico",motor:"Motor de moto",phone:"Teléfono vibrando",suspense:"Tensión ambiental",audience_open:"Público · bienvenida",audience_close:"Público · despedida",audience_applause:"Público · aplausos breves",audience_laugh:"Público · risas",audience_gasp:"Público · sorpresa",audience_cheer:"Público · celebración",audience_room:"Público · murmullo de estudio"};
 const soundSources={novita_dialogue:"DeepSeek · diálogo",novita_script:"DeepSeek · guion",novita_director:"DeepSeek · director",local_fallback:"Respaldo local",hybrid:"DeepSeek + refuerzo local",demo:"Demostración",off:"Sin dirección"};
-const actions = {intro:"Bienvenida",narrate:"Narración",banter:"Réplica",answer_comment:"Chat",comment_followup:"Réplica al chat",resume_guide:"Retorno a la pauta",outro:"Despedida"};
+const actions = {intro:"Bienvenida",narrate:"Narración",banter:"Réplica",answer_comment:"Chat",comment_followup:"Réplica al chat",resume_guide:"Retorno a la pauta",commercial:"Pausa comercial",outro:"Despedida"};
 const emotions = {neutral:"Neutral",happy:"Feliz",curious:"Curioso",surprised:"Sorpresa",amused:"Divertido",sad:"Triste",worried:"Preocupado",annoyed:"Molesto",tender:"Tierno",afraid:"Asustado",relieved:"Aliviado"};
 const tones = {warm:"Cálido",playful:"Juguetón",sarcastic:"Sarcástico",serious:"Serio",excited:"Emocionado",soft:"Suave",curious:"Curioso",reassuring:"Tranquilizador",whisper:"Susurro",tense:"Tenso"};
 const interactionNames={none:"Sin interrupciones",interrupt:"Interrupción",reaction:"Reacción",overlap:"Réplica",nonverbal:"Reacción no verbal",suspense_pause:"Pausa expresiva"};
@@ -281,6 +281,11 @@ function renderSourceControls(){
   $("turns-option").hidden=story||podcast;
   $("podcast-rhythm-option").hidden=!podcast;
   $("podcast-execution-option").hidden=!podcast;
+  $("agenda-options").hidden=!podcast;
+  $("extra-exchanges").disabled=!!episode||settingUp||$("podcast-execution").value!=="organic";
+  $("target-minutes").disabled=!!episode||settingUp;
+  $("add-promotion").disabled=!!episode||settingUp||$("promotion-fields").children.length>=2;
+  for(const field of $("promotion-fields").querySelectorAll("input,textarea,select,button"))field.disabled=!podcast||!!episode||settingUp;
   const free=$("podcast-execution").value==="organic",autonomous=$("podcast-execution").value!=="scripted";
   $("execution-hint").textContent=free?(mode==="demo"?"Ensayo local: se leerá el respaldo, no se simula una conversación libre. Cambia a IA real.":"Los personajes reciben ideas y hechos, no el libreto. Pueden escuchar, reaccionar brevemente y cambiar de intención. JEV conserva la continuidad; ante fallos se usa el respaldo aprobado."):autonomous?(mode==="demo"?"En ensayo sin IA se usa el guion de respaldo. Cambia a IA real para decisiones autónomas.":"Cada personaje utiliza su ficha vigente para decidir la intención, redactar y actuar. JEV revisa cada adaptación. Usa más tokens y puede tardar más; la pauta aprobada sirve de respaldo."):"Las palabras aprobadas no cambian aunque modifiques las barras; solo cambia la actuación posible. Para escuchar cambios de personalidad en las palabras, elige Podcast autónomo o prepara una pauta nueva.";
   $("conversational-audio").closest("label").hidden=!(podcast&&free);
@@ -420,7 +425,8 @@ function renderPlan(){
   }
   for(const [index,seg] of planDraft.segments.entries()){
     const block=el("section",undefined,"plan-segment");block.id="editorial-block-"+(index+1);
-    const heading=el("div",undefined,"plan-segment-head");heading.append(el("strong",String(index+1).padStart(2,"0")+" · "+seg.title),el("span",seg.phase==="opening"?"Apertura":seg.phase==="closing"?"Cierre":"Desarrollo","badge"));block.append(heading);
+    const heading=el("div",undefined,"plan-segment-head");heading.append(el("strong",String(index+1).padStart(2,"0")+" · "+seg.title),el("span",seg.phase==="opening"?"Apertura":seg.phase==="closing"?"Cierre":seg.phase==="commercial"?"Publicidad":seg.phase==="explore"?"Exploración":"Desarrollo","badge"));block.append(heading);
+    if(["commercial","explore"].includes(seg.phase)){block.append(el("p",seg.objective,"hint"));for(const l of seg.lines)block.append(el("p",hostName(l.speaker)+": "+l.text));root.append(block);continue;}
     const arc=plan.narrative_map?.find(a=>a.block===index+1);
     if(arc){
       block.append(el("p","Dirección narrativa · "+arc.moment+" · intensidad objetivo "+Math.round(arc.intensity*100)+" % — "+arc.direction,"hint"));
@@ -1102,7 +1108,7 @@ $("plan-use-ai").addEventListener("click",()=>{
 $("setup").addEventListener("submit",async e=>{
   e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;setupAction="episode";refreshControls();
   try{
-    const next=await trackedApi($("source-mode").value==="podcast"?"Preparar guion":"Preparar episodio","/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value,autonomous_studio:$("source-mode").value==="podcast"&&$("podcast-execution").value==="organic"&&$("autonomous-studio").checked,conversational_audio:$("source-mode").value==="podcast"&&$("podcast-execution").value==="organic"&&$("conversational-audio").checked,natural_turntaking:$("source-mode").value==="podcast"&&$("podcast-execution").value==="organic"&&$("natural-turntaking").checked,fluid_dialogue:$("fluid-create").checked,sound_enabled:$("sound-create").checked,sound_level:Number($("sound-level").value)/100,audience_mode:$("audience-mode").value,cross_episode_memory:$("memory-create").checked,track_playback:true});
+    const next=await trackedApi($("source-mode").value==="podcast"?"Preparar guion":"Preparar episodio","/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value,...readAgenda(),autonomous_studio:$("source-mode").value==="podcast"&&$("podcast-execution").value==="organic"&&$("autonomous-studio").checked,conversational_audio:$("source-mode").value==="podcast"&&$("podcast-execution").value==="organic"&&$("conversational-audio").checked,natural_turntaking:$("source-mode").value==="podcast"&&$("podcast-execution").value==="organic"&&$("natural-turntaking").checked,fluid_dialogue:$("fluid-create").checked,sound_enabled:$("sound-create").checked,sound_level:Number($("sound-level").value)/100,audience_mode:$("audience-mode").value,cross_episode_memory:$("memory-create").checked,track_playback:true});
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
   }catch(error){showError(error);}finally{settingUp=false;setupAction=null;refreshControls();}
 });
@@ -1547,7 +1553,7 @@ $("program-memory-form").addEventListener("submit",e=>{e.preventDefault();loadPr
 $("program-memory-mode").addEventListener("change",loadProgramMemory);
 
 function loadSetup(c){
-$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";$("podcast-rhythm").value=c.podcast_rhythm||"classic";$("podcast-execution").value=c.podcast_execution||"scripted";$("conversational-audio").checked=!!c.conversational_audio;$("natural-turntaking").checked=!!c.natural_turntaking;$("autonomous-studio").checked=!!c.autonomous_studio;$("fluid-create").checked=!!c.fluid_dialogue;$("sound-create").checked=!!c.sound_enabled;$("audience-mode").value=c.audience_mode||"off";$("sound-level").value=Math.round((c.sound_level??1)*100);$("sound-level-value").textContent=$("sound-level").value+"%";$("memory-create").checked=!!c.cross_episode_memory;
+$("title").value=c.title;$("guide").value=c.guide;$("mode").value=c.mode;$("turns-per-beat").value=c.turns_per_beat;$("audio-create").checked=c.audio_enabled;$("genre").value=c.genre||"casual";$("dynamic-create").checked=!!c.dynamic_enabled;$("source-mode").value=c.source_mode||"guide";$("narrator").value=c.narrator||"gizmito";$("source-kind").value=c.source_kind||"topic";$("voice-direction").value=c.voice_direction||"classic";$("podcast-rhythm").value=c.podcast_rhythm||"classic";$("podcast-execution").value=c.podcast_execution||"scripted";$("conversational-audio").checked=!!c.conversational_audio;$("natural-turntaking").checked=!!c.natural_turntaking;loadAgenda(c);$("autonomous-studio").checked=!!c.autonomous_studio;$("fluid-create").checked=!!c.fluid_dialogue;$("sound-create").checked=!!c.sound_enabled;$("audience-mode").value=c.audience_mode||"off";$("sound-level").value=Math.round((c.sound_level??1)*100);$("sound-level-value").textContent=$("sound-level").value+"%";$("memory-create").checked=!!c.cross_episode_memory;
 }
 async function openEpisode(id){
   if(busy||posting||settingUp)return;stopAuto();resetPlayer();resetBufferClient();clearError();
@@ -1679,3 +1685,23 @@ $("refresh-diagnostics").addEventListener("click",async()=>{
     panel.textContent=[...lines,"Publicados: "+d.published+" · respaldo: "+d.fallbacks+" · borradores descartados: "+d.discarded_drafts,d.cost_note,...d.recent_decisions.map(x=>"#"+x.turn+" "+x.action+" · "+x.delivery+" · "+x.reason)].join("\n");
   }catch(e){panel.textContent=e.message;}
 });
+
+
+function addPromotion(value={}){
+  const box=$("promotion-fields");if(box.children.length>=2)return;
+  const row=el("div",undefined,"paper");row.classList.add("promotion-entry");
+  const fields=[["product","Producto",100],["phrase","Frase exacta a mencionar",260],["benefits","Beneficios autorizados",260],["call_to_action","Llamada a la acción (opcional)",100]];
+  for(const [key,label,max] of fields){const l=el("label",label),input=el(key==="benefits"?"textarea":"input");input.dataset.field=key;input.maxLength=max;input.value=value[key]||"";input.required=key!=="call_to_action";l.append(input);row.append(l);}
+  const label=el("label","Momento"),select=el("select");select.dataset.field="placement";
+  for(const [k,t] of [["early","Después del primer bloque"],["middle","Mitad del programa"],["late","Antes del cierre"]]){const o=el("option",t);o.value=k;select.append(o);}select.value=value.placement||"middle";label.append(select);row.append(label);
+  const remove=el("button","Quitar");remove.type="button";remove.addEventListener("click",()=>{row.remove();renderSourceControls();});row.append(remove);
+  box.append(row);
+}
+function readAgenda(){
+  if($("source-mode").value!=="podcast")return {};
+  return {target_minutes:$("target-minutes").value?Number($("target-minutes").value):null,
+    extra_exchanges:$("podcast-execution").value==="organic"?Number($("extra-exchanges").value):0,
+    promotions:[...$("promotion-fields").children].map(row=>Object.fromEntries([...row.querySelectorAll("[data-field]")].map(f=>[f.dataset.field,f.value])))};
+}
+function loadAgenda(c){$("target-minutes").value=c.target_minutes??"";$("extra-exchanges").value=c.extra_exchanges??0;$("promotion-fields").replaceChildren();for(const p of c.promotions||[])addPromotion(p);}
+$("add-promotion").addEventListener("click",()=>{addPromotion();renderSourceControls();});

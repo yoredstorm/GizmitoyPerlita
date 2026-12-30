@@ -79,7 +79,7 @@ class ProgramBuffer:
     def chat_window(self):
         e=self.ep
         if not e.turns or e.complete or e.cooldown:return False
-        if e.is_podcast:return 0<e.cursor<len(e.beats)-1
+        if e.is_podcast:return 0<e.cursor<len(e.beats)-1 and e.plan.draft.segments[e.cursor].phase!="commercial"
         return len(self.keys_remaining())>1
 
     def ready(self,draft):
@@ -104,7 +104,7 @@ class ProgramBuffer:
         e=self.ep
         if not e.is_podcast:
             return bool(e.turns and not e.cooldown and (e.is_story or self.program_count(e)%2==0 or len(self.keys_remaining())==1))
-        return not e.floor_return_due() and 0<e.cursor<len(e.beats) and e.turns_in_beat%2==0 and (
+        return not e.floor_return_due() and 0<e.cursor<len(e.beats) and e.plan.draft.segments[e.cursor].phase!="commercial" and e.turns_in_beat%2==0 and (
             e.cursor<len(e.beats)-1 or e.turns_in_beat==0) and e.cooldown==0
 
     def target_seconds(self):

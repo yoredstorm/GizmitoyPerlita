@@ -47,7 +47,7 @@ def snapshot(ep,context,profiles):
     tracked=ep.request.audio_enabled and ep.request.track_playback
     published=ep.turns if ep.published_history is None else ep.published_history
     by_index={t.index:(t.dialogue.text,t.media_id,t.speaker,t.comment_id) for t in published}
-    rows=[record(t,by_index,tracked) for t in ep.turns]
+    rows=[record(t,by_index,tracked) for t in ep.turns if t.action!="commercial"]
     recent=rows[-8:]
     older=rows[:-8]
     query=set(program_memory.query_terms(ep.request.title+" "+str(context.get("punto_aprobado") or context.get("current_section") or "")+" "+" ".join(r["text"] for r in recent[-2:])))
@@ -73,11 +73,11 @@ def snapshot(ep,context,profiles):
     point=context.get("punto_aprobado") or context.get("current_section") or ""
     # Never pass upcoming source, private synopsis, raw comments or backup prose.
     covered=[{"section":t.script.segment_index,"slot":t.script.line_index,"agenda":t.script.agenda,"turn":t.index}
-             for t in published if t.script and t.script.agenda_kind=="point" and t.script.agenda
+             for t in published if t.action!="commercial" and t.script and t.script.agenda_kind=="point" and t.script.agenda
              and (not tracked or t.airing_completed_at)]
     route_options=["advance"]
     sensitive=(context.get("behavior_contract") or {}).get("opportunities",{}).get("sensitive")
-    body=context.get("phase")=="body" and context.get("agenda_kind")=="exchange"
+    body=context.get("phase") in {"body","explore"} and context.get("agenda_kind")=="exchange"
     if body and not pending and not sensitive:
         if recent:route_options.append("follow_thread")
         if audience and 0<=since<=8:route_options.extend(["explore_audience","return_to_agenda"])
@@ -126,7 +126,7 @@ def can_expand(ep,context,comment):
     from . import behavior
     scene=behavior.scene(ep.request.genre,"narrate",live.get("current_section",""),"", "neutral",ep.request.source_kind)
     return (enabled(ep.request) and ep.request.mode=="live" and ep.request.source_kind!="factual"
-            and 0<ep.cursor<len(ep.beats)-1 and not ep.floor_return_due()
+            and 0<ep.cursor<len(ep.beats)-1 and ep.plan.draft.segments[ep.cursor].phase!="commercial" and not ep.floor_return_due()
             and not (live.get("narrative_state") or {}).get("pending_question") and not scene.get("sensitive")
             and not any(t.decision.studio_chat_depth==4 for t in ep.turns[-12:])
             and len(comment.text.strip())>=12)
