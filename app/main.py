@@ -22,11 +22,11 @@ from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
-from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry, gateway
+from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry, gateway, audio_quality
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.21.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.22.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -420,6 +420,14 @@ async def create(req: EpisodeRequest):
     store.save_episode(episode)
     episodes[episode.id] = episode
     return episode.snapshot()
+
+@app.get("/api/episodes/{episode_id}/audio-quality")
+async def episode_audio_quality(episode_id:str,start:int=1,limit:int=12):
+    ep=get_episode(episode_id)
+    if not 1<=start or not 1<=limit<=12:raise HTTPException(422,"Rango de análisis inválido.")
+    if not exporter.available():raise HTTPException(503,"FFmpeg no está disponible.")
+    async with export_lock:
+        return await asyncio.to_thread(audio_quality.report,ep,start,limit)
 
 @app.get("/api/episodes/{episode_id}/diagnostics")
 async def engine_diagnostics(episode_id:str):

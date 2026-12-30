@@ -28,12 +28,13 @@ class Broadcast:
         self.started_at=None
         self.underruns=0
         self.max_lag=0
+        self.next_clock=None
 
     def status(self):
         return {"state":self.state,"scheduled_at":self.scheduled_at.isoformat(),
                 "detail":self.detail,"current_turn":self.current_turn,
                 "listeners":len(self.subscribers),"started_at":self.started_at,
-                "reserve":self.ep.buffer_status(),"underruns":self.underruns,
+                "reserve":self.ep.buffer_status(),"underruns":self.underruns,"max_lag_ms":round(self.max_lag*1000),
                 "stream_url":f"/api/episodes/{self.ep.id}/broadcast/stream",
                 "completed_turns":sum(bool(t.airing_completed_at) for t in self.ep.turns)}
 
@@ -91,6 +92,7 @@ class Broadcast:
         self.ep.mark_playback(turn.index,"started",turn.media_id)
         self.transition("on_air")
         start=monotonic()
+        if self.next_clock is not None:self.max_lag=max(self.max_lag,max(0,start-self.next_clock))
         # Pace bytes using the stored PCM duration. MP3 frames remain a
         # continuous stream; late subscribers join at the next decodable frame.
         step=max(1024, min(8192,round(len(data)*.25/max(.25,duration))))
@@ -99,6 +101,7 @@ class Broadcast:
             self._send(data[offset:offset+step])
             target=start+duration*min(1,(offset+step)/len(data))
             await asyncio.sleep(max(0,target-monotonic()))
+        self.next_clock=start+duration
         self.ep.mark_playback(turn.index,"ended",turn.media_id)
         self.current_turn=None
 

@@ -1,9 +1,9 @@
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.21.0";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.22.0";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.21.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.21.0";
-import {OperationProgress} from "./operation-progress.js?v=1.21.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.21.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.22.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.22.0";
+import {OperationProgress} from "./operation-progress.js?v=1.22.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.22.0";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
@@ -1705,3 +1705,18 @@ function readAgenda(){
 }
 function loadAgenda(c){$("target-minutes").value=c.target_minutes??"";$("extra-exchanges").value=c.extra_exchanges??0;$("promotion-fields").replaceChildren();for(const p of c.promotions||[])addPromotion(p);}
 $("add-promotion").addEventListener("click",()=>{addPromotion();renderSourceControls();});
+
+let qualityEpisode=null,qualityNext=1;
+$("audio-quality-run").addEventListener("click",async()=>{
+  if(!episode)return;
+  const id=episode.id,btn=$("audio-quality-run"),panel=$("audio-quality-report");
+  if(qualityEpisode!==id){qualityEpisode=id;qualityNext=1;panel.textContent="";}
+  btn.disabled=true;
+  try{
+    const r=await api("/episodes/"+id+"/audio-quality?start="+qualityNext+"&limit=12");
+    if(episode?.id!==id)return;
+    const rows=r.turns.map(t=>"#"+t.turn+" "+t.speaker+" · "+(t.mix?.status||t.status)+" · pico "+(t.mix?.sample_peak_dbfs??"—")+" dBFS · silencio máx "+(t.mix?.longest_quiet_ms??"—")+" ms · "+(t.warnings.join("; ")||"sin advertencias de reloj"));
+    panel.textContent+=rows.join("\n")+"\n"+r.note+"\n";
+    qualityNext=r.next_start||1;btn.textContent=r.next_start?"Analizar siguientes 12 turnos":"Repetir análisis";
+  }catch(error){panel.textContent+=error.message;}finally{btn.disabled=false;}
+});
