@@ -19,14 +19,15 @@ from .director import Episode
 from .broadcast import Broadcast, ACTIVE
 from .live_buffer import ProgramBuffer
 from pydantic import Field
-from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
+from .models import (EpisodeRequest, CommentRequest, CommentBatch, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
 from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry, gateway, audio_quality
+from . import audience as audience_engine
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.22.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.23.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -655,6 +656,19 @@ async def prepare(episode_id: str, req: PrepareRequest | None = None):
     except ValueError as exc:
         raise HTTPException(409,str(exc)) from None
 
+@app.post("/api/episodes/{episode_id}/chat-ingress/batch",status_code=201)
+async def ingest_chat_batch(episode_id:str,req:CommentBatch,authorization:str|None=Header(default=None)):
+    token=os.getenv("PODCAST_CHAT_TOKEN","")
+    if not token:raise HTTPException(503,"Configura PODCAST_CHAT_TOKEN para recibir chat externo.")
+    if not authorization or not hmac.compare_digest(authorization,"Bearer "+token):raise HTTPException(401,"Credencial de chat inválida.")
+    if any(r.platform=="sim" for r in req.messages):raise HTTPException(422,"Usa plataformas e identificadores externos.")
+    ep=get_episode(episode_id)
+    async with ep.lock:
+        try:result=audience_engine.ingest_batch(ep,req.messages)
+        except (ValueError,ConflictError) as exc:raise HTTPException(409,str(exc)) from None
+    if ep.program_buffer:ep.program_buffer.kick_chat()
+    return result
+
 @app.post("/api/episodes/{episode_id}/chat-ingress",status_code=201)
 async def ingest_chat(episode_id:str,req:CommentRequest,authorization:str|None=Header(default=None)):
     token=os.getenv("PODCAST_CHAT_TOKEN","")
@@ -663,10 +677,15 @@ async def ingest_chat(episode_id:str,req:CommentRequest,authorization:str|None=H
     if req.platform=="sim":raise HTTPException(422,"Usa plataforma e identificadores externos.")
     ep=get_episode(episode_id)
     try:
-        comment=ep.add_comment(req)
+        if audience_engine.enabled(ep.request):
+            async with ep.lock:
+                result=audience_engine.ingest_batch(ep,[req])["results"][0]
+                comment=next((c for c in ep.comments if c.id==result.get("comment_id")),None)
+                if comment is None:raise ValueError("Comentario no incorporado: "+result["status"]+" ("+result.get("original_status",result["status"])+").")
+        else:comment=ep.add_comment(req)
         if ep.program_buffer:ep.program_buffer.kick_chat()
         return comment
-    except ValueError as e:raise HTTPException(409,str(e)) from None
+    except (ValueError,ConflictError) as e:raise HTTPException(409,str(e)) from None
 
 @app.post("/api/episodes/{episode_id}/comments", status_code=201)
 async def add_comment(episode_id: str, req: CommentRequest):

@@ -58,6 +58,7 @@ class EpisodeRequest(StrictModel):
     target_minutes: int | None = Field(default=None,ge=2,le=60)
     extra_exchanges: int = Field(default=0,ge=0,le=4)
     promotions: list[PromotionalSpot] = Field(default_factory=list,max_length=2)
+    audience_intelligence: bool = False
     autonomous_studio: bool = False  # opt-in: shared state and adaptive routing
     natural_turntaking: bool = False  # 1.10: new live turn-taking policy
     podcast_execution: PodcastExecution = "scripted"  # preserve previously approved exact delivery
@@ -113,6 +114,9 @@ class CommentRequest(StrictModel):
         if self.platform!="sim" and (not self.viewer_id or not self.external_id):
             raise ValueError("Un comentario externo requiere ID estable de usuario y mensaje.")
         return self
+
+class CommentBatch(StrictModel):
+    messages: list[CommentRequest] = Field(min_length=1,max_length=50)
 
 class VoiceSettings(StrictModel):
     stability: float = Field(default=0.5, ge=0, le=1)
@@ -285,6 +289,7 @@ class Comment(StrictModel):
     text: str
     status: Literal["pending", "answered", "skipped", "rejected"] = "pending"
     studio_attempts: int = Field(default=0,ge=0,le=2)
+    received_at: str | None = None
 
 class Decision(StrictModel):
     provider: Literal["jev", "demo", "policy"]

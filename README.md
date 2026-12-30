@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.23.0 · Inteligencia de audiencia.** Prioridad de preguntas por pertinencia, grupos y equidad, ingress autenticado por lotes con recibos persistentes y cola acotada. Moderación JEV independiente. [Roadmap y ensayo](docs/roadmap-1.17-1.23.md).
+
 **Versión 1.22.0 · Reloj de escena y control acústico.** Análisis de mezclas ya guardadas con FFmpeg, picos de muestras, silencio, cobertura y solapamientos de pistas, reloj común de audio y deriva observada del servidor. No se genera audio adicional.
 
 **Versión 1.21.0 · Gateway de rendimiento.** Reutilización de conexiones HTTP, concurrencia acotada y presupuesto opcional de inferencias por episodio, cache exacta de voz en memoria y costes estimados únicamente con tarifas configuradas.

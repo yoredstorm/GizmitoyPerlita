@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio, telemetry, orchestrator
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio, telemetry, orchestrator, audience
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -282,6 +282,7 @@ class Episode:
             profiles=self.store.profiles() if self.store else default_profiles()
             result["listening_state"]=listening.reactive_state(self.turns,profiles,
                 tracked=self.request.track_playback and self.request.audio_enabled,audio_enabled=self.request.audio_enabled,committed_only=True)
+        if audience.enabled(self.request):result["audience_queue"]=audience.summary(self)
         result["narrative_progress"]=narrative.progress(self.plan,self.turns,confirmed=self.request.track_playback and self.request.audio_enabled) if self.is_podcast else None
         result["post_evaluation"]=program_memory.evaluate(result) if self.complete else None
         return result
@@ -293,9 +294,11 @@ class Episode:
         if req.external_id:
             prior=next((c for c in self.comments if c.platform==req.platform and c.external_id==req.external_id),None)
             if prior:return prior
-        if len(self.comments) >= MAX_COMMENTS:
-            raise ValueError("Límite de 50 comentarios para este episodio.")
-        comment = Comment(id=str(uuid4()), **req.model_dump())
+        limit=audience.MAX_HISTORY if audience.enabled(self.request) else MAX_COMMENTS
+        if len(self.comments)>=limit:raise ValueError(f"Límite de {limit} comentarios para este episodio.")
+        if audience.enabled(self.request) and sum(c.status=="pending" for c in self.comments)>=audience.MAX_PENDING:
+            raise ValueError("La cola de audiencia está llena; espera una nueva oportunidad.")
+        comment = Comment(id=str(uuid4()), **req.model_dump(),received_at=now())
         self.comments.append(comment)
         if self.store:
             try:
@@ -426,7 +429,7 @@ class Episode:
             return self.policy("outro", "Todos los apartados de la guía fueron recorridos."), None
         if self.is_podcast and self.plan.draft.segments[self.cursor].phase=="commercial":
             return self.policy("commercial","Pausa comercial autorizada: texto exacto, sin improvisar."),None
-        candidate = next((c for c in self.comments if c.status == "pending"), None) if self.cooldown == 0 and not self.floor_return_due() else None
+        candidate = (audience.pick(self) if audience.enabled(self.request) else next((c for c in self.comments if c.status == "pending"), None)) if self.cooldown == 0 and not self.floor_return_due() else None
         if self.is_podcast and self.cursor==len(self.beats)-1:
             candidate=None
             decision=self.policy(self.scripted_action(),"Cierre del guion aprobado.")
@@ -456,6 +459,7 @@ class Episode:
             decision.interaction_reason="Reacción prevista y revisada en el guion." if kind!="none" else "Intercambio directo entre presentadores."
             return decision,None
         decision_context=self.context(candidate,reveal_story=not bool(candidate))
+        if candidate and audience.enabled(self.request):decision_context["audience_priority"]=audience.priority(self,candidate)
         decision_context.update({"speaker":speaker,"listener":other,"interaction_options":allowed,
                                  "interaction_profiles":{k:p.settings.interaction.model_dump() for k,p in profiles.items()},
                                  "character_profiles":self.autonomy_profiles(profiles)})

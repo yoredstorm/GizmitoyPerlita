@@ -35,6 +35,9 @@ class Store:
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript("""
+            CREATE TABLE IF NOT EXISTS ingress_receipts(
+              episode_id TEXT NOT NULL, platform TEXT NOT NULL, external_id TEXT NOT NULL, status TEXT NOT NULL, comment_id TEXT,
+              PRIMARY KEY(episode_id,platform,external_id));
             CREATE TABLE IF NOT EXISTS publication_journal(
               episode_id TEXT NOT NULL, turn_index INTEGER NOT NULL, kind TEXT NOT NULL, receipt TEXT NOT NULL,
               PRIMARY KEY(episode_id,turn_index,kind));
@@ -135,6 +138,21 @@ class Store:
         with self.connect() as conn:
             conn.execute("INSERT INTO engine_trace(episode_id,kind,data,created_at) VALUES (?,?,?,?)",(episode_id,kind,dumps(data),now()))
 
+    def ingress_receipts(self,episode_id,keys):
+        out={}
+        with self.connect() as conn:
+            for platform,external_id in keys:
+                r=conn.execute("SELECT status,comment_id FROM ingress_receipts WHERE episode_id=? AND platform=? AND external_id=?",(episode_id,platform,external_id)).fetchone()
+                if r:out[(platform,external_id)]=(r["status"],r["comment_id"])
+        return out
+
+    def save_ingress_receipts(self,episode,receipts):
+        with self.connect() as conn:
+            count=conn.execute("SELECT COUNT(*) FROM ingress_receipts WHERE episode_id=?",(episode.id,)).fetchone()[0]
+            if count+len(receipts)>20000:raise ConflictError("Límite de recibos de audiencia del episodio; inicia un nuevo episodio.")
+            self._save_episode(conn,episode)
+            conn.executemany("INSERT OR IGNORE INTO ingress_receipts VALUES (?,?,?,?,?)",[(episode.id,*r) for r in receipts])
+
     def publication_journal(self,episode_id):
         with self.connect() as conn:
             return [{"turn":r["turn_index"],"kind":r["kind"],"receipt":json.loads(r["receipt"])}
@@ -191,7 +209,8 @@ class Store:
                          "cursor":episode.cursor,"position":episode.turns_in_beat,"active_comment":episode.active_comment_id,
                          "complete":episode.complete}
                 # Playback updates must never overwrite the original commit receipt.
-                conn.execute("INSERT OR IGNORE INTO publication_journal VALUES (?,?,?,?)",(episode.id,turn.index,"committed",dumps(receipt)))
+                if not turn.airing_completed_at:
+                    conn.execute("INSERT OR IGNORE INTO publication_journal VALUES (?,?,?,?)",(episode.id,turn.index,"committed",dumps(receipt)))
                 if turn.airing_completed_at:
                     conn.execute("INSERT OR IGNORE INTO publication_journal VALUES (?,?,?,?)",(episode.id,turn.index,"played",dumps({"media_id":turn.media_id,"at":turn.airing_completed_at})))
             if turn and comment and turn.action in {"answer_comment", "comment_followup"} and (not episode.request.track_playback or not episode.request.audio_enabled or turn.airing_completed_at):
@@ -453,6 +472,7 @@ class Store:
         with self.connect() as conn:
             conn.execute("DELETE FROM engine_trace WHERE episode_id=?",(episode_id,))
             conn.execute("DELETE FROM publication_journal WHERE episode_id=?",(episode_id,))
+            conn.execute("DELETE FROM ingress_receipts WHERE episode_id=?",(episode_id,))
             conn.execute("DELETE FROM audio_assets WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM reaction_audio_assets WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode_id,))
