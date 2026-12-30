@@ -22,11 +22,11 @@ from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
-from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral
+from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.12.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.16.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -411,6 +411,9 @@ async def create(req: EpisodeRequest):
             raise HTTPException(502,str(e)) from None
         except ValueError as e:
             raise HTTPException(422,str(e)) from None
+    if studio.auto_approve(req,episode.plan):
+        # Only validated editorial review (or explicitly offline rehearsal) can auto-approve.
+        episode.plan.approved=True;episode.plan.approved_by_studio=True
     progress.report("save","Guardando el episodio")
     store.save_episode(episode)
     episodes[episode.id] = episode
@@ -431,6 +434,8 @@ def editable_plan(episode,expected_revision):
 def persist_plan(episode,updated):
     progress.report("save","Guardando el guion")
     previous=episode.plan
+    if studio.auto_approve(episode.request,updated) and not updated.approved:
+        updated=updated.model_copy(update={"approved":True,"approved_by_studio":True})
     episode.set_plan(updated)
     try:episode.store.save_episode(episode)
     except Exception:

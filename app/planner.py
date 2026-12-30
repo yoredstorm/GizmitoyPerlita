@@ -220,7 +220,7 @@ def dialog_from_line(line,genre,kind,natural=False,listener_defaults=None):
 
 
 async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=None,store=None,episode_id=""):
-    from . import providers, progress, soundstage, showrunner, narrative
+    from . import providers, progress, soundstage, showrunner, narrative, studio
     progress.report("source","Organizando el material de referencia")
     blocks=source_blocks(request)
     checks=[];attempted=applied=False
@@ -235,6 +235,7 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
     bible=persona.briefs(profiles)
     review_kwargs={"profiles":bible}
     if memories:review_kwargs["memories"]=memories
+    if studio.enabled(request):review_kwargs["studio_preproduction"]=studio.preproduction(request,blocks,bible,memories,learning,sound_feedback,instruction)
     if request.mode=="live":
         kwargs={"sound_feedback":sound_feedback} if sound_feedback else {}
         if memories:kwargs["memories"]=memories
@@ -272,6 +273,30 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
                         note+=" La corrección automática no quedó validada; se conservó el borrador original."
                 except (providers.ProviderError,ValueError):
                     note+=" No se pudo validar una corrección puntual; se conservó el borrador original."
+        if studio.enabled(request) and review=="needs_revision" and not attempted:
+            # A global editorial problem gets one autonomous repair attempt;
+            # an unvalidated replacement never becomes the on-air backup.
+            attempted=True
+            revised_instruction=(instruction+" Corrige los problemas editoriales identificados por JEV: "+note)[:2000]
+            retry_kwargs={**review_kwargs,"studio_preproduction":studio.preproduction(request,blocks,bible,memories,learning,sound_feedback,revised_instruction)}
+            try:
+                candidate,candidate_model,ci,co=await providers.generate_podcast_plan(request,blocks,profiles,revised_instruction,**kwargs)
+                i+=ci;o+=co
+                validate_draft(candidate,request,blocks)
+                corrected=await providers.review_editorial(request,blocks,candidate,**retry_kwargs)
+                verdict,detail,cri,cro=corrected;ri+=cri;ro+=cro
+                if verdict=="grounded":
+                    draft=candidate;model=candidate_model;review=verdict;checks=getattr(corrected,"checks",[])
+                    review_kwargs=retry_kwargs
+                    note="El estudio corrigió la pauta global y JEV la validó. "+detail;applied=True
+                else:note+=" La segunda pauta no se validó; no se aprueba automáticamente."
+            except (providers.ProviderError,ValueError):
+                note+=" No se completó la corrección autónoma; la pauta requiere revisión."
+        elif studio.enabled(request) and review=="unavailable":
+            # Retry review only, not paid rewriting or speech.
+            retry=await providers.review_editorial(request,blocks,draft,**review_kwargs)
+            verdict,detail,cri,cro=retry;ri+=cri;ro+=cro
+            review=verdict;note=detail;checks=getattr(retry,"checks",[])
         provider="novita"
     else:
         progress.report("demo","Preparando el guion de demostración")
@@ -286,6 +311,7 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
     validate_draft(draft,request,blocks)
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,
         repair_attempted=attempted,repair_applied=applied,memory_context=memories,learning_context=learning,character_bible=bible,
+        studio_preproduction=review_kwargs.get("studio_preproduction",{}),
         narrative_map=narrative.block_contract(draft,request.genre),preflight=showrunner.preflight(draft),provider=provider,model=model,revision=revision,
         planning_input_tokens=i,planning_output_tokens=o,review_input_tokens=ri,review_output_tokens=ro)
 
@@ -296,7 +322,7 @@ async def recheck_plan(request,previous):
     if request.mode!="live":raise ValueError("La revisión con JEV solo está disponible en el modo IA real.")
     validate_draft(previous.draft.model_copy(deep=True),request,previous.source_blocks)
     progress.report("review","Reintentando solo la revisión JEV")
-    result=await providers.review_editorial(request,previous.source_blocks,previous.draft,**({"memories":previous.memory_context} if previous.memory_context else {}),**({"profiles":previous.character_bible} if previous.character_bible else {}))
+    result=await providers.review_editorial(request,previous.source_blocks,previous.draft,**({"memories":previous.memory_context} if previous.memory_context else {}),**({"profiles":previous.character_bible} if previous.character_bible else {}),**({"studio_preproduction":previous.studio_preproduction} if previous.studio_preproduction else {}))
     review,note,ri,ro=result
     return previous.model_copy(update={"review":review,"review_note":note,"review_checks":getattr(result,"checks",[]),
         "revision":previous.revision+1,"review_input_tokens":previous.review_input_tokens+ri,
@@ -304,7 +330,7 @@ async def recheck_plan(request,previous):
 
 
 async def update_plan(request,previous,draft):
-    from . import providers, progress, soundstage, showrunner, narrative
+    from . import providers, progress, soundstage, showrunner, narrative, studio
     progress.report("validate","Comprobando los cambios del guion")
     blocks=source_blocks(request)
     for segment in draft.segments:
@@ -320,7 +346,7 @@ async def update_plan(request,previous,draft):
     if request.sound_enabled:soundstage.enrich_script(draft,request,fill=False)
     checks=[]
     if request.mode=="live":
-        result=await providers.review_editorial(request,blocks,draft,**({"memories":previous.memory_context} if previous.memory_context else {}),**({"profiles":previous.character_bible} if previous.character_bible else {}))
+        result=await providers.review_editorial(request,blocks,draft,**({"memories":previous.memory_context} if previous.memory_context else {}),**({"profiles":previous.character_bible} if previous.character_bible else {}),**({"studio_preproduction":previous.studio_preproduction} if previous.studio_preproduction else {}))
         review,note,ri,ro=result;checks=getattr(result,"checks",[])
     else:review,note,ri,ro="demo","Ensayo técnico editado; sin generación ni revisión real de IA.",0,0
     return EditorialPlan(draft=draft,source_blocks=blocks,review=review,review_note=note,review_checks=checks,memory_context=previous.memory_context,learning_context=previous.learning_context,character_bible=previous.character_bible,

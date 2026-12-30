@@ -151,7 +151,7 @@ def agenda_problem(segment):
 
 def public_context(context):
     """Bounded relevant data; never deliver the prose fallback as a target."""
-    keep=("listening_contract","spark","spark_rest","floor_returns","conversational_audio","natural_turntaking","floor_offer","floor_continues","interaction_options","genre","source_kind","phase","action","speaker","listener","punto_aprobado",
+    keep=("studio_context","listening_contract","spark","spark_rest","floor_returns","conversational_audio","natural_turntaking","floor_offer","floor_continues","interaction_options","genre","source_kind","phase","action","speaker","listener","punto_aprobado",
           "agenda_kind","intention","intent_options","previous_dialogue","last_heard_reaction",
           "behavior_contract","listener_contract","interaction_kind","listener_opportunity",
           "oral_direction","narrative_state","sound_enabled","sound_intent","studio_audience",

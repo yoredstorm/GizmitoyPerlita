@@ -9,7 +9,7 @@ import copy
 import logging
 from time import perf_counter, monotonic
 
-from . import dynamics, providers, speech, media_identity, dialogue_audio
+from . import dynamics, providers, speech, media_identity, dialogue_audio, studio
 from .playback import effective_turn_pause
 from .director import Episode, PreparedTurn
 from .profiles import default_profiles
@@ -187,6 +187,19 @@ class ProgramBuffer:
             if i>=len(expected) or k!=expected[i] or d.profile_versions!=versions or not self.main_valid(d,k):
                 break
             n+=1
+        # A completed audience exchange changes the editorial context. Keep
+        # at most the first two cached lines as continuity reserve (and never
+        # split a joint take), replace the speculative suffix under the new state.
+        if studio.enabled(e.request):
+            epoch=studio.epoch(e.turns)
+            if epoch:
+                keep=min(2,n)
+                if keep and keep<n:
+                    group=self.main[keep-1][1].turn.dialogue_group
+                    if group and group==self.main[keep][1].turn.dialogue_group:keep+=1
+                for i in range(keep,n):
+                    if self.main[i][1].turn.studio_audience_epoch!=epoch:
+                        n=i;break
         stale=self.main[n:];self.main=self.main[:n];self.drop(stale)
         for key,_ in stale:
             timer=self.pair_waits.pop(key,None)
@@ -196,7 +209,7 @@ class ProgramBuffer:
             c=next((c for c in e.comments if c.id==cid),None)
             valid=bool(c and c.status=="pending" and all(d.turn.comment_id==cid for _,d in self.chat))
             if valid and not e.active_comment_id:
-                valid=len(self.chat)==2 and all(d.profile_versions==versions for _,d in self.chat)
+                valid=len(self.chat)==self.chat[0][1].turn.decision.studio_chat_depth and all(d.profile_versions==versions for _,d in self.chat)
                 # Forgetting an audience memory invalidates unpublished replies.
                 if valid and e.store:
                     for _,d in self.chat:
@@ -205,7 +218,7 @@ class ProgramBuffer:
                             fresh,_=e.store.recall(e.request.mode,c.name,d.turn.speaker,c.id,c.platform,c.viewer_id)
                             if fresh.previous_replies<r.previous_replies:valid=False
             elif valid and e.active_comment_id:
-                valid=cid==e.active_comment_id and len(self.chat)==1 and self.chat[0][1].turn.action=="comment_followup"
+                valid=cid==e.active_comment_id and len(self.chat)<=studio.chat_depth(e.turns,cid)-studio.chat_count(e.turns,cid) and all(d.turn.action=="comment_followup" and d.profile_versions==versions for _,d in self.chat)
             if not valid:
                 self.drop(self.chat);self.chat=[]
 
@@ -350,7 +363,7 @@ class ProgramBuffer:
             if self.ep.store:self.ep.store.discard_prepared(self.ep.id)
             self.ep.prepared=None
         elif d and self.ep.active_comment_id and not self.chat and d.turn.action=="comment_followup" and d.turn.comment_id==self.ep.active_comment_id:
-            key=f"c:{d.turn.comment_id}:2";self.save([(key,d)]);self.chat=[(key,d)]
+            key=f"c:{d.turn.comment_id}:{studio.chat_count(self.ep.turns,d.turn.comment_id)+1}";self.save([(key,d)]);self.chat=[(key,d)]
             if self.ep.store:self.ep.store.discard_prepared(self.ep.id)
             self.ep.prepared=None
         if retry:
@@ -411,6 +424,8 @@ class ProgramBuffer:
                     if not self.active or self.closed or self.ep.complete:return
                     draft=await p._build(force_script=force,allow_sound_lookup=False)
                 if self.closed or self.ep.complete:return
+                if studio.enabled(self.ep.request) and draft.turn.studio_audience_epoch!=studio.epoch(self.ep.turns):
+                    continue  # do not admit a stale in-flight proposal
                 self.prune()
                 expected=self.keys_remaining()[len(self.main):]
                 if not expected or planned!=expected[0] or not self.main_valid(draft,expected[0]) or draft.profile_versions!=self.versions():
@@ -442,13 +457,18 @@ class ProgramBuffer:
 
     async def _prepare_chat(self):
         e=self.ep
+        candidate=None
         try:
             p=self.project();profiles=p.store.profiles() if p.store else default_profiles()
             entries=[]
             if p.active_comment_id:
-                d=await p._build(buffered_chat=True)
-                d.turn.prefetched=True
-                entries=[(f"c:{d.turn.comment_id}:2",d)]
+                cid=p.active_comment_id
+                while p.active_comment_id:
+                    position=studio.chat_count(p.turns,cid)+1
+                    d=await p._build(buffered_chat=True)
+                    d.turn.prefetched=True
+                    entries.append((f"c:{cid}:{position}",d))
+                    self.project_publish(p,d)
             else:
                 speaker=p.request.narrator if p.is_story or p.is_podcast else "gizmito";other="perlita" if speaker=="gizmito" else "gizmito"
                 legacy=e.prepared
@@ -475,11 +495,15 @@ class ProgramBuffer:
                 first=legacy if legacy else await p._build(decision_pair=(decision,candidate),buffered_chat=True)
                 first.turn.prefetched=True
                 if not legacy:first.turn.preparation_ms=round((perf_counter()-start)*1000)
+                entries=[(f"c:{candidate.id}:1",first)]
                 self.project_publish(p,first)
-                start=perf_counter()
-                second=await p._build(buffered_chat=True)
-                second.turn.prefetched=True;second.turn.preparation_ms=round((perf_counter()-start)*1000)
-                entries=[(f"c:{candidate.id}:1",first),(f"c:{candidate.id}:2",second)]
+                while p.active_comment_id:
+                    start=perf_counter()
+                    position=studio.chat_count(p.turns,candidate.id)+1
+                    second=await p._build(buffered_chat=True)
+                    second.turn.prefetched=True;second.turn.preparation_ms=round((perf_counter()-start)*1000)
+                    entries.append((f"c:{candidate.id}:{position}",second))
+                    self.project_publish(p,second)
             if self.closed or e.complete or (e.is_podcast and not e.active_comment_id and e.cursor>=len(e.beats)-1 and e.turns_in_beat>0):return
             if any(d.profile_versions!=self.versions() for _,d in entries) or self.chat:return
             self.save(entries);self.chat=entries
@@ -489,8 +513,20 @@ class ProgramBuffer:
             if self.active and e.request.prefetch_enabled:self.kick()
         except asyncio.CancelledError:raise
         except providers.ProviderError:
-            # The main stream continues; try the still-pending comment later.
+            # The main stream continues. Bound retries for an unvalidated
+            # audience branch; never bypass moderation or block the reserve.
             self.chat_retry_at=monotonic()+10
+            if studio.enabled(e.request) and candidate and not e.active_comment_id:
+                c=next((x for x in e.comments if x.id==candidate.id and x.status=="pending"),None)
+                if c:
+                    previous=c.studio_attempts,c.status
+                    c.studio_attempts=min(2,c.studio_attempts+1)
+                    if c.studio_attempts>=2:c.status="skipped"
+                    try:
+                        if e.store:e.store.save_episode(e)
+                    except Exception:
+                        c.studio_attempts,c.status=previous
+                        raise
         except Exception:
             log.exception("Error preparando comentario en reserva")
             self.chat_retry_at=monotonic()+10
@@ -527,6 +563,8 @@ class ProgramBuffer:
             except Exception:
                 queue.insert(0,entry);raise
             self.started=True
+            if studio.enabled(e.request) and turn.action=="comment_followup" and not e.active_comment_id:
+                self.prune()  # discard obsolete suffix before scheduling more audio
             if e.complete:
                 self.active=False
                 self.drop(self.main+self.chat);self.main=[];self.chat=[]

@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -268,6 +268,15 @@ class Episode:
         seed=self.plan.learning_context.get("relationship_baseline") if self.plan and self.request.cross_episode_memory else None
         result["relationship_state"]=showrunner.relationship_state(self.turns,seed,
                     confirmed=self.request.track_playback and self.request.audio_enabled)
+        if studio.enabled(self.request):
+            result["studio_progress"]={"context_turns":sum(bool(t.studio_context_id) for t in self.turns),
+                "branches":sum(t.action=="answer_comment" and t.decision.studio_chat_depth==4 for t in self.turns),
+                "branches_completed":sum(t.action=="answer_comment" and t.decision.studio_chat_depth==4 and studio.chat_count(self.turns,t.comment_id)==4 for t in self.turns),
+                "chat_reviewed":sum(t.studio_chat_review=="accepted" for t in self.turns),
+                "chat_bridges":sum(t.studio_chat_review=="safe_bridge" for t in self.turns),
+                "routes":{k:sum(bool(t.script and t.script.studio_route==k) for t in self.turns) for k in ("advance","follow_thread","explore_audience","return_to_agenda")},
+                "sound_omissions":sum(bool(t.script and t.script.delivery=="autonomous" and t.script.studio_sound_review=="omit") for t in self.turns),
+                "audience_epoch":studio.epoch(self.turns)}
         if self.is_organic:
             profiles=self.store.profiles() if self.store else default_profiles()
             result["listening_state"]=listening.reactive_state(self.turns,profiles,
@@ -407,7 +416,9 @@ class Episode:
             return decision,None
         if self.active_comment_id:
             active = next(c for c in self.comments if c.id == self.active_comment_id)
-            return self.policy("comment_followup", "El otro personaje aporta su perspectiva."), active
+            decision=self.policy("comment_followup", "El otro personaje aporta su perspectiva.")
+            if studio.enabled(self.request):decision.studio_chat_depth=studio.chat_depth(self.turns,active.id)
+            return decision, active
         if self.resume_required and not (self.is_story or self.is_podcast):
             return self.policy("resume_guide", "Retomar el mismo apartado de la guía."), None
         if self.cursor >= len(self.beats):
@@ -513,6 +524,9 @@ class Episode:
                 if decision.interaction!="none":
                     decision.interaction_reason="Oportunidad opcional de escucha del otro personaje."
             return decision,None
+        if studio.enabled(self.request):
+            decision_context["studio_context"]=studio.snapshot(self,decision_context,profiles)
+            if candidate:decision_context["studio_expand_allowed"]=studio.can_expand(self,decision_context,candidate)
         if self.request.mode == "live":
             try:
                 decision = await providers.decide(decision_context, candidate)
@@ -532,7 +546,7 @@ class Episode:
                                 interaction_reason="Patrón de ensayo según género y personalidad.")
         if candidate and decision.comment_verdict == "respond":
             decision.action = "answer_comment"
-            decision.reason += " Se abre una intervención de dos turnos."
+            decision.reason += f" Se abre una intervención de {decision.studio_chat_depth} turnos."
         elif candidate and decision.comment_verdict == "skip":
             decision.reason += " Comentario omitido."
         elif candidate and decision.comment_verdict == "reject":
@@ -592,10 +606,16 @@ class Episode:
                     actual=generated.actual_intent if context.get("organic_turn") and generated.actual_intent in context.get("intent_options",[]) else None
                     if actual:
                         review_context={**context,"intention":actual}
+                    if context.get("studio_context"):
+                        review_context={**review_context,"studio_route":studio.route(generated.studio_route,context["studio_context"])}
                     review=await providers.review_autonomous(self.current_point(),generated.dialogue,review_context)
                     for k,v in review.items():setattr(script_ref,k,v)
                     if script_ref.adaptation_review=="accepted":
                         script_ref.delivery="autonomous"
+                        if context.get("studio_context"):
+                            script_ref.studio_route=review_context["studio_route"] if script_ref.studio_route_review=="fit" else None
+                            if script_ref.studio_sound_review=="omit":generated.dialogue.sound_design=[]
+
                         script_ref.adaptation_note="Intervención espontánea revisada."
                         if context.get("organic_turn"):
                             if actual:
@@ -710,6 +730,7 @@ class Episode:
             context["audience_memory"]={**recall.model_dump(),"interactions":history,
                                         "asks_to_recall":asks_to_recall(comment.text)}
         actual_provider="novita" if self.request.mode=="live" else "demo"
+        chat_review="not_run"
         script_ref=None
         if self.is_podcast and comment is None:
             line=self.script_line()
@@ -769,6 +790,7 @@ class Episode:
                     # direct solo reply. Do not force it through a repair.
                 if self.request.sound_enabled and line.sound_design and not self.is_organic:
                     context["sound_plan"]=[p.model_dump() for p in line.sound_design]
+                if studio.enabled(self.request):context["studio_context"]=studio.snapshot(self,context,profiles)
                 generated,actual_provider=await self.autonomous_dialogue(backup,context,decision,script_ref)
                 if script_ref.delivery!="autonomous":
                     if floor_role=="hold":
@@ -798,12 +820,36 @@ class Episode:
             else:
                 generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,decision.interaction,natural=True,listener_defaults=context.get("oral_direction",{}).get("listener_defaults")),self.plan.model)
         else:
+            if studio.enabled(self.request):
+                context["studio_context"]=studio.snapshot(self,context,profiles)
+                if comment:
+                    depth=decision.studio_chat_depth
+                    context["studio_chat"]={"position":studio.chat_count(self.turns,comment.id)+1,"total":depth,
+                         "instruction":"Explora la teoría con perspectivas distintas; en la última réplica enlaza con el hilo vigente." if depth==4 else "Responde directamente sin repetir el saludo."}
             try:
                 generated=(await providers.generate(speaker,context) if self.request.mode=="live"
                            else demo_dialogue(speaker,context))
+                if studio.enabled(self.request) and comment and self.request.mode=="live":
+                    if not await providers.review_studio_chat(generated.dialogue,context):
+                        raise providers.ProviderError("JEV no validó la respuesta a la audiencia.")
+                    chat_review="accepted"
             except providers.ProviderError:
-                if not self.is_story or action!="narrate":raise
-                generated=demo_dialogue(speaker,context)
+                if studio.enabled(self.request) and action=="comment_followup":
+                    # A bounded bridge in a failed active branch, never quote raw chat or future material.
+                    generated=demo_dialogue(speaker,{**context,"action":"resume_guide"})
+                    phrases=("No tengo una respuesta segura para eso; prefiero no inventar.","Podemos dejar esa posibilidad abierta.","Volvamos a lo que sí sabemos.")
+                    generated.dialogue.text=phrases[min(2,max(0,studio.chat_count(self.turns,comment.id)-1))]
+                    chat_review="safe_bridge"
+                elif studio.enabled(self.request) and action=="answer_comment" and not buffered_chat:
+                    # A failed preflight does not strand a non-buffered program.
+                    # No unreviewed answer is emitted; advance a verified backup.
+                    safe=await self._build(force_script=True,allow_sound_lookup=allow_sound_lookup)
+                    safe.candidate_id=comment.id
+                    safe.turn.decision.comment_verdict="skip"
+                    safe.turn.decision.reason+=" No se validó la respuesta al público."
+                    return safe
+                elif not self.is_story or action!="narrate":raise
+                else:generated=demo_dialogue(speaker,context)
                 actual_provider="demo"
             if self.request.fluid_dialogue and self.request.mode=="live" and not self.is_story and not comment and action in {"narrate","banter"} and conversation.repetition(generated.dialogue.text,self.turns):
                 retry_context={**context,"avoid_repeat":generated.dialogue.text}
@@ -891,6 +937,11 @@ class Episode:
             memory_references=[{k:r[k] for k in ("episode_id","title","first_turn","last_turn","source_kind","reference_id") if k in r}
                                for r in context.get("program_memories",[])
                                if not self.is_podcast or (script_ref and line.memory_ref and r.get("reference_id")==line.memory_ref)][:4])
+        if studio.enabled(self.request):
+            state=context.get("studio_context")
+            turn.studio_context_id=state["context_id"] if state else None
+            turn.studio_chat_review=chat_review
+            turn.studio_audience_epoch=studio.epoch(self.turns if self.published_history is None else self.published_history)
         if turn.conversational_audio and self.request.voice_direction=="expressive" and profiles[speaker].settings.voice.adapt_emotion and profiles[speaker].settings.voice.dramatic_intensity>0 and turn.dialogue.vocal_event and turn.voice_plan.model_id in {"eleven_v3","eleven_v4","eleven_v4_turbo"}:
             tags={"sighs","laughs","inhales"}
             if not any(t.voice_plan and t.voice_plan.delivery_tag in tags for t in self.turns[-3:]):
@@ -1102,10 +1153,11 @@ class Episode:
         elif action=="answer_comment":
             self.active_comment_id=comment.id
         elif action=="comment_followup":
-            comment.status="answered"
-            self.active_comment_id=None
-            self.resume_required=True
-            self.cooldown=1 if self.request.genre=="audience" and self.request.dynamic_enabled else 2
+            if not studio.enabled(self.request) or studio.chat_count(self.turns,comment.id)+1>=studio.chat_depth(self.turns,comment.id):
+                comment.status="answered"
+                self.active_comment_id=None
+                self.resume_required=True
+                self.cooldown=1 if self.request.genre=="audience" and self.request.dynamic_enabled else 2
         elif action=="outro":
             self.complete=True
             self.resume_required=False

@@ -48,6 +48,7 @@ class EpisodeRequest(StrictModel):
     cross_episode_memory: bool = False
     adaptive_buffer: bool = True
     conversational_audio: bool = False  # opt-in, backwards-compatible stored episodes
+    autonomous_studio: bool = False  # opt-in: shared state and adaptive routing
     natural_turntaking: bool = False  # 1.10: new live turn-taking policy
     podcast_execution: PodcastExecution = "scripted"  # preserve previously approved exact delivery
 
@@ -270,6 +271,7 @@ class Comment(StrictModel):
     name: str
     text: str
     status: Literal["pending", "answered", "skipped", "rejected"] = "pending"
+    studio_attempts: int = Field(default=0,ge=0,le=2)
 
 class Decision(StrictModel):
     provider: Literal["jev", "demo", "policy"]
@@ -283,6 +285,7 @@ class Decision(StrictModel):
     direction: dict = Field(default_factory=dict)
     intent_confidence: float | None = Field(default=None,ge=0,le=1)
     intent_probabilities: dict[str,float] = Field(default_factory=dict)
+    studio_chat_depth: Literal[2,4] = 2
     comment_verdict: Literal["respond", "skip", "reject"] | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
     probabilities: dict[str, float] = Field(default_factory=dict)
@@ -370,6 +373,8 @@ class EditorialPlan(StrictModel):
     memory_context: list[dict] = Field(default_factory=list,max_length=4)
     learning_context: dict = Field(default_factory=dict)
     character_bible: dict = Field(default_factory=dict)
+    studio_preproduction: dict = Field(default_factory=dict)
+    approved_by_studio: bool = False
     narrative_map: list[dict] = Field(default_factory=list,max_length=8)
     preflight: dict = Field(default_factory=dict)
     provider: Literal["novita","demo"]
@@ -402,6 +407,9 @@ class ScriptReference(StrictModel):
     listening_mode: Literal["answer","return","extend","care","consider","connect"] | None = None
     listening_ref: int | None = Field(default=None,ge=1)
     listening_review: Literal["connected","weak","uncertain","not_applicable","not_run"] = "not_run"
+    studio_route: Literal["advance","follow_thread","explore_audience","return_to_agenda"] | None = None
+    studio_route_review: Literal["fit","weak","not_run"] = "not_run"
+    studio_sound_review: Literal["fit","omit","not_run"] = "not_run"
     continuation_review: Literal["responsive","ignored","uncertain","not_run"] = "not_run"
     character_fit: Literal["fit","neutralized","not_applicable","not_run"] = "not_run"
     review_latency_ms: int = Field(default=0,ge=0)
@@ -497,11 +505,15 @@ class Turn(StrictModel):
     character_state: dict = Field(default_factory=dict)
     behavior_report: dict = Field(default_factory=dict)
     conversational_audio: bool = False
+    autonomous_studio: bool = False  # opt-in: shared state and adaptive routing
     natural_turntaking: bool = False
     audio_render: Literal["single","dialogue","dialogue_fallback"] = "single"
     dialogue_group: str | None = None
     dialogue_join_next: bool = False
     oral_delivery: OralDelivery | None = None
     memory_references: list[dict] = Field(default_factory=list,max_length=4)
+    studio_chat_review: Literal["accepted","safe_bridge","not_run"] = "not_run"
+    studio_context_id: str | None = None
+    studio_audience_epoch: str | None = None
     editorial_feedback: EditorialRating | None = None
     created_at: str
