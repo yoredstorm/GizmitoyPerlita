@@ -34,6 +34,37 @@ function Lane({ lane, label }) {
 export default function Mix() {
   return (
     <Pane id="audio">
+      <section className="mixer" aria-labelledby="mixer-title">
+        <div className="section-head">
+          <div><span className="studio-eyebrow">G&amp;P · AUDIO</span><h2 id="mixer-title">Consola de mezcla</h2></div>
+          <span className="mixer-status" id="mixer-status">Sin señal local</span>
+        </div>
+        <p className="hint">Ganancia por canal. Los medidores indican RMS real cuando se reproduce una escena local.</p>
+        <div className="mixer-lanes">
+          {FADERS.map(([name, label, max]) => (
+            <div key={name} className={`channel-strip fader-${name}`}>
+              <div className="channel-head"><span className="channel-dot" /><label htmlFor={`mix-${name}`}>{label}</label></div>
+              <div className="channel-main">
+                <div className="channel-gain">
+                  <span className="channel-label">GANANCIA</span>
+                  <input id={`mix-${name}`} type="range" min="0" max={max} defaultValue="100" aria-label={`Ganancia de ${label}`} />
+                  <output id={`mix-value-${name}`} htmlFor={`mix-${name}`}>100%</output>
+                </div>
+                <div className="channel-level">
+                  <span className="channel-label">RMS</span>
+                  <div className="channel-meter-row">
+                    <div className="channel-scale" aria-hidden="true"><span>0</span><span>−20</span><span>−40</span><span>−60</span></div>
+                    <div className="channel-meter" data-console-meter={name} aria-hidden="true"><i /></div>
+                  </div>
+                  <output className="channel-reading" data-console-reading={name} aria-label={`Nivel RMS de ${label}`}>—</output>
+                </div>
+              </div>
+              <span className="channel-state" data-console-state={name}>Sin señal</span>
+            </div>
+          ))}
+        </div>
+      </section>
+
       <section id="audio-monitor" aria-label="Monitor multipista de audio">
         <div className="section-head">
           <h2 data-monitor="title">Monitor multipista</h2>
@@ -54,21 +85,6 @@ export default function Mix() {
         </div>
         <div className="audio-cues" data-monitor="cues" />
         <div className="audio-history" data-monitor="history" />
-      </section>
-
-      <section className="mixer" aria-labelledby="mixer-title">
-        <h2 id="mixer-title">Volúmenes</h2>
-        <div className="mixer-lanes">
-          {FADERS.map(([name, label, max]) => (
-            <label key={name} htmlFor={`mix-${name}`} className={`fader-${name}`}>
-              <span className="slider-label">
-                <span>{label}</span>
-                <output id={`mix-value-${name}`}>100%</output>
-              </span>
-              <input id={`mix-${name}`} type="range" min="0" max={max} defaultValue="100" />
-            </label>
-          ))}
-        </div>
       </section>
 
       <div className="mix-tools">

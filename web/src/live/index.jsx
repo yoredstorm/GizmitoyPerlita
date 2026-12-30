@@ -1,6 +1,8 @@
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { ConfirmHost, confirmDialog } from "./confirmDialog.jsx";
+import { startPresentation } from "./presentation.js";
+import { startConsole } from "./console.js";
 import { startFeedback } from "./feedback.js";
 import { startNewItems } from "./newItems.js";
 import { startNotices } from "./notices.js";
@@ -27,4 +29,6 @@ export function startLive() {
   startNewItems();
   startStageEffects();
   startFeedback();
+  startPresentation();
+  startConsole();
 }

@@ -12,6 +12,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
 function Script() {
   return (
     <div className="setup-script">
+      <div className="setup-section-heading"><span className="studio-eyebrow">01 · CONTENIDO</span><h2>¿De qué hablaremos?</h2></div>
       <div className="sheet-head">
         <div className="sheet-cover" id="prep-hero" aria-hidden="true">
           <img src="/assets/Gizmito.png" alt="" width="160" height="160" />
@@ -53,6 +54,7 @@ function Script() {
 function Settings() {
   return (
     <div className="setup-options">
+      <div className="setup-section-heading"><span className="studio-eyebrow">02 · FORMATO</span><h2>Cómo sonará</h2><p className="hint">Elige lo esencial. El motor se ocupa del resto.</p></div>
       <Select
         id="source-mode"
         label="Tipo de episodio"
@@ -105,6 +107,7 @@ function Settings() {
       </Select>
       <Switch id="audio-create" title="Generar voces con ElevenLabs" detail="Consume créditos de audio." />
 
+      <div className="setup-section-heading setup-advanced-heading"><span className="studio-eyebrow">03 · OPCIONAL</span><h2>Afina la producción</h2><p className="hint">Los valores recomendados ya están configurados.</p></div>
       <Disclosure title="Formato y ritmo" detail="Conductor, libertad y extensión del guion">
         <div id="narrator-option" hidden>
           <Select
@@ -289,6 +292,7 @@ export default function Prepare() {
           <Script />
           <Settings />
           <div className="setup-actions">
+            <div className="setup-action-copy"><strong>Todo listo para preparar</strong><span>Podrás revisar el guion antes de emitir, si el flujo lo requiere.</span></div>
             <button type="submit" id="create" className="button primary" disabled>
               Preparar episodio →
             </button>

@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.25.1 · Cabina inmersiva y mezcla.** Refinamiento de la interfaz React de 1.25: vista de emisión con subtítulos/chat opcionales, pantalla completa y captura limpia para captura de ventana; misma sesión de audio. Portada con título separado de los retratos, formulario de preparación por etapas y consola con ganancia y RMS medido por canal. [Guía y validación](docs/cabina-1.25.1.md).
+
 **Versión 1.25.0 · App de podcast.** Interfaz nueva en índigo y naranja con portada del episodio y reproductor siempre visible. La portada ilumina a quien habla y sigue el volumen medido de cada voz; las interrupciones encienden a los dos. Avisos apilados, confirmaciones propias, estados de carga y transiciones que respetan «reducir movimiento». Fuentes incluidas, sin peticiones a Google. Misma API y mismo motor.
 
 **Versión 1.24.0 · Cabina de radio.** Interfaz React con estética de estudio de radio, lámpara ON AIR, bahías de micrófono y layout para celular, tablet y PC. Conserva la API, el motor y los controles de 1.23. [Pruebas de interfaz](docs/cabina-1.23.1.md).

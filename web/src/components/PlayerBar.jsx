@@ -27,7 +27,7 @@ export default function PlayerBar() {
         <button id="play" type="button" className="button play-main" disabled>
           Emitir
         </button>
-        <button id="step" type="button" className="button transport-button" disabled title="Siguiente turno">
+        <button id="step" type="button" className="button transport-button" disabled title="Siguiente turno" aria-label="Siguiente turno">
           <NextIcon />
           <span>Siguiente turno</span>
         </button>

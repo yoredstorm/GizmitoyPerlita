@@ -16,6 +16,14 @@ export default function Live() {
     <Pane id="live">
       <div className="live-layout">
         <section className="stage" aria-label="Cabina">
+          <div className="presentation-tools" id="presentation-tools" hidden>
+            <button type="button" id="presentation-subtitles" className="button outline small-button" aria-pressed="true">Subtítulos</button>
+            <button type="button" id="presentation-chat" className="button outline small-button" aria-pressed="false">Chat</button>
+            <button type="button" id="presentation-fullscreen" className="button outline small-button">Pantalla completa</button>
+            <button type="button" id="presentation-clean" className="button outline small-button" aria-pressed="false">Captura limpia</button>
+            <button type="button" id="presentation-exit" className="button outline small-button">Salir</button>
+          </div>
+          <button type="button" id="presentation-reveal" className="button outline small-button presentation-reveal" hidden aria-label="Mostrar controles de la vista inmersiva">Controles</button>
           <Cover />
           {/* app.js redraws this line every 80 ms; live/lyric.js mirrors it only when it changes. */}
           <div className="sr-only" id="current-line">

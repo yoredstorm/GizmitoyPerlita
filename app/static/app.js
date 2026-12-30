@@ -1,11 +1,11 @@
-import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.25.0";
-import {readEpisodeRequest} from "./setup-form.js?v=1.25.0";
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.25.0";
+import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.25.1";
+import {readEpisodeRequest} from "./setup-form.js?v=1.25.1";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.25.1";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.25.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.25.0";
-import {OperationProgress} from "./operation-progress.js?v=1.25.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.25.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.25.1";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.25.1";
+import {OperationProgress} from "./operation-progress.js?v=1.25.1";
+import {AudioMonitor} from "./audio-monitor.js?v=1.25.1";
 const $ = id => document.getElementById(id);
 // The studio dialog resolves like window.confirm; audio keeps playing meanwhile.
 const confirmDialog=message=>globalThis.gpConfirm?globalThis.gpConfirm(message):Promise.resolve(confirm(message));

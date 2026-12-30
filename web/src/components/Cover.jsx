@@ -28,6 +28,9 @@ export default function Cover() {
           <span className="record-dot" />
           ENSAYO
         </span>
+        <button type="button" id="presentation-enter" className="button outline small-button cover-presentation" aria-label="Vista inmersiva" aria-pressed="false" aria-controls="workspace-live" title="Vista inmersiva">
+          <span aria-hidden="true">⛶</span><span className="presentation-label">Vista inmersiva</span>
+        </button>
         <span id="episode-time" className="stage-label">
           00:00 de audio
         </span>
