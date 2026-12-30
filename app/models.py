@@ -8,7 +8,7 @@ Emotion = Literal["neutral", "happy", "curious", "surprised", "amused", "sad", "
 Gesture = Literal["idle", "head_tilt", "head_turn", "nod", "shake_head", "wag_tail", "ears_back", "laugh", "look_down", "blink", "small_jump", "tremble", "flinch", "look_around", "lean_back"]
 LookAt = Literal["other_host", "camera", "chat", "down"]
 Tone = Literal["warm", "playful", "sarcastic", "serious", "excited", "soft", "curious", "reassuring", "whisper", "tense"]
-Action = Literal["intro", "narrate", "banter", "answer_comment", "comment_followup", "resume_guide", "commercial", "outro"]
+Action = Literal["intro", "narrate", "banter", "answer_comment", "comment_followup", "resume_guide", "commercial", "topic_close", "outro"]
 Mode = Literal["demo", "live"]
 SourceMode = Literal["guide", "story_read", "story_adapt", "podcast"]
 SourceKind = Literal["story","topic","factual"]
@@ -59,12 +59,16 @@ class EpisodeRequest(StrictModel):
     extra_exchanges: int = Field(default=0,ge=0,le=4)
     promotions: list[PromotionalSpot] = Field(default_factory=list,max_length=2)
     audience_intelligence: bool = False
+    automatic_moderation: bool = False
+    continuous_show: bool = False
+    audience_break_seconds: int = Field(default=15,ge=0,le=120)
     autonomous_studio: bool = False  # opt-in: shared state and adaptive routing
     natural_turntaking: bool = False  # 1.10: new live turn-taking policy
     podcast_execution: PodcastExecution = "scripted"  # preserve previously approved exact delivery
 
     @model_validator(mode="after")
     def validate_source(self):
+        if self.continuous_show:self.automatic_moderation=True
         if self.source_mode!="podcast" and (self.promotions or self.extra_exchanges or self.target_minutes is not None):
             raise ValueError("Las pautas comerciales y exploración se configuran en Podcast dialogado.")
         if self.extra_exchanges and self.podcast_execution!="organic":raise ValueError("La exploración adicional requiere Estudio libre.")
@@ -287,7 +291,12 @@ class Comment(StrictModel):
     id: str
     name: str
     text: str
-    status: Literal["pending", "answered", "skipped", "rejected"] = "pending"
+    status: Literal["classifying", "review", "pending", "answered", "skipped", "rejected"] = "pending"
+    category: Literal["question","opinion","greeting","suggestion","critique","other","hate","spam","unsafe","unknown"] = "unknown"
+    moderation: Literal["legacy","classifying","approved","review","rejected"] = "legacy"
+    moderation_provider: Literal["jev","demo","operator","policy"] | None = None
+    moderation_reason: str = ""
+    moderation_confidence: float | None = Field(default=None,ge=0,le=1)
     studio_attempts: int = Field(default=0,ge=0,le=2)
     received_at: str | None = None
 
@@ -304,7 +313,7 @@ class Decision(StrictModel):
     intent_confidence: float | None = Field(default=None,ge=0,le=1)
     intent_probabilities: dict[str,float] = Field(default_factory=dict)
     studio_chat_depth: Literal[2,4] = 2
-    comment_verdict: Literal["respond", "skip", "reject"] | None = None
+    comment_verdict: Literal["respond", "skip", "reject", "review"] | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
     probabilities: dict[str, float] = Field(default_factory=dict)
     reason: str
@@ -484,6 +493,8 @@ class OralDelivery(StrictModel):
 class Turn(StrictModel):
     schema_version: Literal["1.0", "1.1", "1.2", "1.3", "1.4"] = "1.1"
     index: int
+    topic_index: int = Field(default=0,ge=0)
+    topic_title: str | None = None
     speaker: Character
     listener_character: Character
     action: Action

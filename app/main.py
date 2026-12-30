@@ -24,10 +24,11 @@ from .models import (EpisodeRequest, CommentRequest, CommentBatch, Turn, Charact
                      IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
 from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry, gateway, audio_quality
 from . import audience as audience_engine
+from . import moderation, show
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.25.1")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.26.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -64,6 +65,9 @@ async def restore_broadcasts():
 async def shutdown_broadcasts():
     await asyncio.gather(*(job.stop(shutdown=True) for job in list(broadcasts.values())),return_exceptions=True)
     broadcasts.clear()
+    tasks=[e.moderation_task for e in episodes.values() if e.moderation_task]
+    for task in tasks:task.cancel()
+    await asyncio.gather(*tasks,return_exceptions=True)
     await gateway.close()
 
 @app.post("/api/episodes/{episode_id}/broadcast/start")
@@ -185,12 +189,14 @@ def get_episode(episode_id: str):
     store=get_store()
     ep=episodes.get(episode_id)
     if ep and ep.store is store:
+        moderation.kick(ep)
         return ep
     data=store.get_episode(episode_id)
     if data is None:
         raise HTTPException(404, "Episodio no encontrado.")
     ep=Episode.restore(data,store)
     episodes[episode_id]=ep
+    moderation.kick(ep)
     return ep
 
 def get_turn(ep, index):
@@ -666,6 +672,7 @@ async def ingest_chat_batch(episode_id:str,req:CommentBatch,authorization:str|No
     async with ep.lock:
         try:result=audience_engine.ingest_batch(ep,req.messages)
         except (ValueError,ConflictError) as exc:raise HTTPException(409,str(exc)) from None
+    moderation.kick(ep)
     if ep.program_buffer:ep.program_buffer.kick_chat()
     return result
 
@@ -683,6 +690,7 @@ async def ingest_chat(episode_id:str,req:CommentRequest,authorization:str|None=H
                 comment=next((c for c in ep.comments if c.id==result.get("comment_id")),None)
                 if comment is None:raise ValueError("Comentario no incorporado: "+result["status"]+" ("+result.get("original_status",result["status"])+").")
         else:comment=ep.add_comment(req)
+        moderation.kick(ep)
         if ep.program_buffer:ep.program_buffer.kick_chat()
         return comment
     except (ValueError,ConflictError) as e:raise HTTPException(409,str(e)) from None
@@ -693,10 +701,90 @@ async def add_comment(episode_id: str, req: CommentRequest):
     try:
         episode=get_episode(episode_id)
         comment=episode.add_comment(req)
+        moderation.kick(episode)
         if episode.program_buffer:episode.program_buffer.kick_chat()
         return comment
     except ValueError as e:
         raise HTTPException(409, str(e)) from None
+
+class ModerationReview(StrictModel):
+    approve: bool
+
+class TopicQueueRequest(StrictModel):
+    title: str = Field(default="",max_length=140)
+    guide: str = Field(default="",max_length=12000)
+    source_kind: Literal["topic","story","factual"]="topic"
+    source_episode_id: str | None=None
+
+@app.post("/api/episodes/{episode_id}/comments/{comment_id}/review")
+async def review_comment(episode_id:str,comment_id:str,req:ModerationReview):
+    ep=get_episode(episode_id)
+    c=next((c for c in ep.comments if c.id==comment_id),None)
+    if not c:raise HTTPException(404,"Comentario no encontrado.")
+    old=c.model_copy(deep=True)
+    try:
+        moderation.manual(ep,c,req.approve);c.studio_attempts=0
+        ep.store.save_episode(ep)
+    except ValueError as exc:raise HTTPException(409,str(exc)) from None
+    except Exception:
+        for key in type(c).model_fields:setattr(c,key,getattr(old,key))
+        raise
+    if ep.program_buffer:ep.program_buffer.kick()
+    return c
+
+@app.get("/api/episodes/{episode_id}/show")
+async def show_status(episode_id:str):
+    ep=get_episode(episode_id)
+    return {"show":show.state(ep),"comments":[c.model_dump() for c in ep.comments],
+            "audience_queue":audience_engine.summary(ep),"turn_count":len(ep.turns)}
+
+@app.post("/api/episodes/{episode_id}/show/topics",status_code=201)
+async def queue_topic(episode_id:str,req:TopicQueueRequest):
+    ep=get_episode(episode_id)
+    if not ep.request.continuous_show or ep.complete or ep.finish_requested:raise HTTPException(409,"La emisión continua no está abierta.")
+    if ep.topic_index+len(ep.topic_queue)>=show.MAX_TOPICS-1:raise HTTPException(409,"Límite de ocho temas por emisión.")
+    try:
+        if req.source_episode_id:
+            if req.source_episode_id==episode_id:raise ValueError("Elige un episodio diferente.")
+            source=get_episode(req.source_episode_id)
+            # Copy the material, not old audio, comments or mutable state.
+            archived_topic=source.topic_history[0] if source.topic_history else None
+            cfg=dict(archived_topic["config"]) if archived_topic else source.request.model_dump()
+            cfg.update(mode=ep.request.mode,audio_enabled=ep.request.audio_enabled,prefetch_enabled=ep.request.prefetch_enabled,
+                       track_playback=ep.request.track_playback,continuous_show=True,automatic_moderation=True)
+            topic=EpisodeRequest.model_validate(cfg)
+            from .models import EditorialPlan
+            stored_plan=EditorialPlan.model_validate(archived_topic["plan"]) if archived_topic and archived_topic.get("plan") else source.plan if not archived_topic else None
+            plan=stored_plan.model_copy(deep=True) if (cfg.get("continuous_show") and source.request.mode==topic.mode and stored_plan and stored_plan.approved and stored_plan.review in {"grounded","demo"} and source.request.continuous_show) else None
+        else:
+            if not req.title.strip():raise ValueError("Escribe el título del siguiente tema.")
+            if len(req.guide.strip())<10:raise ValueError("Añade el texto o pauta preparada (mínimo diez caracteres).")
+            cfg=ep.request.model_dump()
+            cfg.update(title=req.title,guide=req.guide,source_kind=req.source_kind,promotions=[],extra_exchanges=0,target_minutes=None)
+            topic=EpisodeRequest.model_validate(cfg);plan=None
+        if topic.source_mode=="podcast" and plan is None:
+            plan=await planner.create_plan(topic,ep.store.profiles(),store=ep.store,episode_id=ep.id)
+            if plan.review not in {"grounded","demo"}:raise ValueError("JEV no validó el siguiente guion. No se incorporó; revisa el material.")
+            plan.approved=True;plan.approved_by_studio=True
+        # The generation above does not hold the episode lock or stop audio.
+        if episodes.get(ep.id) is not ep:raise ValueError("La emisión ya no existe.")
+        async with ep.lock:
+            identifier=show.enqueue(ep,topic,plan)
+        if ep.program_buffer:ep.program_buffer.kick()
+        return {"id":identifier,"show":show.state(ep)}
+    except providers.ProviderError as exc:raise HTTPException(502,str(exc)) from None
+    except ValueError as exc:raise HTTPException(409,str(exc)) from None
+
+@app.post("/api/episodes/{episode_id}/show/finish")
+async def finish_show(episode_id:str):
+    ep=get_episode(episode_id)
+    if not ep.request.continuous_show or ep.complete:raise HTTPException(409,"La emisión continua no está abierta.")
+    async with ep.lock:
+        old=ep.finish_requested;ep.finish_requested=True
+        try:ep.store.save_episode(ep)
+        except Exception:ep.finish_requested=old;raise
+    if ep.program_buffer:ep.program_buffer.kick()
+    return ep.snapshot()
 
 @app.post("/api/episodes/{episode_id}/step")
 async def step(episode_id: str):
@@ -822,6 +910,7 @@ async def delete(episode_id: str):
     if episode.lock.locked() or episode.audio_busy:
         raise HTTPException(409, "Espera a que termine la generación en curso.")
     if episode.program_buffer:episode.program_buffer.close()
+    if episode.moderation_task:episode.moderation_task.cancel()
     episode.store.delete_episode(episode_id)
     episodes.pop(episode_id,None)
 

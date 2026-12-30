@@ -72,10 +72,12 @@ def chunks(checkpoint):
     # Separate blocks; two consecutive published turns provide real context.
     groups=[]
     for t in ts:
-        if not groups or len(groups[-1])>=2 or groups[-1][-1].get("beat_index")!=t.get("beat_index") or t["index"]!=groups[-1][-1]["index"]+1:
+        if not groups or len(groups[-1])>=2 or groups[-1][-1].get("topic_index",0)!=t.get("topic_index",0) or groups[-1][-1].get("beat_index")!=t.get("beat_index") or t["index"]!=groups[-1][-1]["index"]+1:
             groups.append([])
         groups[-1].append(t)
+    history={x["index"]:x["config"] for x in checkpoint.get("show_checkpoint",{}).get("topic_history",[])}
     for group in groups:
+        cfg=history.get(group[0].get("topic_index",0),checkpoint["config"])
         lines=[{"speaker":t["speaker"],"turn":t["index"],"text":t["dialogue"]["text"],"emotion":t["dialogue"]["performance"]["emotion"],
                 "intent":t.get("decision",{}).get("intent")} for t in group]
         excerpt=" ".join(l["text"] for l in lines)

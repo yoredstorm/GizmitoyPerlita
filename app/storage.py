@@ -195,9 +195,15 @@ class Store:
         conn.execute("""INSERT INTO episodes(id,title,mode,status,updated_at,checkpoint)
             VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,
             mode=excluded.mode,status=excluded.status,updated_at=excluded.updated_at,checkpoint=excluded.checkpoint""",
-            (episode.id, episode.request.title, episode.request.mode,
+            (episode.id, episode.program_title or episode.request.title, episode.request.mode,
              "finished" if episode.complete else "ready", now(), dumps(checkpoint)))
         if episode.complete:self._index_program(conn,checkpoint)
+
+    def save_topic_activation(self,episode):
+        with self.connect() as conn:
+            self._save_episode(conn,episode)
+            conn.execute("DELETE FROM prepared_turns WHERE episode_id=?",(episode.id,))
+            conn.execute("DELETE FROM buffered_turns WHERE episode_id=?",(episode.id,))
 
     def save_episode(self, episode, turn=None, comment=None, prepared=None, buffered_slot=None):
         # Checkpoint and accepted memory are committed in one transaction.
@@ -216,7 +222,7 @@ class Store:
             if turn and comment and turn.action in {"answer_comment", "comment_followup"} and (not episode.request.track_playback or not episode.request.audio_enabled or turn.airing_completed_at):
                 conn.execute("""INSERT OR IGNORE INTO audience_replies VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                     (episode.id,turn.index,episode.request.mode,viewer_key(comment.name,comment.platform,comment.viewer_id),comment.name,
-                     comment.id,comment.text,turn.speaker,turn.dialogue.text,episode.request.title,turn.created_at))
+                     comment.id,comment.text,turn.speaker,turn.dialogue.text,turn.topic_title or episode.request.title,turn.created_at))
             if prepared is not None:
                 if prepared.mp3 is not None and turn.audio is not None:
                     conn.execute("INSERT OR REPLACE INTO audio_assets VALUES (?,?,?,?)",

@@ -226,3 +226,17 @@ body[data-presentation="true"] .cover-top { min-height:24px; }
 @media (hover:none) {
   body[data-presentation-clean="true"] .presentation-reveal { position:relative; inset:auto; display:flex; margin:0 0 8px auto; }
 }
+/* Operator-only queues never appear in the audience presentation. */
+.producer-controls { margin:14px 0; display:grid; gap:10px; }
+.show-state { padding:12px 15px; background:var(--room); border-radius:var(--r-m); }
+.show-state strong { display:block; font-size:15px; }
+.mod-comments { max-height:250px; overflow:auto; margin:8px 0 18px; }
+.mod-comments .comment { margin-bottom:6px; }
+.badge.review,.badge.classifying { color:var(--caution); }
+.next-topics { padding:10px 0; display:grid; gap:7px; }
+.next-topics p { padding:8px; background:var(--seat); border-radius:var(--r-s); }
+body[data-presentation="true"] .producer-controls { display:none; }
+
+body[data-presentation="true"] .comments .comment small { display:none; }
+
+body[data-presentation="true"] .comments .comment[data-public="false"] { display:none; }

@@ -9,7 +9,7 @@ import copy
 import logging
 from time import perf_counter, monotonic
 
-from . import dynamics, providers, speech, media_identity, dialogue_audio, studio, telemetry, orchestrator
+from . import dynamics, providers, speech, media_identity, dialogue_audio, studio, telemetry, orchestrator, moderation, show
 from .playback import effective_turn_pause
 from .director import Episode, PreparedTurn
 from .profiles import default_profiles
@@ -56,11 +56,13 @@ class ProgramBuffer:
 
     @staticmethod
     def program_count(e):
-        return sum(t.action not in {"answer_comment","comment_followup"} for t in e.turns)
+        return sum(t.action not in {"answer_comment","comment_followup"} for t in e.turns[e.topic_start_turn:])
 
     def keys_remaining(self,e=None):
         e=e or self.ep
         if e.complete:return []
+        if e.request.continuous_show and e.topic_done:
+            return ["m:final"] if e.finish_requested and not show.pending(e) and not e.active_comment_id else []
         if not e.is_podcast:
             total=2+len(e.beats)*(1 if e.is_story else e.request.turns_per_beat)
             return [f"m:f:{n:05}" for n in range(self.program_count(e)+1,total+1)]
@@ -71,14 +73,17 @@ class ProgramBuffer:
 
     def main_valid(self,d,key):
         t=d.turn
-        if t.action in {"answer_comment","comment_followup"} or t.comment_id:return False
+        if t.topic_index!=self.ep.topic_index or t.action in {"answer_comment","comment_followup"} or t.comment_id:return False
+        if key=="m:final":return t.action=="outro" and self.ep.finish_requested and self.ep.topic_done
         if self.ep.is_podcast:
             return bool(t.script and t.script.revision==self.ep.plan.revision and slot_for(t)==key)
         return not t.script
 
     def chat_window(self):
         e=self.ep
-        if not e.turns or e.complete or e.cooldown:return False
+        if not e.turns or e.complete:return False
+        if e.request.continuous_show and e.topic_done:return not e.cooldown
+        if e.cooldown:return False
         if e.is_podcast:return 0<e.cursor<len(e.beats)-1 and e.plan.draft.segments[e.cursor].phase!="commercial"
         return len(self.keys_remaining())>1
 
@@ -102,6 +107,7 @@ class ProgramBuffer:
         # Insert after a complete exchange, never between narration and reply,
         # in the introduction or after the closing has started.
         e=self.ep
+        if e.request.continuous_show and e.topic_done:return not e.cooldown
         if not e.is_podcast:
             return bool(e.turns and not e.cooldown and (e.is_story or self.program_count(e)%2==0 or len(self.keys_remaining())==1))
         return not e.floor_return_due() and 0<e.cursor<len(e.beats) and e.plan.draft.segments[e.cursor].phase!="commercial" and e.turns_in_beat%2==0 and (
@@ -130,6 +136,7 @@ class ProgramBuffer:
             return self.chat[0] if self.chat and self.chat[0][1].turn.comment_id==e.active_comment_id else None
         if self.chat_ready() and self.boundary():
             return self.chat[0]
+        if e.topic_done and show.pending(e):return None
         return self.main[0] if self.main else None
 
     def status(self):
@@ -143,15 +150,16 @@ class ProgramBuffer:
         elif head and self.ready(head):status="ready"
         elif error:status="failed"
         elif working or chat_work:status="preparing"
+        elif show.waiting(e):status="waiting_audience"
         elif head:status="text_ready"
         else:status="idle"
         remaining=len(self.keys_remaining())
         media_id=media_identity.for_draft(head) if head and self.ready(head) else None
-        starved=bool(self.active and self.started and not e.complete and not (head and self.ready(head)))
+        starved=bool(self.active and self.started and not e.complete and not show.waiting(e) and not (head and self.ready(head)))
         if starved and not self._was_starved:self.underruns+=1
         self._was_starved=starved
         warm=(count>=3 and (seconds>=START_SECONDS or not e.request.audio_enabled)) or count>=START_TURNS or (remaining>0 and count==remaining)
-        if e.active_comment_id:warm=bool(head and self.ready(head))
+        if e.active_comment_id or e.topic_done:warm=bool(head and self.ready(head))
         chat_status=("responding" if e.active_comment_id else "ready" if self.chat_ready() else
                      "voice_error" if any(d.audio_error for _,d in self.chat) else "preparing" if chat_work or self.chat else "pending" if any(c.status=="pending" for c in e.comments) else "idle")
         return {"kind":"queue","status":status,"index":len(e.turns)+1 if head or working else None,
@@ -168,7 +176,7 @@ class ProgramBuffer:
                 "chat_status":chat_status,"chat_ready_turns":sum(self.ready(d) for _,d in self.chat),
                 "generation_error":self.error,"reserve_audio_error":next((d.audio_error for _,d in self.main if d.audio_error),None),"generating_text":bool(self.producer and not self.producer.done()),
                 "synthesizing":len(self.audio_jobs),"dialogue_failures":self.dialogue_failures,
-                "dialogue_available":not self.dialogue_disabled}
+                "dialogue_available":not self.dialogue_disabled,"show":show.state(e)}
 
     def versions(self):
         return {k:p.version for k,p in (self.ep.store.profiles() if self.ep.store else default_profiles()).items()}
@@ -232,6 +240,9 @@ class ProgramBuffer:
         # forecast appended below, even if text-only playback is enabled.
         p.published_history=list(e.turns)
         p.cooldown=e.cooldown;p.complete=e.complete
+        p.topic_index=e.topic_index;p.topic_start_turn=e.topic_start_turn;p.topic_done=e.topic_done;p.topic_end_turn=e.topic_end_turn
+        p.finish_requested=e.finish_requested;p.program_title=e.program_title
+        p.topic_queue=list(e.topic_queue);p.topic_history=list(e.topic_history)
         if forecast:
             # No pending comments enter a forecast. This keeps moderation
             # independent and makes the editorial positions stable.
@@ -395,6 +406,24 @@ class ProgramBuffer:
 
     def kick(self):
         if not self.active or self.closed or self.ep.complete:return
+        moderation.kick(self.ep)
+        if self.ep.request.automatic_moderation and self.chat and not self.ep.active_comment_id:
+            failed=any(d.audio_error for _,d in self.chat)
+            if failed and not any(k in self.audio_jobs for k,_ in self.chat):
+                c=next((c for c in self.ep.comments if c.id==self.chat[0][1].turn.comment_id and moderation.eligible(self.ep,c)),None)
+                if c:
+                    old=c.model_copy(deep=True)
+                    c.status="review";c.moderation="review";c.moderation_reason="No se pudo preparar la voz; requiere revisión o reintento del productor."
+                    try:
+                        if self.ep.store:self.ep.store.save_episode(self.ep)
+                    except Exception:
+                        for key in type(c).model_fields:setattr(c,key,getattr(old,key))
+                        raise
+                stale=self.chat;self.chat=[];self.drop(stale)
+        # Switch only the real programme, after the finished topic's playback
+        # and the bounded audience round. No forecast mutates topic history.
+        if not self.ep.lock.locked() and not self.chat and not self.main and show.activate(self.ep):
+            self.error=None;self.chat_retry_at=0.
         # Existing text may be voiced even when anticipation is switched off
         # to finish paid/cached material; no additional editorial slots then.
         if self.ep.request.prefetch_enabled:
@@ -456,7 +485,7 @@ class ProgramBuffer:
         count,seconds=self.reserve()
         pending=any(c.status=="pending" for c in e.comments)
         # Give narrative speech priority; a late comment cannot block it.
-        if e.active_comment_id or (self.started and pending and self.chat_window() and count>=2):
+        if e.active_comment_id or (self.started and pending and self.chat_window() and (count>=2 or e.request.continuous_show and e.topic_done)):
             self.chat_task=asyncio.create_task(self._prepare_chat())
 
     @telemetry.episode_phase("audience",buffer=True)
@@ -495,7 +524,7 @@ class ProgramBuffer:
                             if e.store:e.store.save_episode(e)
                         except Exception:c.status=previous;raise
                     return
-                if self.closed or e.complete or (e.is_podcast and e.cursor>=len(e.beats)-1):return
+                if self.closed or e.complete or (e.is_podcast and e.cursor>=len(e.beats)-1 and not e.topic_done):return
                 start=perf_counter()
                 first=legacy if legacy else await p._build(decision_pair=(decision,candidate),buffered_chat=True)
                 first.turn.prefetched=True
@@ -509,8 +538,8 @@ class ProgramBuffer:
                     second.turn.prefetched=True;second.turn.preparation_ms=round((perf_counter()-start)*1000)
                     entries.append((f"c:{candidate.id}:{position}",second))
                     self.project_publish(p,second)
-            if self.closed or e.complete or (e.is_podcast and not e.active_comment_id and e.cursor>=len(e.beats)-1 and e.turns_in_beat>0):return
-            if any(d.profile_versions!=self.versions() for _,d in entries) or self.chat:return
+            if self.closed or e.complete or (e.is_podcast and not e.active_comment_id and e.cursor>=len(e.beats)-1 and not e.topic_done and e.turns_in_beat>0):return
+            if any(d.profile_versions!=self.versions() or d.turn.topic_index!=e.topic_index for _,d in entries) or self.chat:return
             self.save(entries);self.chat=entries
             if e.prepared and e.prepared is entries[0][1]:
                 if e.store:e.store.discard_prepared(e.id)
@@ -521,16 +550,19 @@ class ProgramBuffer:
             # The main stream continues. Bound retries for an unvalidated
             # audience branch; never bypass moderation or block the reserve.
             self.chat_retry_at=monotonic()+10
-            if studio.enabled(e.request) and candidate and not e.active_comment_id:
+            if (studio.enabled(e.request) or e.request.automatic_moderation) and candidate and not e.active_comment_id:
                 c=next((x for x in e.comments if x.id==candidate.id and x.status=="pending"),None)
                 if c:
-                    previous=c.studio_attempts,c.status
+                    previous=c.model_copy(deep=True)
                     c.studio_attempts=min(2,c.studio_attempts+1)
-                    if c.studio_attempts>=2:c.status="skipped"
+                    if c.studio_attempts>=2:
+                        if e.request.automatic_moderation:
+                            c.status="review";c.moderation="review";c.moderation_reason="Respuesta no validada tras dos intentos; requiere revisión."
+                        else:c.status="skipped"
                     try:
                         if e.store:e.store.save_episode(e)
                     except Exception:
-                        c.studio_attempts,c.status=previous
+                        for key in type(c).model_fields:setattr(c,key,getattr(previous,key))
                         raise
         except Exception:
             log.exception("Error preparando comentario en reserva")
@@ -555,7 +587,9 @@ class ProgramBuffer:
             if e.complete:raise ValueError("El episodio ya terminó.")
             self.prune()
             entry=self.next_entry()
-            if not entry:raise ValueError("La reserva todavía está preparando el siguiente turno.")
+            if not entry:
+                if show.waiting(e):return None
+                raise ValueError("La reserva todavía está preparando el siguiente turno.")
             key,original=entry
             if not self.ready(original) and (not allow_text or key in self.audio_jobs):
                 raise ValueError(original.audio_error or "La voz del siguiente turno aún no está lista.")

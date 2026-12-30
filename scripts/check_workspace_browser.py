@@ -28,6 +28,8 @@ with sync_playwright() as p:
     page.goto(URL,wait_until="networkidle")
     page.wait_for_function("!document.getElementById('create').disabled")
     page.locator("#mode").select_option("demo")
+    page.locator("#continuous-show").evaluate("n=>n.checked=false")
+    page.locator("#automatic-moderation").evaluate("n=>n.checked=false")
     def check(name):
       widths=page.evaluate("({doc:document.documentElement.scrollWidth,viewport:innerWidth})")
       small=page.evaluate(SMALL_TARGETS)

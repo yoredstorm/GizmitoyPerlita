@@ -74,6 +74,14 @@ class Broadcast:
         while not self.stop_requested:
             status=b.status()
             if status["head_ready"] and (not warm or status["warmup_ready"]):return
+            if status["status"]=="waiting_audience":
+                # Deliberate audience break, not an underrun. Keep listener
+                # connections alive; do not fabricate speech or end the stream.
+                if self.detail!="Ronda de audiencia · esperando comentarios aprobados o siguiente tema.":self.transition("on_air","Ronda de audiencia · esperando comentarios aprobados o siguiente tema.")
+                deadline=monotonic()+150
+                b.kick()
+                await asyncio.sleep(.5)
+                continue
             error=status["generation_error"] or status["reserve_audio_error"]
             if error and monotonic()-retried_at>=5:
                 if retries>=3:raise RuntimeError(error)
@@ -120,12 +128,11 @@ class Broadcast:
             # start that exact cached scene again, never generate a second copy.
             last=self.ep.turns[-1] if self.ep.turns else None
             pending=last if last and last.audio and not last.airing_completed_at else None
-            if not self.ep.complete:
-                b.start(retry=True)
-                await self.wait_ready(b,warm=not bool(pending))
+            if not self.ep.complete:b.start(retry=True)
             if pending:await self._emit(pending)
+            if not self.ep.complete:await self.wait_ready(b,warm=not bool(pending))
             while not self.ep.complete and not self.stop_requested:
-                if not b.status()["head_ready"]:
+                if not b.status()["head_ready"] and not (self.ep.request.continuous_show and self.ep.topic_done):
                     self.underruns+=1;self.transition("recovering","Esperando la siguiente intervención; no se inventa audio.")
                 await self.wait_ready(b)
                 turn=await b.consume(expected_index=len(self.ep.turns)+1)

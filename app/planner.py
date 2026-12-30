@@ -96,6 +96,10 @@ def validate_draft(draft, request, blocks):
                     line.reaction_text="";line.reaction_anchor=""
             elif line.reaction_anchor:
                 line.reaction_anchor=""
+    if request.continuous_show:
+        closing=" ".join(l.text for l in draft.segments[-1].lines).casefold()
+        if re.search(r"\b(hasta la pr[oó]xima|nos vemos (?:en el )?pr[oó]ximo episodio|nos despedimos del programa|hasta el pr[oó]ximo episodio)\b",closing):
+            raise DraftQualityError("La pauta despide el programa; debe cerrar solamente el tema y abrir audiencia.")
     if request.mode=="live":
         issues=quality_issues(draft)
         if issues:
@@ -180,8 +184,8 @@ def demo_draft(request,blocks):
             ("Reflexión","Podemos comentar posibilidades, pero no confundirlas con hechos comprobados.","Mejor distinguir lo que sabemos de lo que todavía tenemos que verificar."),
         ]:
             segments.append(ScriptSegment(phase="body",title=title,objective=a,lines=[line(lead,a,"curious","curious"),line(other,b,"serious","curious")]))
-    segments.append(ScriptSegment(phase="closing",title="Cierre",objective="Recapitular y despedirse sin agregar datos.",
-        lines=[line(lead,"Hasta aquí nuestra conversación. Gracias por acompañarnos."),line(other,"¡Nos vemos en el próximo episodio, patitas!","warm","happy")]))
+    segments.append(ScriptSegment(phase="closing",title="Cierre del tema" if request.continuous_show else "Cierre",objective="Recapitular sin despedir la emisión; abrir audiencia." if request.continuous_show else "Recapitular y despedirse sin agregar datos.",
+        lines=[line(lead,"Hasta aquí este tema. Gracias por acompañarnos." if request.continuous_show else "Hasta aquí nuestra conversación. Gracias por acompañarnos."),line(other,"¡Seguimos aquí, patitas! Ahora queremos escuchar sus comentarios." if request.continuous_show else "¡Nos vemos en el próximo episodio, patitas!","warm","happy")]))
     if request.podcast_rhythm!="classic":
         for i,seg in enumerate(segments):
             if seg.phase!="body":continue
@@ -227,6 +231,7 @@ from . import telemetry
 async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=None,store=None,episode_id=""):
     from . import providers, progress, soundstage, showrunner, narrative, studio
     progress.report("source","Organizando el material de referencia")
+    if request.continuous_show and request.mode=="live":instruction=(instruction+" Cierra solo el tema, NO la emisión. No digas adiós ni nos vemos en otro episodio; invita a las preguntas del público.").strip()
     blocks=source_blocks(request)
     checks=[];attempted=applied=False
     memories=[];learning={}

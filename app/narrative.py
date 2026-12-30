@@ -11,7 +11,7 @@ from . import showrunner
 def program_turns(turns,confirmed=False):
     # Include bookends, but never audience speech, responses or technical bridges.
     return [t for t in turns if not showrunner.value(t,"comment_id")
-            and showrunner.value(t,"action") in {"intro","narrate","banter","outro"}
+            and showrunner.value(t,"action") in {"intro","narrate","banter","topic_close","outro"}
             and (not confirmed or bool(showrunner.value(t,"airing_completed_at")))]
 
 

@@ -7,7 +7,7 @@ import unicodedata
 from collections import Counter
 from uuid import uuid4
 from datetime import datetime,timezone
-from . import semantic_memory
+from . import semantic_memory, moderation
 from .models import Comment
 
 MAX_PENDING=40
@@ -21,7 +21,7 @@ def normalized(text):return " ".join(unicodedata.normalize("NFKC",text).casefold
 def viewer(c):return (c.platform,c.viewer_id or normalized(c.name))
 
 def rank(ep):
-    pending=[c for c in ep.comments if c.status=="pending" and c.id!=ep.active_comment_id]
+    pending=[c for c in ep.comments if moderation.eligible(ep,c) and c.id!=ep.active_comment_id]
     played=Counter(viewer(c) for c in ep.comments if c.status=="answered")
     topic=ep.request.title+" "+" ".join(t.dialogue.text for t in ep.turns[-6:] if t.action in {"narrate","banter"})
     q=semantic_memory.vector(topic)
@@ -48,11 +48,11 @@ def priority(ep,c):
 def summary(ep):
     rows=rank(ep);counts=Counter(c.status for c in ep.comments)
     return {"pending":counts["pending"],"answered":counts["answered"],"rejected":counts["rejected"],"skipped":counts["skipped"],
-            "top":[{"id":c.id,**m} for _,_,c,m in rows[:5]],"max_pending":MAX_PENDING}
+            "classifying":counts["classifying"],"review":counts["review"],"top":[{"id":c.id,**m} for _,_,c,m in rows[:5]],"max_pending":MAX_PENDING}
 
 def ingest_batch(ep,requests):
-    ep.require_plan()
-    if ep.complete:raise ValueError("El episodio ya terminó.")
+    if not ep.request.automatic_moderation:ep.require_plan()
+    if ep.complete or ep.finish_requested:raise ValueError("El episodio ya terminó.")
     if not enabled(ep.request):raise ValueError("Activa inteligencia de audiencia al crear el episodio.")
     if any(r.platform=="sim" for r in requests):raise ValueError("Los lotes requieren IDs externos.")
     keys=[(r.platform,r.external_id) for r in requests]
@@ -60,7 +60,7 @@ def ingest_batch(ep,requests):
     # Existing single-message ingress remains idempotent across the two endpoints.
     for c in ep.comments:
         if c.external_id:previous.setdefault((c.platform,c.external_id),("accepted",c.id))
-    pending=[c for c in ep.comments if c.status=="pending"]
+    pending=[c for c in ep.comments if c.status in {"pending","classifying"}]
     per_viewer=Counter(viewer(c) for c in pending)
     seen_text={normalized(c.text) for c in pending}
     committed=[];new_receipts=[];results=[]
@@ -76,7 +76,7 @@ def ingest_batch(ep,requests):
         elif normalized(r.text) in seen_text:
             disposition,cid="grouped",None
         else:
-            c=Comment(id=str(uuid4()),**r.model_dump(),received_at=datetime.now(timezone.utc).isoformat())
+            c=moderation.initialize(ep,Comment(id=str(uuid4()),**r.model_dump(),received_at=datetime.now(timezone.utc).isoformat()))
             committed.append(c);pending.append(c);per_viewer[viewer(c)]+=1;seen_text.add(normalized(c.text))
             disposition,cid="accepted",c.id
         previous[key]=(disposition,cid)

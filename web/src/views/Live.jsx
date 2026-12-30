@@ -87,6 +87,33 @@ export default function Live() {
               Enviar comentario
             </button>
           </form>
+          <div className="producer-controls" id="show-controls" hidden>
+            <div className="show-state"><span className="studio-eyebrow">EMISIÓN CONTINUA</span><strong id="show-phase">Tema en curso</strong><p className="hint" id="show-summary" /></div>
+            <Disclosure title="Programación del productor" detail="Preparar otro tema sin cortar la emisión">
+              <p className="hint">Añade una historia preparada o toma el material de otro episodio. JEV revisa la pauta antes de incorporarla.</p>
+              <label htmlFor="next-topic-archive">Material de otro episodio (opcional)</label>
+              <select id="next-topic-archive"><option value="">Escribir o pegar material</option></select>
+              <button type="button" id="load-topic-archive" className="button outline small-button">Cargar episodios</button>
+              <label htmlFor="next-topic-title">Siguiente título</label>
+              <input id="next-topic-title" maxLength={140} placeholder="La siguiente aventura" />
+              <label htmlFor="next-topic-kind">Tipo de material</label>
+              <select id="next-topic-kind"><option value="topic">Tema general</option><option value="story">Historia</option><option value="factual">Tema factual</option></select>
+              <label htmlFor="next-topic-guide">Pauta o historia preparada</label>
+              <textarea id="next-topic-guide" rows={4} maxLength={12000} />
+              <button type="button" id="queue-next-topic" className="button primary">Preparar y poner en cola</button>
+              <p className="hint" id="queue-topic-status" role="status" />
+              <div id="next-topics" className="next-topics" />
+              <button type="button" id="finish-show" className="button outline">Cerrar al terminar la ronda</button>
+            </Disclosure>
+          </div>
+          <div className="producer-controls" id="moderation-controls" hidden>
+            <Disclosure title="Moderación · clasificación" detail="Solo los comentarios aprobados pasan a emisión">
+              <p id="moderation-counts" className="hint" />
+              <h3>Por revisar</h3><div id="review-comments" className="mod-comments" />
+              <h3>En clasificación</h3><div id="classifying-comments" className="mod-comments" />
+              <h3>Rechazados</h3><div id="rejected-comments" className="mod-comments" />
+            </Disclosure>
+          </div>
           <div id="comments" className="comments">
             <p className="empty">Los mensajes llegarán aquí.</p>
           </div>

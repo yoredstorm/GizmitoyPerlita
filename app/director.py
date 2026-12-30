@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio, telemetry, orchestrator, audience
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio, telemetry, orchestrator, audience, moderation, show
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -70,6 +70,15 @@ class Episode:
     active_comment_id: str | None = None
     resume_required: bool = False
     complete: bool = False
+    topic_done: bool = False
+    topic_index: int = 0
+    topic_start_turn: int = 0
+    topic_end_turn: int | None = None
+    finish_requested: bool = False
+    program_title: str | None = None
+    topic_queue: list[dict] = field(default_factory=list)
+    topic_history: list[dict] = field(default_factory=list)
+    moderation_task: Any = field(default=None,repr=False)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     audio_locks: dict[int, asyncio.Lock] = field(default_factory=dict, repr=False)
     audio_slots: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(2), repr=False)
@@ -82,6 +91,7 @@ class Episode:
     published_history: list[Turn] | None = field(default=None,repr=False)
 
     def __post_init__(self):
+        if self.program_title is None:self.program_title=self.request.title
         self.story_fragments=story.split_story(self.request.guide) if self.is_story else []
         self.beats=[f.text for f in self.story_fragments] if self.is_story else (["Guion pendiente"] if self.is_podcast else split_guide(self.request.guide))
         if self.plan:self.set_plan(self.plan)
@@ -126,7 +136,7 @@ class Episode:
 
         No mutable debt: restore and buffer projection derive the same answer.
         """
-        if not self.natural_turntaking or not self.plan or self.complete or not self.turns_in_beat:
+        if not self.natural_turntaking or not self.plan or self.complete or self.topic_done or self.cursor>=len(self.beats) or not self.turns_in_beat:
             return False
         segment=self.plan.draft.segments[self.cursor]
         if segment.phase!="body" or not organic.exchange_pair(segment.lines,self.turns_in_beat-1):
@@ -146,12 +156,15 @@ class Episode:
     def scripted_action(self):
         if self.plan and self.plan.draft.segments[self.cursor].phase=="commercial":return "commercial"
         if self.cursor==0 and self.turns_in_beat==0:return "intro"
-        if self.cursor==len(self.beats)-1 and self.turns_in_beat==len(self.plan.draft.segments[self.cursor].lines)-1:return "outro"
+        if self.cursor==len(self.beats)-1 and self.turns_in_beat==len(self.plan.draft.segments[self.cursor].lines)-1:return "topic_close" if self.request.continuous_show else "outro"
         return "narrate" if self.turns_in_beat%2==0 else "banter"
 
     def checkpoint(self):
         data = self.snapshot()
         data["cooldown"] = self.cooldown
+        data["show_checkpoint"]={"topic_queue":self.topic_queue,"topic_history":self.topic_history,
+            "topic_index":self.topic_index,"topic_start_turn":self.topic_start_turn,"topic_done":self.topic_done,
+            "topic_end_turn":self.topic_end_turn,"finish_requested":self.finish_requested,"program_title":self.program_title}
         return data
 
     @classmethod
@@ -173,6 +186,12 @@ class Episode:
         return ep
 
     def load_state(self, data):
+        self.request=EpisodeRequest.model_validate(data["config"])
+        self.plan=None
+        self.__post_init__()
+        saved_show=data.get("show_checkpoint",{})
+        for key,default in (("topic_queue",[]),("topic_history",[]),("topic_index",0),("topic_start_turn",0),("topic_done",False),("topic_end_turn",None),("finish_requested",False),("program_title",self.request.title)):
+            setattr(self,key,saved_show.get(key,default))
         if self.is_podcast:
             self.set_plan(EditorialPlan.model_validate(data["plan"]) if data.get("plan") else None)
         self.turns=[Turn.model_validate(t) for t in data["turns"]]
@@ -195,6 +214,7 @@ class Episode:
             status="finished"
         elif self.is_podcast and (not self.plan or not self.plan.approved):
             status="awaiting_approval"
+        elif show.waiting(self):status="waiting_audience"
         elif self.preparing:
             status="preparing"
         elif draft:
@@ -212,33 +232,35 @@ class Episode:
                 "preload_reaction_url":f"/api/episodes/{self.id}/buffer/assets/{media_id}/reaction" if media_id and draft.reaction_mp3 else None}
 
     def snapshot(self):
+        topic_turns=self.turns[self.topic_start_turn:]
         result={
             "id": self.id, "config": self.request.model_dump(),
             "beats": self.beats, "beat_index": self.cursor, "turns_in_beat": self.turns_in_beat,
             "status": "finished" if self.complete else "generating" if self.lock.locked() else "ready",
+            "show":show.state(self),
             "active_comment_id": self.active_comment_id, "resume_required": self.resume_required,
             "story_progress":({"fragments_delivered":self.cursor,"fragments_total":len(self.beats),
                 "source_chars_delivered":self.story_fragments[self.cursor-1].end if self.cursor else 0,
                 "source_chars_total":len(self.request.guide),
-                "literal_fragments":sum(bool(t.story and t.story.delivery!="adapted") for t in self.turns),
-                "adapted_fragments":sum(bool(t.story and t.story.delivery=="adapted") for t in self.turns),
-                "fallback_fragments":sum(bool(t.story and t.story.delivery=="fallback_literal") for t in self.turns)
+                "literal_fragments":sum(bool(t.story and t.story.delivery!="adapted") for t in topic_turns),
+                "adapted_fragments":sum(bool(t.story and t.story.delivery=="adapted") for t in topic_turns),
+                "fallback_fragments":sum(bool(t.story and t.story.delivery=="fallback_literal") for t in topic_turns)
             } if self.is_story else None),
             "plan":self.plan.model_dump() if self.plan else None,
-            "plan_progress":({"lines_delivered":sum(bool(t.script) for t in self.turns),"lines_total":sum(len(s.lines) for s in self.plan.draft.segments),
+            "plan_progress":({"lines_delivered":sum(bool(t.script) for t in topic_turns),"lines_total":sum(len(s.lines) for s in self.plan.draft.segments),
                               "segments_delivered":self.cursor,"segments_total":len(self.beats),
-                              "gizmito_lines":sum(bool(t.script and t.speaker=="gizmito") for t in self.turns),
-                              "perlita_lines":sum(bool(t.script and t.speaker=="perlita") for t in self.turns),
-                              "autonomous_lines":sum(bool(t.script and t.script.delivery=="autonomous") for t in self.turns),
-                              "fallback_lines":sum(bool(t.script and t.script.delivery=="fallback") for t in self.turns),
-                              "floor_holds":sum(bool(t.script and t.script.floor_reassigned and t.script.floor_role!="return") for t in self.turns),
-                              "floor_returns":sum(bool(t.script and t.script.floor_role=="return") for t in self.turns),
-                              "spark_offers":sum(bool(t.script and t.script.spark) for t in self.turns),
-                              "spark_used":sum(bool(t.script and t.script.spark_used) for t in self.turns),
-                              "spark_confirmed":sum(bool(t.script and t.script.spark_used and t.script.spark_review=="used") for t in self.turns),
-                              "spark_callbacks":sum(bool(t.script and t.script.spark_used and t.script.spark=="callback") for t in self.turns),
-                              "cut_ins":sum(any(e.kind=="cut_in" for e in t.timeline) for t in self.turns),
-                              "filler_trimmed":sum(t.dialogue.filler_trimmed for t in self.turns)}
+                              "gizmito_lines":sum(bool(t.script and t.speaker=="gizmito") for t in topic_turns),
+                              "perlita_lines":sum(bool(t.script and t.speaker=="perlita") for t in topic_turns),
+                              "autonomous_lines":sum(bool(t.script and t.script.delivery=="autonomous") for t in topic_turns),
+                              "fallback_lines":sum(bool(t.script and t.script.delivery=="fallback") for t in topic_turns),
+                              "floor_holds":sum(bool(t.script and t.script.floor_reassigned and t.script.floor_role!="return") for t in topic_turns),
+                              "floor_returns":sum(bool(t.script and t.script.floor_role=="return") for t in topic_turns),
+                              "spark_offers":sum(bool(t.script and t.script.spark) for t in topic_turns),
+                              "spark_used":sum(bool(t.script and t.script.spark_used) for t in topic_turns),
+                              "spark_confirmed":sum(bool(t.script and t.script.spark_used and t.script.spark_review=="used") for t in topic_turns),
+                              "spark_callbacks":sum(bool(t.script and t.script.spark_used and t.script.spark=="callback") for t in topic_turns),
+                              "cut_ins":sum(any(e.kind=="cut_in" for e in t.timeline) for t in topic_turns),
+                              "filler_trimmed":sum(t.dialogue.filler_trimmed for t in topic_turns)}
                              if self.is_podcast and self.plan else None),
             "buffer":self.buffer_status(),
             "turns": [t.model_dump() for t in self.turns],
@@ -282,23 +304,23 @@ class Episode:
             profiles=self.store.profiles() if self.store else default_profiles()
             result["listening_state"]=listening.reactive_state(self.turns,profiles,
                 tracked=self.request.track_playback and self.request.audio_enabled,audio_enabled=self.request.audio_enabled,committed_only=True)
-        if audience.enabled(self.request):result["audience_queue"]=audience.summary(self)
-        result["narrative_progress"]=narrative.progress(self.plan,self.turns,confirmed=self.request.track_playback and self.request.audio_enabled) if self.is_podcast else None
+        if audience.enabled(self.request) or self.request.automatic_moderation:result["audience_queue"]=audience.summary(self)
+        result["narrative_progress"]=narrative.progress(self.plan,topic_turns,confirmed=self.request.track_playback and self.request.audio_enabled) if self.is_podcast else None
         result["post_evaluation"]=program_memory.evaluate(result) if self.complete else None
         return result
 
     def add_comment(self, req: CommentRequest):
-        self.require_plan()
-        if self.complete:
-            raise ValueError("El episodio ya terminó.")
+        if not self.request.automatic_moderation:self.require_plan()
+        if self.complete or self.finish_requested:
+            raise ValueError("El episodio ya terminó o está por cerrar.")
         if req.external_id:
             prior=next((c for c in self.comments if c.platform==req.platform and c.external_id==req.external_id),None)
             if prior:return prior
         limit=audience.MAX_HISTORY if audience.enabled(self.request) else MAX_COMMENTS
         if len(self.comments)>=limit:raise ValueError(f"Límite de {limit} comentarios para este episodio.")
-        if audience.enabled(self.request) and sum(c.status=="pending" for c in self.comments)>=audience.MAX_PENDING:
+        if (audience.enabled(self.request) or self.request.automatic_moderation) and sum(c.status in {"pending","classifying"} for c in self.comments)>=audience.MAX_PENDING:
             raise ValueError("La cola de audiencia está llena; espera una nueva oportunidad.")
-        comment = Comment(id=str(uuid4()), **req.model_dump(),received_at=now())
+        comment = moderation.initialize(self,Comment(id=str(uuid4()), **req.model_dump(),received_at=now()))
         self.comments.append(comment)
         if self.store:
             try:
@@ -413,8 +435,15 @@ class Episode:
     def policy(self, action, reason):
         return Decision(provider="policy", action=action, reason=reason)
 
+    def approved_chat(self,comment):
+        if not moderation.eligible(self,comment):raise ValueError("El comentario no está aprobado.")
+        return Decision(provider=comment.moderation_provider if comment.moderation_provider in {"jev","demo"} else "policy",
+            action="answer_comment",comment_verdict="respond",confidence=comment.moderation_confidence,
+            reason="Comentario previamente clasificado y aprobado: "+comment.category+".",
+            studio_chat_depth=4 if studio.enabled(self.request) and comment.category in {"question","opinion","critique"} and len(comment.text)>95 else 2)
+
     async def choose(self,profiles,speaker,other):
-        if not self.turns:
+        if len(self.turns)==self.topic_start_turn:
             decision=self.policy("intro", "Inicio de episodio.")
             if self.is_autonomous:decision.intent="introduce"
             return decision,None
@@ -423,18 +452,27 @@ class Episode:
             decision=self.policy("comment_followup", "El otro personaje aporta su perspectiva.")
             if studio.enabled(self.request):decision.studio_chat_depth=studio.chat_depth(self.turns,active.id)
             return decision, active
+        if self.request.continuous_show and self.topic_done:
+            candidate=audience.pick(self)
+            if candidate:
+                return self.approved_chat(candidate),candidate
+            if self.finish_requested and not show.pending(self):
+                return self.policy("outro","El productor solicitó cerrar la emisión tras la ronda de audiencia."),None
+            raise ValueError("En espera de comentarios aprobados o del siguiente tema.")
         if self.resume_required and not (self.is_story or self.is_podcast):
             return self.policy("resume_guide", "Retomar el mismo apartado de la guía."), None
         if self.cursor >= len(self.beats):
-            return self.policy("outro", "Todos los apartados de la guía fueron recorridos."), None
+            return self.policy("topic_close" if self.request.continuous_show else "outro", "Todos los apartados de la guía fueron recorridos."), None
         if self.is_podcast and self.plan.draft.segments[self.cursor].phase=="commercial":
             return self.policy("commercial","Pausa comercial autorizada: texto exacto, sin improvisar."),None
-        candidate = (audience.pick(self) if audience.enabled(self.request) else next((c for c in self.comments if c.status == "pending"), None)) if self.cooldown == 0 and not self.floor_return_due() else None
+        candidate = (audience.pick(self) if audience.enabled(self.request) else next((c for c in self.comments if moderation.eligible(self,c)), None)) if self.cooldown == 0 and not self.floor_return_due() else None
         if self.is_podcast and self.cursor==len(self.beats)-1:
             candidate=None
             decision=self.policy(self.scripted_action(),"Cierre del guion aprobado.")
             if self.is_autonomous:decision.intent="conclude"
             return decision,None
+        if candidate and self.request.automatic_moderation:
+            return self.approved_chat(candidate),candidate
         allowed=dynamics.options(self.request,self.turns,profiles[other])
         if self.is_story and self.cursor==len(self.beats)-1:
             # Preserve the final reveal without overlapping spoken reactions.
@@ -654,7 +692,7 @@ class Episode:
             raise ValueError("El episodio ya terminó.")
         self.require_plan()
         profiles=self.store.profiles() if self.store else default_profiles()
-        speaker=self.script_line().speaker if self.is_podcast else self.request.narrator if self.is_story else ("gizmito" if not self.turns or self.turns[-1].speaker=="perlita" else "perlita")
+        speaker=self.script_line().speaker if self.is_podcast and not self.topic_done and self.cursor<len(self.beats) else self.request.narrator if self.is_story else ("gizmito" if not self.turns or self.turns[-1].speaker=="perlita" else "perlita")
         floor_role=None
         if self.floor_return_due() and not buffered_chat and not self.active_comment_id:
             speaker=self.fallback_line().speaker
@@ -670,7 +708,7 @@ class Episode:
             floor_role="hold"
         floor_reassigned=bool(floor_role)
         other="perlita" if speaker=="gizmito" else "gizmito"
-        if force_script:
+        if force_script and self.is_podcast and not self.topic_done:
             decision,candidate=self.policy(self.scripted_action(),"Reserva baja: se prioriza la pauta aprobada."),None
         else:
             decision,candidate=decision_pair if decision_pair is not None else await self.choose(profiles,speaker,other)
@@ -699,6 +737,9 @@ class Episode:
         comment=candidate if action in {"answer_comment","comment_followup"} else None
         context=self.context(comment,reveal_story=action=="narrate")
         context["action"]=action
+        context["continuous_show"]=self.request.continuous_show
+        context["topic_phase"]="audience" if self.topic_done else "topic"
+        if self.topic_done:context["return_to_topic"]="Ronda de audiencia; no hay puntos pendientes de la historia."
         context["conversational_audio"]=self.is_organic and self.request.conversational_audio
         context["natural_turntaking"]=self.natural_turntaking
         context["floor_continues"]=floor_role=="hold"
@@ -723,10 +764,10 @@ class Episode:
         if natural:
             context["oral_direction"]=oral.direction(self.turns,speaker,profiles[speaker],profiles[other],
                 genre=self.request.genre,action=action,intent=decision.intent,thread=context.get("narrative_state"),
-                anchor=self.current_point() if self.is_podcast and not comment else context.get("current_section","") if not comment else "",
+                anchor=self.current_point() if self.is_podcast and not comment and self.cursor<len(self.beats) else context.get("current_section","") if not comment else "",
                 last_heard_reaction=context.get("last_heard_reaction"))
             previous=next((t for t in reversed(self.turns[-8:]) if t.speaker!=speaker and not t.comment_id and t.action in behavior.BODY),None)
-            anchor=self.current_point() if self.is_podcast and not comment else context.get("current_section","") if not comment else ""
+            anchor=self.current_point() if self.is_podcast and not comment and self.cursor<len(self.beats) else context.get("current_section","") if not comment else ""
             situations=behavior.scene(self.request.genre,action,anchor,behavior.text_of(previous),previous.dialogue.performance.emotion if previous else "neutral",self.request.source_kind)
             pending=bool(context.get("narrative_state",{}).get("pending_question"))
             context["behavior_contract"]=behavior.contract(profiles[speaker],situations,intent=decision.intent,pending=pending)
@@ -741,7 +782,7 @@ class Episode:
         actual_provider="novita" if self.request.mode=="live" else "demo"
         chat_review="not_run"
         script_ref=None
-        if self.is_podcast and comment is None:
+        if self.is_podcast and comment is None and not self.topic_done:
             line=self.script_line()
             backup=self.fallback_line() if floor_role=="return" else line
             if not self.is_autonomous and line.intent:decision.intent=line.intent
@@ -841,7 +882,7 @@ class Episode:
             else:
                 generated=providers.Generation(planner.dialog_from_line(line,self.request.genre,decision.interaction,natural=True,listener_defaults=context.get("oral_direction",{}).get("listener_defaults")),self.plan.model)
         else:
-            if studio.enabled(self.request):
+            if studio.enabled(self.request) or (comment and self.request.automatic_moderation):
                 context["studio_context"]=studio.snapshot(self,context,profiles)
                 if comment:
                     depth=decision.studio_chat_depth
@@ -850,25 +891,29 @@ class Episode:
             try:
                 generated=(await providers.generate(speaker,context) if self.request.mode=="live"
                            else demo_dialogue(speaker,context))
-                if studio.enabled(self.request) and comment and self.request.mode=="live":
+                if (studio.enabled(self.request) or self.request.automatic_moderation) and comment and self.request.mode=="live":
                     if not await providers.review_studio_chat(generated.dialogue,context):
                         raise providers.ProviderError("JEV no validó la respuesta a la audiencia.")
                     chat_review="accepted"
             except providers.ProviderError:
-                if studio.enabled(self.request) and action=="comment_followup":
+                if (studio.enabled(self.request) or self.request.automatic_moderation) and action=="comment_followup":
                     # A bounded bridge in a failed active branch, never quote raw chat or future material.
                     generated=demo_dialogue(speaker,{**context,"action":"resume_guide"})
                     phrases=("No tengo una respuesta segura para eso; prefiero no inventar.","Podemos dejar esa posibilidad abierta.","Volvamos a lo que sí sabemos.")
                     generated.dialogue.text=phrases[min(2,max(0,studio.chat_count(self.turns,comment.id)-1))]
                     chat_review="safe_bridge"
-                elif studio.enabled(self.request) and action=="answer_comment" and not buffered_chat:
+                elif (studio.enabled(self.request) or self.request.automatic_moderation) and action=="answer_comment" and not buffered_chat and not self.topic_done:
                     # A failed preflight does not strand a non-buffered program.
                     # No unreviewed answer is emitted; advance a verified backup.
-                    safe=await self._build(force_script=True,allow_sound_lookup=allow_sound_lookup)
+                    safe=await self._build(force_script=self.is_podcast,decision_pair=None if self.is_podcast else (self.policy("narrate","Continuar el material mientras se revisa la respuesta."),None),allow_sound_lookup=allow_sound_lookup)
                     safe.candidate_id=comment.id
-                    safe.turn.decision.comment_verdict="skip"
+                    safe.turn.decision.comment_verdict="review" if self.request.automatic_moderation else "skip"
                     safe.turn.decision.reason+=" No se validó la respuesta al público."
                     return safe
+                elif self.topic_done and action=="answer_comment" and not buffered_chat:
+                    generated=demo_dialogue(speaker,{**context,"action":"resume_guide"})
+                    generated.dialogue.text="No tengo una respuesta suficientemente segura a esa pregunta. Prefiero no inventar una respuesta."
+                    chat_review="safe_bridge"
                 elif not self.is_story or action!="narrate":raise
                 else:generated=demo_dialogue(speaker,context)
                 actual_provider="demo"
@@ -944,7 +989,7 @@ class Episode:
             genre=self.request.genre,interaction=interaction,story=source_ref,script=script_ref,
             conversational_audio=self.is_organic and self.request.conversational_audio,
             natural_turntaking=self.natural_turntaking,
-            index=len(self.turns)+1,speaker=speaker,listener_character=other,
+            index=len(self.turns)+1,topic_index=self.topic_index,topic_title=self.request.title,speaker=speaker,listener_character=other,
             action=action,beat_index=min(self.cursor,len(self.beats)-1),
             comment_id=comment.id if comment else None,dialogue=generated.dialogue,decision=decision,
             dialogue_provider=actual_provider,
@@ -961,7 +1006,7 @@ class Episode:
         if script_ref and script_ref.studio_memory_ref:
             ref=next((r for r in context.get("studio_memory_candidates",[]) if r.get("reference_id")==script_ref.studio_memory_ref),None)
             if ref and len(turn.memory_references)<4:turn.memory_references.append({k:ref[k] for k in ("episode_id","title","first_turn","last_turn","source_kind","reference_id") if k in ref})
-        if studio.enabled(self.request):
+        if studio.enabled(self.request) or (comment and self.request.automatic_moderation):
             state=context.get("studio_context")
             turn.studio_context_id=state["context_id"] if state else None
             turn.studio_chat_review=chat_review
@@ -1063,6 +1108,8 @@ class Episode:
         """
         async with self.lock:
             self.require_plan()
+            if self.request.continuous_show:show.activate(self)
+            if show.waiting(self):return self.buffer_status()
             if self.complete or (expected_index is not None and expected_index!=len(self.turns)+1):
                 return self.buffer_status()
             self._discard_stale()
@@ -1113,7 +1160,7 @@ class Episode:
 
     def _publish(self,draft,persisted,buffered_slot=None):
         turn=draft.turn
-        if turn.index!=len(self.turns)+1:
+        if turn.index!=len(self.turns)+1 or turn.topic_index!=self.topic_index:
             raise ValueError("La intervención preparada quedó desactualizada.")
         candidate=next((c for c in self.comments if c.id==draft.candidate_id),None)
         comment=next((c for c in self.comments if c.id==turn.comment_id),None)
@@ -1200,6 +1247,8 @@ class Episode:
             self.require_plan()
             if self.complete:
                 raise ValueError("El episodio ya terminó.")
+            if self.request.continuous_show:show.activate(self)
+            if show.waiting(self):return None
             self._discard_stale()
             persisted=self.prepared is not None
             draft=self.prepared if persisted else await self._build()
@@ -1234,6 +1283,9 @@ def demo_dialogue(speaker: str, context: dict[str, Any]):
         emotion, gesture, tone = "amused", "nod", "playful"
     elif action == "resume_guide":
         text = f"Bueno, retomemos donde nos quedamos. La guía menciona: «{excerpt}». ¿Seguimos, hermanito?"
+    elif action == "topic_close":
+        text="Hasta aquí este tema, patitas. Ahora nos quedamos con ustedes para conversar y escuchar sus comentarios."
+        emotion,gesture,tone="happy","wag_tail","warm"
     elif action == "outro":
         text = f"¡Hasta aquí nuestro programa sobre {title}! Gracias por acompañarnos; nos vamos a descansar las patitas."
         emotion, gesture, tone = "tender", "wag_tail", "warm"

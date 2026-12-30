@@ -5,7 +5,7 @@ export function readEpisodeRequest(root=document){
   const result={title:v("title"),guide:v("guide"),mode:v("mode"),turns_per_beat:n("turns-per-beat"),
     audio_enabled:c("audio-create"),genre:v("genre"),dynamic_enabled:c("dynamic-create"),source_mode:source,
     narrator:v("narrator"),source_kind:v("source-kind"),voice_direction:v("voice-direction"),podcast_rhythm:v("podcast-rhythm"),
-    podcast_execution:execution,audience_intelligence:c("audience-intelligence"),autonomous_studio:free&&c("autonomous-studio"),
+    podcast_execution:execution,audience_intelligence:c("audience-intelligence"),automatic_moderation:c("automatic-moderation"),continuous_show:c("continuous-show"),audience_break_seconds:Number(v("audience-break-seconds")??15),autonomous_studio:free&&c("autonomous-studio"),
     conversational_audio:free&&c("conversational-audio"),natural_turntaking:free&&c("natural-turntaking"),
     fluid_dialogue:c("fluid-create"),sound_enabled:c("sound-create"),sound_level:n("sound-level")/100,
     audience_mode:v("audience-mode"),cross_episode_memory:c("memory-create"),track_playback:true};

@@ -20,6 +20,8 @@ with sync_playwright() as p:
         page.goto(URL,wait_until="networkidle")
         page.wait_for_function("!document.getElementById('create').disabled")
         page.locator("#mode").select_option("demo")
+        page.locator("#continuous-show").evaluate("n=>n.checked=false")
+        page.locator("#automatic-moderation").evaluate("n=>n.checked=false")
         assert not page.locator("#player").is_visible()
         assert page.locator("#player").count()==1
         assert page.locator("#create").evaluate("n=>getComputedStyle(n.parentElement).position")=="static"
