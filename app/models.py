@@ -421,6 +421,8 @@ class ScriptReference(StrictModel):
     listening_mode: Literal["answer","return","extend","care","consider","connect"] | None = None
     listening_ref: int | None = Field(default=None,ge=1)
     listening_review: Literal["connected","weak","uncertain","not_applicable","not_run"] = "not_run"
+    studio_memory_ref: str | None = None
+    studio_memory_review: Literal["fit","weak","not_run"] = "not_run"
     studio_route: Literal["advance","follow_thread","explore_audience","return_to_agenda"] | None = None
     studio_route_review: Literal["fit","weak","not_run"] = "not_run"
     studio_sound_review: Literal["fit","omit","not_run"] = "not_run"

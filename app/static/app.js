@@ -1,9 +1,9 @@
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.19.0";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.20.0";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.19.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.19.0";
-import {OperationProgress} from "./operation-progress.js?v=1.19.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.19.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.20.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.20.0";
+import {OperationProgress} from "./operation-progress.js?v=1.20.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.20.0";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));

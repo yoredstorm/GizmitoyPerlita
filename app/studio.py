@@ -7,7 +7,7 @@ passed to the live writer/reviewer/audio director.
 import hashlib
 import json
 from collections import Counter
-from . import program_memory, listening
+from . import program_memory, listening, semantic_memory
 
 INSTRUCTIONS = """
 ESTUDIO AUTÓNOMO: studio_context es el estado común que también recibe JEV
@@ -22,7 +22,7 @@ moderada a partir de las respuestas ya publicadas), return_to_agenda
 (cerrar una digresión y enlazar con el punto vigente). No inventes nuevos
 hechos ni reveles el futuro. Puedes discrepar, formular hipótesis o
 retomar una idea anterior con atribución exacta; no leas las citas.
-studio_route es opcional y debe corresponder al diálogo real. No repitas
+studio_route es opcional y debe corresponder al diálogo real. memory_candidates son citas de otro episodio, no experiencias reales: puedes recordar una solo si encaja, atribuyendo episodio y hablante, y especificando studio_memory_ref exacto. No inventes recuerdos ni los uses como pruebas. No repitas
 un comentario ni atribuyas un dato personal a un espectador. La escena
 sonora y la actuación deben seguir lo realmente dicho, no el respaldo.
 """
@@ -51,15 +51,12 @@ def snapshot(ep,context,profiles):
     recent=rows[-8:]
     older=rows[:-8]
     query=set(program_memory.query_terms(ep.request.title+" "+str(context.get("punto_aprobado") or context.get("current_section") or "")+" "+" ".join(r["text"] for r in recent[-2:])))
-    ranked=[]
     counts=Counter()
+    eligible=[]
     for row in older:
         if row["basis"]=="forecast" or row["action"] in {"answer_comment","comment_followup"}:continue
-        terms=set(program_memory.terms(row["text"]))
-        counts.update(terms)
-        score=len(query & terms)
-        if score:ranked.append((score,row["turn"],row))
-    recalled=[r for _,_,r in sorted(ranked,key=lambda x:(x[0],x[1]),reverse=True)[:6]]
+        counts.update(program_memory.terms(row["text"]));eligible.append(row)
+    recalled=[r for _,_,r,_ in semantic_memory.rank(" ".join(sorted(query)),eligible,lambda r:r["text"],limit=6)]
     # An opening anchor is useful even when it has no lexical match.
     if older and older[0]["basis"]!="forecast" and older[0] not in recalled:recalled.append(older[0])
     latest=epoch(published)
@@ -89,13 +86,13 @@ def snapshot(ep,context,profiles):
             "topic_directives":ep.request.guide[:1800] if ep.request.source_kind=="topic" else ""},
            "published_count":len(published),"forecast_count":max(0,len(ep.turns)-len(published)),
            "covered_count":len(covered),"covered_recent":covered[-6:],"topic_terms":[x for x,_ in counts.most_common(16)],
-           "recent":recent,"retrieved":recalled,"opening":rows[0] if rows and rows[0]["basis"]!="forecast" else None,
+           "recent":recent,"retrieved":recalled,"stance_evidence":semantic_memory.evidence_ledger(rows),"opening":rows[0] if rows and rows[0]["basis"]!="forecast" else None,
            "pending_question":pending,"audience_epoch":latest,"audience_exchange":audience,
            "turns_since_audience":since,"route_options":route_options,
            "characters":context.get("character_profiles") or {},
            "relationship":context.get("relationship_state") or {},"cognitive_state":context.get("cognitive_state") or {},
            "reactive":listening.reactive_state(ep.turns,profiles,tracked=tracked,audio_enabled=ep.request.audio_enabled),
-           "program_memories":context.get("program_memories") or [],"program_learning":context.get("program_learning") or {},
+           "memory_candidates":context.get("studio_memory_candidates") or [],"program_memories":context.get("program_memories") or [],"program_learning":context.get("program_learning") or {},
            "sound":{"enabled":ep.request.sound_enabled,"state":context.get("sound_state") or {},
                     "recent":context.get("recent_sounds") or [],"feedback":context.get("sound_feedback") or [],"audience_style":context.get("studio_audience")}}
     state["context_id"]=hashlib.sha256(json.dumps(state,ensure_ascii=False,sort_keys=True,default=str).encode()).hexdigest()[:16]

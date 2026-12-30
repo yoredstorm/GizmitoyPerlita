@@ -610,13 +610,14 @@ class Episode:
                     if actual:
                         review_context={**context,"intention":actual}
                     if context.get("studio_context"):
-                        review_context={**review_context,"studio_route":studio.route(generated.studio_route,context["studio_context"])}
+                        review_context={**review_context,"studio_route":studio.route(generated.studio_route,context["studio_context"]),"studio_memory_ref":generated.studio_memory_ref}
                     review=await providers.review_autonomous(self.current_point(),generated.dialogue,review_context)
                     for k,v in review.items():setattr(script_ref,k,v)
                     if script_ref.adaptation_review=="accepted":
                         script_ref.delivery="autonomous"
                         if context.get("studio_context"):
                             script_ref.studio_route=review_context["studio_route"] if script_ref.studio_route_review=="fit" else None
+                            if script_ref.studio_memory_review=="fit":script_ref.studio_memory_ref=generated.studio_memory_ref
                             if script_ref.studio_sound_review=="omit":generated.dialogue.sound_design=[]
 
                         script_ref.adaptation_note="Intervención espontánea revisada."
@@ -800,7 +801,13 @@ class Episode:
                     # direct solo reply. Do not force it through a repair.
                 if self.request.sound_enabled and line.sound_design and not self.is_organic:
                     context["sound_plan"]=[p.model_dump() for p in line.sound_design]
-                if studio.enabled(self.request):context["studio_context"]=studio.snapshot(self,context,profiles)
+                if studio.enabled(self.request):
+                    if self.request.cross_episode_memory and self.request.source_kind=="topic" and self.store and organic.kind(line)=="exchange":
+                        used={t.script.studio_memory_ref for t in self.turns if t.script and t.script.studio_memory_ref}
+                        if len(used)<2:
+                            query=self.request.title+" "+point
+                            context["studio_memory_candidates"]=[r for r in self.store.retrieve_program(self.request.mode,query,self.id,semantic=True) if r.get("reference_id") not in used][:2]
+                    context["studio_context"]=studio.snapshot(self,context,profiles)
                 generated,actual_provider=await self.autonomous_dialogue(backup,context,decision,script_ref)
                 if script_ref.delivery!="autonomous":
                     if floor_role=="hold":
@@ -947,6 +954,9 @@ class Episode:
             memory_references=[{k:r[k] for k in ("episode_id","title","first_turn","last_turn","source_kind","reference_id") if k in r}
                                for r in context.get("program_memories",[])
                                if not self.is_podcast or (script_ref and line.memory_ref and r.get("reference_id")==line.memory_ref)][:4])
+        if script_ref and script_ref.studio_memory_ref:
+            ref=next((r for r in context.get("studio_memory_candidates",[]) if r.get("reference_id")==script_ref.studio_memory_ref),None)
+            if ref and len(turn.memory_references)<4:turn.memory_references.append({k:ref[k] for k in ("episode_id","title","first_turn","last_turn","source_kind","reference_id") if k in ref})
         if studio.enabled(self.request):
             state=context.get("studio_context")
             turn.studio_context_id=state["context_id"] if state else None

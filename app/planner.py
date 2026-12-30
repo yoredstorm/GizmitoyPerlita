@@ -234,7 +234,7 @@ async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=
         progress.report("source","Consultando la memoria de episodios anteriores")
         # Factual episodes never receive previously stated claims as evidence.
         if request.source_kind!="factual":
-            memories=store.retrieve_program(request.mode,request.title+" "+request.guide[:2500],episode_id)
+            memories=store.retrieve_program(request.mode,request.title+" "+request.guide[:2500],episode_id,**({"semantic":True} if studio.enabled(request) else {}))
         learning=store.program_learning(request.mode,request.genre,episode_id)
     from . import persona
     bible=persona.briefs(profiles)

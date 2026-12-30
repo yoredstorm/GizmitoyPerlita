@@ -331,11 +331,26 @@ class Store:
                  AND id NOT IN (SELECT episode_id FROM program_insights)""",(mode,)).fetchall()
             for row in rows:self._index_program(conn,json.loads(row["checkpoint"]))
 
-    def retrieve_program(self,mode,query,exclude_episode="",limit=4):
+    def retrieve_program(self,mode,query,exclude_episode="",limit=4,semantic=False):
         self.index_completed_programs(mode)
         terms=program_memory.query_terms(query)
         if not terms:return []
         limit=max(1,min(20,limit))
+        if semantic:
+            from . import semantic_memory
+            with self.connect() as conn:
+                rows=conn.execute("SELECT reference FROM program_memories WHERE mode=? AND episode_id<>? ORDER BY completed_at DESC LIMIT 300",(mode,exclude_episode)).fetchall()
+            refs=[json.loads(r["reference"]) for r in rows][::-1]
+            def content(ref):return ref["title"]+" "+" ".join(l["text"] for l in ref["lines"])
+            ranked=semantic_memory.rank(query,refs,content,limit=limit*3,offline=True)
+            result=[];counts={}
+            for score,_,ref,method in ranked:
+                eid=ref["episode_id"]
+                if counts.get(eid,0)>=2:continue
+                counts[eid]=counts.get(eid,0)+1
+                result.append({**ref,"relevance":round(score,3),"retrieval":method})
+                if len(result)>=limit:break
+            if result:return result
         with self.connect() as conn:
             if self.fts:
                 expression=" OR ".join('"'+t+'"' for t in terms)

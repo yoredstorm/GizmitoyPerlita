@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.20.0 · Memoria híbrida y posiciones.** Recuperación léxico-conceptual con encoder semántico local opcional (sin red), bitácora de posturas atribuidas y callbacks revisados por JEV en Estudio libre. No se cambian las fichas de personalidad automáticamente.
+
 **Versión 1.19.0 · Agenda flexible y pausas comerciales.** Pautas comerciales exactas y señalizadas, hasta dos por episodio en límites naturales de bloque. Duración objetivo y presupuesto de exploración acotado, sin alterar hechos obligatorios. Las promociones no alimentan la memoria narrativa.
 
 **Versión 1.18.0 · Orquestador modular.** Separación del reductor de estado y diario transaccional idempotente de publicaciones; validación de borradores y orden de la audiencia.
