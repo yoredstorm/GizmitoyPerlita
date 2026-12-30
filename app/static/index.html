@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#0c0d11">
+  <meta name="theme-color" content="#10131c">
   <title>Gizmito &amp; Perlita · Estudio</title>
-  <link rel="stylesheet" href="/styles.css?v=1.23.0">
-</head>
+  <link rel="stylesheet" href="/styles.css?v=1.23.1">
+<link rel="stylesheet" href="/workspace.css?v=1.23.1"></head>
 <body>
 <header class="masthead">
   <a href="#studio" class="brand" aria-label="Gizmito y Perlita Estudio">
@@ -17,10 +17,10 @@
     <span class="wordmark"><strong>Gizmito &amp; Perlita</strong><small>CABINA EN VIVO</small></span>
   </a>
   <nav aria-label="Secciones">
-    <button data-view="studio" class="nav-btn active" aria-current="page">Estudio</button>
-    <button data-view="characters" class="nav-btn">Personajes</button>
-    <button data-view="audience" class="nav-btn">Audiencia</button>
-    <button data-view="archive" class="nav-btn">Episodios</button>
+    <button data-view="studio" class="nav-btn active" aria-current="page"><svg viewbox="0 0 24 24" fill="none"><rect x="9" y="3" width="6" height="12" rx="3"></rect><path d="M5 11v1a7 7 0 0014 0v-1M12 19v3m-4 0h8"></path></svg><span>Estudio</span></button>
+    <button data-view="characters" class="nav-btn"><svg viewbox="0 0 24 24" fill="none"><circle cx="9" cy="8" r="3"></circle><path d="M3 20v-2a6 6 0 0112 0v2m1-15a3 3 0 010 6m2 2a5 5 0 013 5v2"></path></svg><span>Personajes</span></button>
+    <button data-view="audience" class="nav-btn"><svg viewbox="0 0 24 24" fill="none"><path d="M20 11a8 8 0 01-8 8H5l1-4a8 8 0 1114-4Z"></path><path d="M8 11h8m-8 3h5"></path></svg><span>Audiencia</span></button>
+    <button data-view="archive" class="nav-btn"><svg viewbox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="16" rx="2"></rect><path d="M3 5h18V2H3zM9 11h6"></path></svg><span>Episodios</span></button>
   </nav>
   <div class="mast-status">
     <span id="on-air-lamp" class="on-air-lamp">EN ESPERA</span>
@@ -32,14 +32,31 @@
   <div id="toast" role="status" class="toast" hidden></div>
   <section id="view-studio" class="view">
     <div class="page-head">
-      <div><p class="kicker">CABINA DE PRODUCCIÓN</p><h1>En el estudio.</h1><p class="lede">Prepara la pauta y dirige la conversación de los dos presentadores.</p></div>
+      <div><p class="kicker">WORKSPACE  /  GIZMITO &amp; PERLITA</p><h1>Estudio de podcast</h1><p class="lede">De la idea a la emisión, en una sola cabina.</p></div>
       <div class="head-actions"><span id="status" class="status-indicator"><span class="online-dot"></span>Sin episodio</span><button id="new" class="button outline" disabled>Nuevo episodio</button></div>
     </div>
-    <details id="setup-panel" class="setup-panel" open>
-      <summary><span><strong>Pauta del episodio</strong><small id="setup-caption">Define qué se conversará hoy</small></span><span class="chevron">⌄</span></summary>
+    <div class="workspace-nav" role="tablist" aria-label="Flujo del estudio">
+<button id="tab-prepare" type="button" role="tab" aria-selected="true" aria-controls="workspace-prepare" data-studio-tab="prepare" class="workspace-tab active"><span class="step-num">01</span><span><strong>Preparar</strong><small>Idea y pauta</small></span></button>
+<button id="tab-live" type="button" role="tab" aria-selected="false" aria-controls="workspace-live" tabindex="-1" data-studio-tab="live" class="workspace-tab"><span class="step-num">02</span><span><strong>Cabina</strong><small>Emisión y chat</small></span></button>
+<button id="tab-audio" type="button" role="tab" aria-selected="false" aria-controls="workspace-audio" tabindex="-1" data-studio-tab="audio" class="workspace-tab"><span class="step-num">03</span><span><strong>Mezcla</strong><small>Audio y servidor</small></span></button>
+<button id="tab-review" type="button" role="tab" aria-selected="false" aria-controls="workspace-review" tabindex="-1" data-studio-tab="review" class="workspace-tab"><span class="step-num">04</span><span><strong>Registro</strong><small>Evaluar y exportar</small></span></button>
+</div><div id="workspace-prepare" class="workspace-pane" role="tabpanel" aria-labelledby="tab-prepare" data-studio-panel="prepare"><section class="prep-hero" id="prep-hero">
+  <div class="prep-copy"><span class="eyebrow"><i class="status-pip"></i> STUDIO / PRODUCCIÓN CREATIVA</span><h2>Un tema. Dos voces.<br><em>Infinitas conversaciones.</em></h2><p>Define la historia y el carácter del programa. El motor se encarga de crear y dirigir el episodio.</p></div>
+  <div class="prep-hosts" aria-hidden="true"><div class="hero-portrait hero-g"><img src="/assets/Gizmito.png" alt=""><span>GIZMITO</span></div><div class="hero-portrait hero-p"><img src="/assets/Perlita.png" alt=""><span>PERLITA</span></div></div>
+</section><details id="setup-panel" class="setup-panel" open>
+      <summary><span><strong>Diseña el episodio</strong><small id="setup-caption">Define qué se conversará hoy</small></span><span class="chevron">⌄</span></summary>
       <form id="setup" class="setup-grid">
         <div class="setup-guide">
-          <div class="idea-workshop">
+          <div class="section-intro"><span class="mini-kicker">01 / CONTENIDO</span><h3>¿De qué vamos a hablar?</h3><p>Escribe una premisa breve o pega un relato completo.</p></div><label for="title">Título</label><input id="title" maxlength="140" value="Aventuras sobre ruedas" required>
+          <label for="guide" id="guide-label">Texto guía</label>
+          <textarea id="guide" rows="5" minlength="10" maxlength="12000" required>Gizmito disfruta viajar en moto con su papá. Hoy imaginaremos una aventura entre hermanos, hablando de lo que les gusta sentir durante un paseo y de viajar de forma segura.
+
+Perlita quiere saber cómo se prepara Gizmito antes de salir y qué le resulta divertido o un poco aterrador.
+
+Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llegar a casa y agradecer a los espectadores por acompañarlos.</textarea>
+          <p class="hint" id="guide-hint">Separa los apartados con líneas en blanco. Si tienes un cuento completo, elige Lectura íntegra o Podcast dialogado.</p>
+          <div id="source-advice" class="source-advice" hidden>¿Ya tienes una historia completa? Selecciona Lectura íntegra para conservar todos sus párrafos y el final, o Podcast dialogado para que ambos la comenten.</div>
+        <details class="control-disclosure"><summary><span><strong>Taller de ideas con IA</strong><small>Opcional · crear una idea o generar un relato</small></span><span aria-hidden="true" class="disclosure-plus">+</span></summary><div class="disclosure-body"><div class="idea-workshop">
             <p class="kicker">TALLER DE IDEA</p>
             <p class="hint">Propón una idea, genera la historia o pauta y luego prepara el guion. En IA real cada paso consume tokens. Las voces se generan después de aprobar.</p>
             <label for="idea-premise">Idea del episodio</label>
@@ -50,47 +67,23 @@
             </div>
             <p id="idea-status" class="hint" role="status"></p>
           </div>
-          <label for="title">Título</label><input id="title" maxlength="140" value="Aventuras sobre ruedas" required>
-          <label for="guide" id="guide-label">Texto guía</label>
-          <textarea id="guide" rows="5" minlength="10" maxlength="12000" required>Gizmito disfruta viajar en moto con su papá. Hoy imaginaremos una aventura entre hermanos, hablando de lo que les gusta sentir durante un paseo y de viajar de forma segura.
-
-Perlita quiere saber cómo se prepara Gizmito antes de salir y qué le resulta divertido o un poco aterrador.
-
-Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llegar a casa y agradecer a los espectadores por acompañarlos.</textarea>
-          <p class="hint" id="guide-hint">Separa los apartados con líneas en blanco. Si tienes un cuento completo, elige Lectura íntegra o Podcast dialogado.</p>
-          <div id="source-advice" class="source-advice" hidden>¿Ya tienes una historia completa? Selecciona Lectura íntegra para conservar todos sus párrafos y el final, o Podcast dialogado para que ambos la comenten.</div>
-        </div>
+          </div></details></div>
         <div class="setup-options">
-          <label for="mode">Conversación</label>
+          <section class="setup-section format-card"><span class="mini-kicker">02 / FORMATO</span><div class="section-intro"><h3>Formato de conversación</h3><p>Elige el género, el material y la libertad creativa.</p></div><label for="source-mode">Tipo de episodio</label>
+          <select id="source-mode"><option value="guide">Pauta libre · conversar sobre un tema</option><option value="story_read">Lectura íntegra · respetar cada palabra</option><option value="story_adapt">Relato adaptado · narrador fijo</option><option value="podcast" selected>Podcast dialogado · guion previo</option></select>
+          <div id="source-kind-option" hidden><label for="source-kind">Tipo de material</label><select id="source-kind"><option value="topic">Tema general / opinión</option><option value="story">Historia o relato de ficción</option><option value="factual">Actualidad / tema factual</option></select></div>
+          <label for="genre">Género</label>
+          <select id="genre"><option value="casual">Podcast casual</option><option value="horror">Historias de terror</option><option value="comedy">Comedia</option><option value="debate">Debate</option><option value="storytelling">Cuentacuentos</option><option value="audience">Preguntas del público</option></select>
+          <label for="mode">Motor de generación</label>
           <select id="mode" disabled><option value="live">DeepSeek + JEV · IA real</option><option value="demo">Ensayo técnico · sin IA</option></select>
           <p id="mode-note" class="mode-note" role="status">Comprobando conexión con los proveedores…</p>
-          <label for="source-mode">Cómo usar el texto</label>
-          <select id="source-mode"><option value="guide">Pauta libre · conversar sobre un tema</option><option value="story_read">Lectura íntegra · respetar cada palabra</option><option value="story_adapt">Relato adaptado · narrador fijo</option><option value="podcast">Podcast dialogado · guion previo</option></select>
-          <div id="narrator-option" hidden><label for="narrator" id="narrator-label">Narrador principal</label><select id="narrator"><option value="gizmito">Gizmito · Perlita reacciona</option><option value="perlita">Perlita · Gizmito reacciona</option></select></div>
-          <div id="source-kind-option" hidden><label for="source-kind">Tipo de material</label><select id="source-kind"><option value="topic">Tema general / opinión</option><option value="story">Historia o relato de ficción</option><option value="factual">Actualidad / tema factual</option></select></div>
-          <p class="hint" id="source-mode-hint">El género define la actuación, no si se lee el texto completo.</p>
-          <label for="genre">Género del programa</label>
-          <select id="genre"><option value="casual">Podcast casual</option><option value="horror">Historias de terror</option><option value="comedy">Comedia</option><option value="debate">Debate</option><option value="storytelling">Cuentacuentos</option><option value="audience">Preguntas del público</option></select>
-          <label class="switch-line" for="dynamic-create"><input type="checkbox" id="dynamic-create" checked><span>Conversación dinámica<small>Interrupciones, reacciones y pausas. Las reacciones habladas usan créditos adicionales.</small></span></label>
-          <div id="turns-option"><label for="turns-per-beat">Turnos por apartado</label><select id="turns-per-beat"><option value="2">2 · ágil</option><option value="3" selected>3 · equilibrado</option><option value="4">4 · detallado</option><option value="5">5 · extenso</option><option value="6">6 · muy extenso</option></select></div>
+          <details class="control-disclosure format-details"><summary><span><strong>Formato y ritmo</strong><small>Conductor, libertad y extensión del guion</small></span><span class="disclosure-plus" aria-hidden="true">+</span></summary><div class="disclosure-body"><div id="narrator-option" hidden><label for="narrator" id="narrator-label">Narrador principal</label><select id="narrator"><option value="gizmito">Gizmito · Perlita reacciona</option><option value="perlita">Perlita · Gizmito reacciona</option></select></div>
           <div id="podcast-execution-option" hidden><label for="podcast-execution">Libertad de la conversación</label><select id="podcast-execution"><option value="organic" selected>Estudio libre · conversación sobre una agenda</option><option value="autonomous">Podcast autónomo · adaptación de guion</option><option value="scripted">Guion fijo · reproducir lo aprobado</option></select><p class="hint" id="execution-hint"></p></div>
           <div id="podcast-rhythm-option" hidden><label for="podcast-rhythm">Ritmo del guion</label><select id="podcast-rhythm"><option value="classic">Clásico · 2 intervenciones por bloque</option><option value="dynamic" selected>Ágil · 4 réplicas por bloque</option><option value="extended">Extendido · 6 réplicas por bloque</option></select><p class="hint" id="rhythm-hint">Apertura y cierre: 2 intervenciones. Los bloques extensos se preparan por lotes.</p></div>
-          <div id="agenda-options" hidden>
-            <label for="target-minutes">Duración objetivo aproximada (minutos, opcional)</label><input type="number" id="target-minutes" min="2" max="60" placeholder="Sin objetivo">
-            <label for="extra-exchanges">Exploraciones adicionales</label><input type="number" id="extra-exchanges" min="0" max="4" value="0">
-            <p class="hint">El objetivo ayuda a planificar hasta cuatro intercambios extra, no garantiza la duración.</p>
-            <details><summary>Pautas comerciales (hasta 2)</summary>
-              <div id="promotion-fields"></div><button type="button" id="add-promotion">Añadir pausa comercial</button>
-              <p class="hint">Texto, beneficios y llamada a la acción autorizados por el operador. Se indica que es publicidad y se vuelve al tema.</p>
-            </details>
-          </div>
-          <label for="voice-direction">Actuación vocal</label><select id="voice-direction"><option value="expressive" selected>Expresiva · modelo configurado</option><option value="classic">Clásica · voz habitual</option></select>
-          <label class="switch-line" for="audio-create"><input type="checkbox" id="audio-create"><span>Generar voces con ElevenLabs<small>Consume créditos de audio.</small></span></label>
-          <label class="switch-line" for="autonomous-studio"><input type="checkbox" id="autonomous-studio" checked><span>Estudio autónomo · piloto<small>Memoria compartida, rutas de intercambio y ramas moderadas del público. Aprueba automáticamente únicamente una pauta validada; si JEV no la valida, requiere revisión.</small></span></label>
-          <label class="switch-line" for="audience-intelligence"><input type="checkbox" id="audience-intelligence" checked><span>Inteligencia de audiencia<small>Prioridad por pertinencia, preguntas y equidad entre espectadores; cola limitada y moderación antes de responder.</small></span></label>
-          <label class="switch-line" for="natural-turntaking"><input type="checkbox" id="natural-turntaking" checked><span>Turnos naturales · palabra flexible<small>En Estudio libre: réplicas con contenido, entradas anticipadas con audio conversacional y posibilidad de conservar la palabra en intercambios sin hechos nuevos.</small></span></label>
-          <label class="switch-line" for="conversational-audio"><input type="checkbox" id="conversational-audio" checked><span>Audio conversacional · toma conjunta<small>En Estudio libre con voces expresivas y reserva: mezcla reacciones breves y sintetiza dos intervenciones compatibles juntas. Si no es posible, conserva la voz individual.</small></span></label>
-          <label class="switch-line" for="fluid-create"><input type="checkbox" id="fluid-create" checked><span>Dirección conversacional fluida<small>Intenciones, estado emocional y cesión de palabra.</small></span></label>
+          <div id="turns-option"><label for="turns-per-beat">Turnos por apartado</label><select id="turns-per-beat"><option value="2">2 · ágil</option><option value="3" selected>3 · equilibrado</option><option value="4">4 · detallado</option><option value="5">5 · extenso</option><option value="6">6 · muy extenso</option></select></div>
+          <p class="hint" id="source-mode-hint">El género define la actuación, no si se lee el texto completo.</p>
+          </div></details><div class="quick-voice"><label class="switch-line" for="audio-create"><input type="checkbox" id="audio-create"><span>Generar voces con ElevenLabs<small>Consume créditos de audio.</small></span></label>
+          </div></section><details class="control-disclosure"><summary><span><strong>Voces y ambientación</strong><small>ElevenLabs, efectos, interpretación y público simulado</small></span><span aria-hidden="true" class="disclosure-plus">+</span></summary><div class="disclosure-body"><label for="voice-direction">Actuación vocal</label><select id="voice-direction"><option value="expressive" selected>Expresiva · modelo configurado</option><option value="classic">Clásica · voz habitual</option></select>
           <label class="switch-line" for="sound-create"><input type="checkbox" id="sound-create" checked><span>Dirección sonora inteligente<small>160 sonidos locales. Efectos y murmullo de público simulado bajo las voces, continuidad y mezcla automática.</small></span></label>
           <div id="audience-production-option">
             <label for="audience-mode">Producción de cabina</label>
@@ -103,10 +96,24 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
             <p class="hint" id="audience-production-hint">Murmullo, aplausos y reacciones simuladas; no representan a espectadores reales.</p>
           </div>
           <label for="sound-level">Presencia sonora <span id="sound-level-value">100%</span></label><input type="range" id="sound-level" min="0" max="100" value="100" aria-label="Presencia sonora en emisión y exportación">
+          </div></details><details class="control-disclosure"><summary><span><strong>Dirección avanzada</strong><small>Autonomía, memoria, turnos y ritmo de exploración</small></span><span aria-hidden="true" class="disclosure-plus">+</span></summary><div class="disclosure-body"><label class="switch-line" for="autonomous-studio"><input type="checkbox" id="autonomous-studio" checked><span>Estudio autónomo · piloto<small>Memoria compartida, rutas de intercambio y ramas moderadas del público. Aprueba automáticamente únicamente una pauta validada; si JEV no la valida, requiere revisión.</small></span></label>
+          <label class="switch-line" for="audience-intelligence"><input type="checkbox" id="audience-intelligence" checked><span>Inteligencia de audiencia<small>Prioridad por pertinencia, preguntas y equidad entre espectadores; cola limitada y moderación antes de responder.</small></span></label>
+          <label class="switch-line" for="dynamic-create"><input type="checkbox" id="dynamic-create" checked><span>Conversación dinámica<small>Interrupciones, reacciones y pausas. Las reacciones habladas usan créditos adicionales.</small></span></label>
+          <label class="switch-line" for="natural-turntaking"><input type="checkbox" id="natural-turntaking" checked><span>Turnos naturales · palabra flexible<small>En Estudio libre: réplicas con contenido, entradas anticipadas con audio conversacional y posibilidad de conservar la palabra en intercambios sin hechos nuevos.</small></span></label>
+          <label class="switch-line" for="conversational-audio"><input type="checkbox" id="conversational-audio" checked><span>Audio conversacional · toma conjunta<small>En Estudio libre con voces expresivas y reserva: mezcla reacciones breves y sintetiza dos intervenciones compatibles juntas. Si no es posible, conserva la voz individual.</small></span></label>
+          <label class="switch-line" for="fluid-create"><input type="checkbox" id="fluid-create" checked><span>Dirección conversacional fluida<small>Intenciones, estado emocional y cesión de palabra.</small></span></label>
           <label class="switch-line" for="memory-create"><input type="checkbox" id="memory-create" checked><span>Memoria entre episodios y aprendizaje editorial<small>Recupera conversaciones relacionadas y adapta el ritmo. No usa comentarios privados como recuerdos del programa.</small></span></label>
-          <button type="submit" id="create" class="button primary">Preparar episodio <span aria-hidden="true">→</span></button>
-        </div>
-      </form>
+          <div id="agenda-options" hidden>
+            <label for="target-minutes">Duración objetivo aproximada (minutos, opcional)</label><input type="number" id="target-minutes" min="2" max="60" placeholder="Sin objetivo">
+            <label for="extra-exchanges">Exploraciones adicionales</label><input type="number" id="extra-exchanges" min="0" max="4" value="0">
+            <p class="hint">El objetivo ayuda a planificar hasta cuatro intercambios extra, no garantiza la duración.</p>
+            </div>
+          </div></details><details id="promotion-panel" class="control-disclosure"><summary><span><strong>Pausas comerciales</strong><small>Opcional · hasta dos anuncios durante el episodio</small></span><span class="disclosure-plus" aria-hidden="true">+</span></summary><div class="disclosure-body"><div id="promotion-fields"></div><button type="button" id="add-promotion">Añadir pausa comercial</button>
+              <p class="hint">Texto, beneficios y llamada a la acción autorizados por el operador. Se indica que es publicidad y se vuelve al tema.</p>
+            </div></details>
+          </div>
+      <div class="setup-actions"><div><strong>Listos para grabar</strong><p class="hint">Revisa el formato. La voz solo se genera cuando la activas.</p></div><button type="submit" id="create" class="button primary">Preparar episodio <span aria-hidden="true">→</span></button>
+        </div></form>
     </details>
 
     <details id="plan-panel" class="paper plan-panel" hidden open>
@@ -119,29 +126,22 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
       <div class="plan-actions"><button id="plan-use-ai" type="button" class="button primary" hidden>Rehacer esta pauta con IA</button><button id="plan-refine-btn" type="button" class="button outline">Afinar guion</button><button id="plan-regenerate" type="button" class="button outline">Regenerar guion</button><button id="plan-review-btn" type="button" class="button outline" hidden>Revisar con JEV</button><button id="plan-save" type="button" class="button outline" disabled>Guardar y revisar</button><button id="plan-approve" type="button" class="button primary">Aprobar guion</button></div>
     </details>
 
-    <div class="studio-layout">
-      <aside class="paper rundown"><div class="section-head"><div><p class="kicker">PROGRAMA</p><h2 id="rundown-title">Escaleta</h2></div><span class="count" id="progress-label">0 / 0</span></div>
-        <div class="progress-track"><div id="progress-fill"></div></div>
-        <div id="story-progress" class="story-progress" hidden></div>
-        <details class="program-evaluation"><summary>Diagnóstico del motor</summary><button type="button" id="refresh-diagnostics">Actualizar métricas</button><pre id="engine-diagnostics" class="hint" style="white-space:pre-wrap">Prepara un episodio.</pre></details>
-        <div id="beats" class="beats"><p class="empty">Los apartados aparecerán al preparar un episodio.</p></div>
-      </aside>
-      <section class="broadcast" aria-label="Cabina de audio">
+    </div><div id="workspace-live" class="workspace-pane" role="tabpanel" aria-labelledby="tab-live" data-studio-panel="live" hidden=""><div class="studio-layout live-layout"><section class="broadcast studio-stage" aria-label="Cabina de audio">
         <div class="stage-top"><span id="mode-badge" class="stage-label"><span class="record-dot"></span>ENSAYO</span><span id="episode-time" class="stage-label">00:00 de audio</span></div>
-        <div class="episode-heading"><p>AHORA EN CABINA</p><h2 id="episode-title">Gizmito &amp; Perlita</h2></div>
+        <div class="episode-heading"><span class="stage-flag"><span class="mini-pulse"></span> STUDIO A</span><p>AHORA EN CABINA</p><h2 id="episode-title">Gizmito &amp; Perlita</h2></div>
         <div class="hosts">
-          <article class="host host-g" id="host-gizmito"><div class="host-lights"><span></span><span></span><span></span></div><div class="host-monogram"><img src="/assets/Gizmito.png" alt="Gizmito" width="160" height="160"></div><div class="host-label"><h3>Gizmito</h3><span id="emotion-gizmito">En espera</span></div><div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
-          <article class="host host-p" id="host-perlita"><div class="host-lights"><span></span><span></span><span></span></div><div class="host-monogram"><img src="/assets/Perlita.png" alt="Perlita" width="160" height="160"></div><div class="host-label"><h3>Perlita</h3><span id="emotion-perlita">En espera</span></div><div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></article>
+          <article class="host host-g" id="host-gizmito"><span class="host-role">PRESENTADOR / 01</span><div class="host-lights"><span></span><span></span><span></span></div><div class="host-monogram"><img src="/assets/Gizmito.png" alt="Gizmito" width="160" height="160"></div><div class="host-label"><h3>Gizmito</h3><span id="emotion-gizmito">En espera</span></div><div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="mic-symbol" aria-hidden="true"><svg viewbox="0 0 32 40" fill="none"><rect x="11" y="3" width="10" height="23" rx="5" stroke="currentColor" stroke-width="2"></rect><path d="M7 19v3a9 9 0 0018 0v-3M16 31v6M10 37h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path><path d="M13 9h6M13 13h6M13 17h6" stroke="currentColor" stroke-width="1.3"></path></svg></div></article>
+          <article class="host host-p" id="host-perlita"><span class="host-role">PRESENTADORA / 02</span><div class="host-lights"><span></span><span></span><span></span></div><div class="host-monogram"><img src="/assets/Perlita.png" alt="Perlita" width="160" height="160"></div><div class="host-label"><h3>Perlita</h3><span id="emotion-perlita">En espera</span></div><div class="meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="mic-symbol" aria-hidden="true"><svg viewbox="0 0 32 40" fill="none"><rect x="11" y="3" width="10" height="23" rx="5" stroke="currentColor" stroke-width="2"></rect><path d="M7 19v3a9 9 0 0018 0v-3M16 31v6M10 37h12" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path><path d="M13 9h6M13 13h6M13 17h6" stroke="currentColor" stroke-width="1.3"></path></svg></div></article>
         </div>
         <div class="current-line" id="current-line"><span>La cabina está lista.</span><p>Prepara el episodio para escuchar o leer la conversación.</p></div>
-        <div class="transport">
+        <div class="transport" aria-label="Controles de emisión">
           <button id="play" class="button play-main" disabled>▶ Automático</button>
           <button id="step" class="button transport-button" disabled>Siguiente turno <span aria-hidden="true">→</span></button>
           <label for="speed" class="transport-select">Ritmo<select id="speed"><option value="normal">Natural</option><option value="fast">Rápido</option></select></label>
           <label class="transport-toggle" for="audio-toggle"><input id="audio-toggle" type="checkbox" disabled><span>Voces</span></label>
           <label class="transport-toggle" for="prefetch-toggle"><input id="prefetch-toggle" type="checkbox" checked disabled><span>Anticipar</span></label>
         </div>
-        <div class="buffer-monitor" aria-live="polite">
+        <div class="stage-shortcuts"><button type="button" class="button outline small-button" id="jump-live-chat">Ir al chat</button><button type="button" class="button outline small-button" data-workspace-jump="audio">Abrir mezcla</button></div><div class="buffer-monitor" aria-live="polite">
           <div class="buffer-main"><span id="buffer-dot" class="buffer-dot"></span><div><span id="buffer-heading">PRÓXIMA INTERVENCIÓN</span><strong id="buffer-state">En espera</strong><span id="buffer-work" hidden></span><span id="buffer-chat" hidden></span></div></div>
           <div class="buffer-metric"><span>Turnos anticipados</span><strong id="metric-prefetch">0</strong></div>
           <div class="buffer-metric"><span>Objetivo de reserva</span><strong id="metric-reserve-target">40 s</strong></div>
@@ -149,20 +149,19 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <div class="buffer-metric"><span>Pausa media</span><strong id="metric-gap-avg">—</strong></div>
         </div>
         <div class="audio-strip"><span id="audio-label">Sin audio seleccionado</span><audio id="audio-player" controls preload="none" aria-label="Reproductor del podcast"></audio><div id="scene-controls" class="scene-controls" hidden><button class="button transport-button" type="button" id="scene-play">▶ Escena</button><progress id="scene-position" max="1" value="0" aria-label="Progreso de la escena"></progress><span id="scene-clock">00:00</span></div></div>
-        <details class="audio-mixer"><summary>Mezclador y biblioteca sonora</summary>
-          <div class="mixer-lanes"><label for="mix-gizmito"><span>Gizmito <output id="mix-value-gizmito">100%</output></span><input id="mix-gizmito" type="range" min="0" max="100" value="100"></label><label for="mix-perlita"><span>Perlita <output id="mix-value-perlita">100%</output></span><input id="mix-perlita" type="range" min="0" max="100" value="100"></label><label for="mix-effects"><span>Efectos <output id="mix-value-effects">100%</output></span><input id="mix-effects" type="range" min="0" max="200" value="100"></label><label for="mix-ambience"><span>Ambiente <output id="mix-value-ambience">100%</output></span><input id="mix-ambience" type="range" min="0" max="150" value="100"></label></div>
-          <div class="sfx-library"><select id="sfx-category" aria-label="Categoría de efecto"></select><select id="sfx-variant" aria-label="Variante de efecto"></select><button id="sfx-preview" type="button" class="button transport-button">Escuchar</button><span id="sfx-count"></span></div>
-          <audio id="sfx-audio" preload="none" hidden></audio>
-        </details>
-        <details class="audio-mixer"><summary>Emisión de audio desde el servidor</summary>
-          <p class="server-note">Continúa aunque cierres el estudio. Primero prepara una reserva de voz.</p>
-          <div class="sfx-library"><input type="datetime-local" id="server-schedule" aria-label="Programar fecha y hora"><button class="button transport-button" id="server-start" type="button">Iniciar / programar</button><button class="button transport-button" id="server-pause" type="button" disabled>Pausar emisión</button></div>
-          <div class="sfx-library"><span id="server-state">Sin emisión</span><button class="button transport-button" id="server-listen" type="button" disabled>Escuchar en directo</button></div>
-          <audio id="server-player" controls preload="none" hidden></audio>
-        </details>
         <div class="scene-status"><span id="scene-mode">Conversación clásica</span><strong id="scene-now">Sin escena</strong><span><b id="metric-scenes">0</b> interacciones</span></div>
         <div class="sound-monitor"><span id="sound-live">Dirección sonora en espera</span><span><b id="metric-sounds">0</b> efectos preparados</span></div>
-        <section class="audio-monitor-panel" id="audio-monitor" aria-label="Monitor multipista de audio">
+        </section>
+      <div class="live-sidebar"><aside class="paper live-chat" id="live-chat"><div class="section-head"><div><p class="kicker">AUDIENCIA EN VIVO</p><h2>Conversación con el público</h2></div><span class="count" id="chat-count">0 pendientes</span></div>
+        <form id="comment-form"><div class="chat-fields"><label for="comment-name">Espectador<input id="comment-name" maxlength="50" placeholder="Carlos" required></label><label for="comment-text">Mensaje<textarea id="comment-text" rows="2" maxlength="500" placeholder="¿Gizmito tiene licencia?" required></textarea></label></div><button type="submit" class="button primary" id="send-comment" disabled>Enviar comentario</button></form>
+        <div id="comments" class="comments"><p class="empty">Los mensajes llegarán aquí.</p></div>
+      </aside>
+    <aside class="paper rundown"><div class="section-head"><div><p class="kicker">PROGRAMA</p><h2 id="rundown-title">Escaleta</h2></div><span class="count" id="progress-label">0 / 0</span></div>
+        <div class="progress-track"><div id="progress-fill"></div></div>
+        <div id="story-progress" class="story-progress" hidden></div>
+        <div id="beats" class="beats"><p class="empty">Los apartados aparecerán al preparar un episodio.</p></div>
+      </aside>
+      </div></div></div><div id="workspace-audio" class="workspace-pane" role="tabpanel" aria-labelledby="tab-audio" data-studio-panel="audio" hidden=""><div class="workspace-heading"><div><span class="mini-kicker">CONTROL ROOM</span><h2>Mezcla y emisión</h2><p>Supervisa voces, ambiente, efectos y reproducción desde servidor.</p></div><button type="button" class="button outline" data-workspace-jump="live">Volver a cabina</button></div><div class="console-layout"><section class="paper console-monitor"><div class="section-head"><div><p class="kicker">SEÑAL DE AUDIO</p><h2>Monitor multipista</h2><p class="hint">Formas de onda y niveles del turno activo. Los niveles reflejan audio local decodificado.</p></div></div><section class="audio-monitor-panel" id="audio-monitor" aria-label="Monitor multipista de audio">
           <div class="audio-monitor-head"><strong data-monitor="title">Monitor multipista</strong><span data-monitor="time">—</span></div>
           <p class="audio-muted" data-monitor="mode">Las formas de onda aparecen cuando se carga un turno de audio local.</p>
           <div class="wave-rows">
@@ -176,18 +175,39 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
           <div class="audio-cues" data-monitor="cues"></div>
           <div class="audio-history" data-monitor="history"></div>
         </section>
-      </section>
-      <aside class="paper live-chat"><div class="section-head"><div><p class="kicker">AUDIENCIA EN VIVO</p><h2>Chat simulado</h2></div><span class="count" id="chat-count">0 pendientes</span></div>
-        <form id="comment-form"><div class="chat-fields"><label for="comment-name">Espectador<input id="comment-name" maxlength="50" placeholder="Carlos" required></label><label for="comment-text">Mensaje<textarea id="comment-text" rows="2" maxlength="500" placeholder="¿Gizmito tiene licencia?" required></textarea></label></div><button type="submit" class="button primary" id="send-comment" disabled>Enviar comentario <span aria-hidden="true">↗</span></button></form>
-        <div id="comments" class="comments"><p class="empty">Los mensajes llegarán aquí.</p></div>
-      </aside>
-    </div>
-    <section class="stat-strip" aria-label="Métricas de sesión">
+      </section><div class="console-stack"><details class="audio-mixer console-card" open=""><summary>Mezclador y biblioteca sonora</summary>
+          <div class="mixer-lanes"><label for="mix-gizmito"><span>Gizmito <output id="mix-value-gizmito">100%</output></span><input id="mix-gizmito" type="range" min="0" max="100" value="100"></label><label for="mix-perlita"><span>Perlita <output id="mix-value-perlita">100%</output></span><input id="mix-perlita" type="range" min="0" max="100" value="100"></label><label for="mix-effects"><span>Efectos <output id="mix-value-effects">100%</output></span><input id="mix-effects" type="range" min="0" max="200" value="100"></label><label for="mix-ambience"><span>Ambiente <output id="mix-value-ambience">100%</output></span><input id="mix-ambience" type="range" min="0" max="150" value="100"></label></div>
+          <div class="sfx-library"><select id="sfx-category" aria-label="Categoría de efecto"></select><select id="sfx-variant" aria-label="Variante de efecto"></select><button id="sfx-preview" type="button" class="button transport-button">Escuchar</button><span id="sfx-count"></span></div>
+          <audio id="sfx-audio" preload="none" hidden></audio>
+        </details>
+        <details class="audio-mixer console-card" open=""><summary>Emisión de audio desde el servidor</summary>
+          <p class="server-note">Continúa aunque cierres el estudio. Primero prepara una reserva de voz.</p>
+          <div class="sfx-library"><input type="datetime-local" id="server-schedule" aria-label="Programar fecha y hora"><button class="button transport-button" id="server-start" type="button">Iniciar / programar</button><button class="button transport-button" id="server-pause" type="button" disabled>Pausar emisión</button></div>
+          <div class="sfx-library"><span id="server-state">Sin emisión</span><button class="button transport-button" id="server-listen" type="button" disabled>Escuchar en directo</button></div>
+          <audio id="server-player" controls preload="none" hidden></audio>
+        </details>
+        </div></div></div><div id="workspace-review" class="workspace-pane" role="tabpanel" aria-labelledby="tab-review" data-studio-panel="review" hidden=""><div class="workspace-heading"><div><span class="mini-kicker">POSTPRODUCCIÓN</span><h2>Registro del programa</h2><p>Revisa cada intervención, exporta el audio y valida la calidad del episodio.</p></div><button type="button" class="button outline" data-workspace-jump="live">Volver a cabina</button><button id="reopen-activity" type="button" class="button outline" disabled>Actividad de preparación</button></div><section class="stat-strip" aria-label="Métricas de sesión">
       <div><span>Intervenciones</span><strong id="metric-turns">0</strong></div><div><span>Chat atendido</span><strong id="metric-answered">0</strong></div><div><span>Recuerdos usados</span><strong id="metric-recall">0</strong></div><div><span>Audios</span><strong id="metric-audio">0</strong></div><div><span>Reproducidos</span><strong id="metric-airing">0</strong></div><div><span>Tokens Novita</span><strong id="metric-novita">0</strong></div><div><span>Tokens JEV</span><strong id="metric-jev">0</strong></div>
     </section>
-    <section id="relationship-state" class="paper relationship-panel" hidden aria-label="Dinámica entre hermanos"></section>
+    <details class="paper diagnostic-panel"><summary>Dirección narrativa y métricas de autonomía</summary><div id="agenda-metrics" class="story-progress"></div></details><div class="journal-layout">
+      <section class="paper transcript-panel">
+        <div class="section-head"><div><p class="kicker">REGISTRO</p><h2>Conversación</h2></div><button id="export" class="button outline small-button" disabled>Exportar JSON</button></div>
+        <div id="transcript" class="transcript" role="log" aria-live="polite"><p class="empty">Aún no hay intervenciones.</p></div>
+      </section>
+      <section class="paper inspector"><div class="section-head"><div><p class="kicker">DIRECCIÓN</p><h2>Inspector de actuación</h2></div><button id="copy" class="button outline small-button" disabled>Copiar JSON</button></div>
+        <label for="turn-select">Intervención</label><select id="turn-select" disabled><option>Sin intervenciones</option></select>
+        <div id="signal-cards" class="signals"><p class="empty">Selecciona un turno para ver sus señales.</p></div>
+        <div id="editorial-turn-feedback" class="editorial-turn-feedback" hidden></div>
+        <div id="story-source" class="story-source" hidden></div>
+        <div id="timeline" class="timeline-panel" hidden></div>
+        <div class="inspector-actions"><button id="play-turn" class="button outline" disabled>▶ Audio del turno</button><button id="alignment" class="button outline" disabled>Ver tiempos</button></div>
+        <details class="control-disclosure"><summary><span><strong>Contrato técnico JSON</strong><small>Payload completo del turno seleccionado</small></span><span aria-hidden="true" class="disclosure-plus">+</span></summary><div class="disclosure-body"><div class="json-head"><span id="json-label">CONTRATO JSON</span><span id="turn-label">—</span></div><pre id="json" tabindex="0">Selecciona una intervención.</pre>
+      </div></details></section>
+    </div>
+  <section id="relationship-state" class="paper relationship-panel" hidden aria-label="Dinámica entre hermanos"></section>
     <section id="narrative-progress" class="paper relationship-panel" hidden aria-label="Continuidad narrativa"></section>
-    <section id="episode-delivery" class="paper episode-delivery" hidden aria-label="Episodio terminado">
+    <details class="paper diagnostic-panel"><summary>Diagnóstico del motor</summary><button type="button" id="refresh-diagnostics">Actualizar métricas</button><pre id="engine-diagnostics" class="hint" style="white-space:pre-wrap">Prepara un episodio.</pre></details>
+        <section id="episode-delivery" class="paper episode-delivery" hidden aria-label="Episodio terminado">
       <div class="section-head"><div><p class="kicker">PRODUCCIÓN</p><h2>Episodio terminado</h2><p class="hint" id="delivery-status"></p></div></div>
       <div class="delivery-actions">
         <button id="download-txt" type="button" class="button outline">Descargar diálogo TXT</button>
@@ -202,25 +222,10 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
       <details><summary>Calidad acústica de audio guardado</summary><button type="button" id="audio-quality-run">Analizar siguientes 12 turnos</button><pre id="audio-quality-report" class="hint" style="white-space:pre-wrap">Sin análisis todavía.</pre></details>
       <div id="post-evaluation" class="program-evaluation" aria-live="polite"></div>
     </section>
-    <div class="journal-layout">
-      <section class="paper transcript-panel">
-        <div class="section-head"><div><p class="kicker">REGISTRO</p><h2>Conversación</h2></div><button id="export" class="button outline small-button" disabled>Exportar JSON</button></div>
-        <div id="transcript" class="transcript" role="log" aria-live="polite"><p class="empty">Aún no hay intervenciones.</p></div>
-      </section>
-      <section class="paper inspector"><div class="section-head"><div><p class="kicker">DIRECCIÓN</p><h2>Inspector de actuación</h2></div><button id="copy" class="button outline small-button" disabled>Copiar JSON</button></div>
-        <label for="turn-select">Intervención</label><select id="turn-select" disabled><option>Sin intervenciones</option></select>
-        <div id="signal-cards" class="signals"><p class="empty">Selecciona un turno para ver sus señales.</p></div>
-        <div id="editorial-turn-feedback" class="editorial-turn-feedback" hidden></div>
-        <div id="story-source" class="story-source" hidden></div>
-        <div id="timeline" class="timeline-panel" hidden></div>
-        <div class="inspector-actions"><button id="play-turn" class="button outline" disabled>▶ Audio del turno</button><button id="alignment" class="button outline" disabled>Ver tiempos</button></div>
-        <div class="json-head"><span id="json-label">CONTRATO JSON</span><span id="turn-label">—</span></div><pre id="json" tabindex="0">Selecciona una intervención.</pre>
-      </section>
-    </div>
-  </section>
+    </div></section>
   <section id="view-characters" class="view" hidden>
     <div class="page-head"><div><p class="kicker">DIRECCIÓN ARTÍSTICA</p><h1>Los personajes.</h1><p class="lede">Edita su identidad, personalidad y voz. Guarda los cambios para aplicarlos a la próxima intervención generada por IA o prepara una nueva pauta.</p></div></div>
-    <section class="paper" id="dialogue-audition">
+    <div class="profile-picker" role="group" aria-label="Elegir personaje"><button type="button" data-profile-focus="gizmito" aria-pressed="true"><img src="/assets/Gizmito.png" alt="">Gizmito</button><button type="button" data-profile-focus="perlita" aria-pressed="false"><img src="/assets/Perlita.png" alt="">Perlita</button><button type="button" data-profile-focus="both" aria-pressed="false">Comparar ambos</button></div><details class="paper control-disclosure audition-disclosure"><summary><span><strong>Laboratorio de interpretación A/B</strong><small>Comparar voces separadas y una toma conjunta</small></span><span aria-hidden="true" class="disclosure-plus">+</span></summary><div class="disclosure-body"><section class="paper" id="dialogue-audition">
       <div class="section-head"><h2>Comparar interpretación A/B</h2></div>
       <p class="hint">Mismo diálogo de cuatro intervenciones, mismas voces guardadas y modelo expresivo. Cada botón consume créditos; compara de oído el ritmo y las reacciones.</p>
       <div class="profile-buttons"><button id="audition-single" type="button" class="button outline">A · Voces separadas</button><button id="audition-joint" type="button" class="button primary">B · Diálogo conjunto</button></div>
@@ -228,10 +233,10 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
       <audio id="audition-audio-single" aria-label="A · Voces separadas" class="profile-preview-audio" controls hidden></audio>
       <audio id="audition-audio-joint" aria-label="B · Diálogo conjunto" class="profile-preview-audio" controls hidden></audio>
     </section>
-    <div class="profile-grid" id="profiles"><p class="empty">Cargando fichas...</p></div>
+    </div></details><div class="profile-grid" id="profiles"><p class="empty">Cargando fichas...</p></div>
   </section>
   <section id="view-audience" class="view" hidden>
-    <div class="page-head"><div><p class="kicker">MEMORIA DEL PROGRAMA</p><h1>La audiencia.</h1><p class="lede">Cada presentador conserva sus propias respuestas a las personas que regresan.</p></div><label class="inline-control" for="audience-mode">Memoria<select id="audience-mode"><option value="live">IA real</option><option value="demo">Demostración</option></select></label></div>
+    <div class="page-head"><div><p class="kicker">MEMORIA DEL PROGRAMA</p><h1>La audiencia.</h1><p class="lede">Cada presentador conserva sus propias respuestas a las personas que regresan.</p></div><label class="inline-control" for="audience-memory-mode">Memoria<select id="audience-memory-mode"><option value="live">IA real</option><option value="demo">Demostración</option></select></label></div>
     <div class="audience-layout">
       <section class="paper"><div class="section-head"><h2>Espectadores</h2><span id="viewer-count" class="count">0 espectadores</span></div><input id="viewer-search" type="search" placeholder="Buscar por nombre"><div id="viewers" class="viewer-list"><p class="empty">No hay recuerdos todavía.</p></div><p class="hint">En la simulación el identificador es el nombre normalizado. Los recuerdos de demo e IA real se mantienen separados.</p></section>
       <section class="paper audience-detail"><div class="section-head"><h2 id="viewer-title">Historial de conversaciones</h2><button id="forget-viewer" class="button outline small-button" disabled>Olvidar a esta persona</button></div><div id="viewer-history"><p class="empty">Selecciona un espectador para ver quién le respondió y qué conversaron.</p></div></section>
@@ -265,7 +270,7 @@ Los hermanos reflexionan sobre conocer lugares nuevos, descansar juntos al llega
     <ol data-op="history-list"></ol>
   </details>
 </aside>
-<footer><span>Gizmito &amp; Perlita</span><span>Estudio local · Versión 1.23.0</span></footer>
-<script type="module" src="/app.js?v=1.23.0"></script>
+<footer><span>Gizmito &amp; Perlita</span><span>Studio · Versión 1.23.1</span></footer>
+<script type="module" src="/app.js?v=1.23.1"></script>
 </body>
 </html>

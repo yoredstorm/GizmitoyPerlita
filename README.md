@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.23.1 · Rediseño de cabina.** Estudio organizado en Preparar, Cabina, Mezcla y Registro; configuración progresiva, pausas comerciales accesibles, personajes con fichas plegables, controles táctiles y navegación adaptada a celular/tablet/escritorio. Misma API y mismo motor 1.23.0. [Pruebas de interfaz](docs/cabina-1.23.1.md).
+
 **Versión 1.23.0 · Inteligencia de audiencia.** Prioridad de preguntas por pertinencia, grupos y equidad, ingress autenticado por lotes con recibos persistentes y cola acotada. Moderación JEV independiente. [Roadmap y ensayo](docs/roadmap-1.17-1.23.md).
 
 **Versión 1.22.0 · Reloj de escena y control acústico.** Análisis de mezclas ya guardadas con FFmpeg, picos de muestras, silencio, cobertura y solapamientos de pistas, reloj común de audio y deriva observada del servidor. No se genera audio adicional.

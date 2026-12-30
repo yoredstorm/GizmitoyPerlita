@@ -1,9 +1,11 @@
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.23.0";
+import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.23.1";
+import {readEpisodeRequest} from "./setup-form.js?v=1.23.1";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.23.1";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.23.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.23.0";
-import {OperationProgress} from "./operation-progress.js?v=1.23.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.23.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.23.1";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.23.1";
+import {OperationProgress} from "./operation-progress.js?v=1.23.1";
+import {AudioMonitor} from "./audio-monitor.js?v=1.23.1";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
@@ -39,6 +41,9 @@ let prefetchJob=null, gapStart=null, gapExpected=null, gapLast=null, gapTotal=0,
 let preload=null, preloadTimer=null;
 let station=null,stationPolling=false;
 const stationActive=()=>station?.episodeId===episode?.id&&["scheduled","warming","on_air","recovering"].includes(station?.state);
+const workspace=new StudioWorkspace($("view-studio"));
+document.addEventListener("invalid",e=>{if(e.target?.closest("#setup"))workspace.open("prepare");revealInvalid(e.target);},true);
+
 function el(tag,text,cls) {
   const node=document.createElement(tag);
   if(text!==undefined) node.textContent=text;
@@ -88,7 +93,7 @@ function refreshControls(){
   const active=!!episode&&episode.status!=="finished"&&!awaiting;
   const advanceable=!awaiting&&(active||!!pendingAudio());
   $("play").disabled=stationActive()||!advanceable||(busy&&!playing)||previewBusy;
-  $("play").textContent=playing?"Ⅱ Pausar":"▶ Automático";
+  $("play").textContent=playing?"Pausar":"Emitir";$("play").dataset.playing=String(playing);$("play").title="Reproducción automática del episodio";
   for(const id of ["audition-single","audition-joint"])$(id).disabled=previewBusy||busy||!config?.elevenlabs_configured;
   $("step").disabled=stationActive()||!advanceable||busy||playing||previewBusy;
   $("send-comment").disabled=!active||posting;
@@ -119,16 +124,18 @@ function refreshControls(){
   $("alignment").disabled=!turn?.audio;
   $("alignment").textContent=showAlignment?"Ver turno":"Ver tiempos";
   const status=$("status");const dot=el("span",undefined,"online-dot"+(playing||busy?" active":""));
-  const label=settingUp?({idea:"Proponiendo idea…",story:"Generando historia…",episode:"Preparando episodio…"}[setupAction]||"Preparando…"):busy?"Generando…":awaiting?"Guion por aprobar":playing?"En marcha":episode?.status==="finished"?"Episodio terminado":episode?"En pausa":"Sin episodio";
+  const stationState=stationActive()?({scheduled:"Programado",warming:"Preparando emisión",on_air:"Emisión servidor",recovering:"Recuperando reserva"}[station.state]):null;
+  const label=stationState|| (settingUp?({idea:"Proponiendo idea…",story:"Generando historia…",episode:"Preparando episodio…"}[setupAction]||"Preparando…"):busy?"Generando…":awaiting?"Guion por aprobar":playing?"En marcha":episode?.status==="finished"?"Episodio terminado":episode?"En pausa":"Sin episodio");
   status.replaceChildren(dot,document.createTextNode(label));
   $("view-studio").classList.toggle("has-episode",!!episode);
-  document.body.classList.toggle("on-air",!!playing);
+  document.body.classList.toggle("on-air",!!playing||station?.state==="on_air"&&stationActive());
   const lamp=$("on-air-lamp");
-  if(lamp)lamp.textContent=playing?"ON AIR":episode?"EN PAUSA":"EN ESPERA";
+  if(lamp)lamp.textContent=playing||station?.state==="on_air"&&stationActive()?"ON AIR":stationState?stationState.toUpperCase():episode?.status==="finished"?"FINALIZADO":episode?"EN PAUSA":"EN ESPERA";
   document.querySelectorAll(".profile-preview-button").forEach(b=>b.disabled=previewBusy||busy||!config?.elevenlabs_configured);
   document.querySelectorAll(".behavior-preview-button").forEach(b=>b.disabled=previewBusy||busy||!config?.novita_configured);
   $("server-start").disabled=!episode||!episode.config.audio_enabled||!episode.config.prefetch_enabled||stationActive()||busy||playing||awaiting||!advanceable;
   $("server-pause").disabled=!stationActive();$("server-listen").disabled=!stationActive();
+  $("reopen-activity").disabled=!operationProgress.current;
   renderBuffer();updatePlanButtons();renderDelivery();
 }
 function renderBuffer(){
@@ -282,6 +289,8 @@ function renderSourceControls(){
   $("podcast-rhythm-option").hidden=!podcast;
   $("podcast-execution-option").hidden=!podcast;
   $("agenda-options").hidden=!podcast;
+  $("promotion-panel").hidden=!podcast;
+  $("prep-hero").hidden=!!episode;
   $("extra-exchanges").disabled=!!episode||settingUp||$("podcast-execution").value!=="organic";
   $("target-minutes").disabled=!!episode||settingUp;
   $("add-promotion").disabled=!!episode||settingUp||$("promotion-fields").children.length>=2;
@@ -567,13 +576,13 @@ function renderGuide(){
   const parent=$("beats");parent.replaceChildren();
   const progress=episode?.story_progress,planProgress=episode?.plan_progress;
   $("rundown-title").textContent=planProgress?(episode.config.podcast_execution==="organic"?"Agenda · seguimiento":episode.config.podcast_execution==="autonomous"?"Pauta · seguimiento":"Guion · seguimiento"):progress?"Relato · seguimiento":"Escaleta";
-  const storyProgress=$("story-progress");storyProgress.hidden=!progress&&!planProgress;storyProgress.replaceChildren();
+  const storyProgress=$("story-progress"),details=$("agenda-metrics");storyProgress.hidden=!progress&&!planProgress;storyProgress.replaceChildren();details.replaceChildren();
   if(planProgress){
     storyProgress.append(el("strong",planProgress.lines_delivered+" / "+planProgress.lines_total+(episode.config.podcast_execution!=="scripted"?" puntos recorridos":" líneas del guion")),el("span","Gizmito: "+planProgress.gizmito_lines+" · Perlita: "+planProgress.perlita_lines));
     if(episode.config.podcast_execution!=="scripted")storyProgress.append(el("span",(episode.config.podcast_execution==="organic"?"Libres: ":"Autónomas: ")+(planProgress.autonomous_lines||0)+" · Respaldo: "+(planProgress.fallback_lines||0)));
-    if(episode.config.natural_turntaking)storyProgress.append(el("span","Entradas anticipadas: "+(planProgress.cut_ins||0)+" · palabra conservada: "+(planProgress.floor_holds||0)+" · devueltas: "+(planProgress.floor_returns||0)+" · muletillas recortadas: "+(planProgress.filler_trimmed||0)));
-    if(episode.studio_progress){const s=episode.studio_progress;storyProgress.append(el("span","Estudio autónomo · contexto: "+s.context_turns+" · ramas: "+s.branches+" · rutas de audiencia: "+(s.routes.explore_audience||0)+" · retornos: "+(s.routes.return_to_agenda||0)+" · sonido omitido por JEV: "+s.sound_omissions));}
-    if(episode.config.podcast_execution==="organic")storyProgress.append(el("span","Complicidad: "+(planProgress.spark_used||0)+" / "+(planProgress.spark_offers||0)+" oportunidades · JEV: "+(planProgress.spark_confirmed||0)+" · recuerdos retomados: "+(planProgress.spark_callbacks||0)));
+    if(episode.config.natural_turntaking)details.append(el("span","Entradas anticipadas: "+(planProgress.cut_ins||0)+" · palabra conservada: "+(planProgress.floor_holds||0)+" · devueltas: "+(planProgress.floor_returns||0)+" · muletillas recortadas: "+(planProgress.filler_trimmed||0)));
+    if(episode.studio_progress){const s=episode.studio_progress;details.append(el("span","Estudio autónomo · contexto: "+s.context_turns+" · ramas: "+s.branches+" · rutas de audiencia: "+(s.routes.explore_audience||0)+" · retornos: "+(s.routes.return_to_agenda||0)+" · sonido omitido por JEV: "+s.sound_omissions));}
+    if(episode.config.podcast_execution==="organic")details.append(el("span","Complicidad: "+(planProgress.spark_used||0)+" / "+(planProgress.spark_offers||0)+" oportunidades · JEV: "+(planProgress.spark_confirmed||0)+" · recuerdos retomados: "+(planProgress.spark_callbacks||0)));
   }
   if(progress){
     const percent=Math.round(100*progress.source_chars_delivered/Math.max(1,progress.source_chars_total));
@@ -581,6 +590,7 @@ function renderGuide(){
     if(progress.fallback_fragments)storyProgress.append(el("span",progress.fallback_fragments+" fragmentos leídos sin cambios para conservar detalles","story-fallback"));
     if(episode.config.source_mode==="story_adapt")storyProgress.append(el("span",progress.adapted_fragments+" adaptados · "+progress.literal_fragments+" leídos"));
   }
+  if(!planProgress&&!progress)details.append(el("p","Prepara un episodio para consultar sus métricas.","hint"));
   if(!episode){parent.append(el("p","Los apartados aparecerán al preparar un episodio.","empty"));$("progress-fill").style.width="0%";$("progress-label").textContent="0 / 0";return;}
   $("progress-label").textContent=Math.min(episode.beat_index,episode.beats.length)+" / "+episode.beats.length;
   $("progress-fill").style.width=(progress?100*progress.source_chars_delivered/Math.max(1,progress.source_chars_total):episode.beat_index/episode.beats.length*100)+"%";
@@ -869,6 +879,7 @@ function render(scroll=false){
   renderGuide();renderPlan();renderStage();renderRelationship();renderNarrative();renderTranscript(scroll);renderInspector();renderComments();refreshControls();
 }
 function mergeSnapshot(next,scroll=true){
+  const newEpisodeId=episode?.id!==next.id,approvedNow=!!episode?.plan&&!episode.plan.approved&&next.plan?.approved;
   if(episode?.id===next.id){
     const ids=new Set(next.comments.map(c=>c.id));
     next.comments.push(...episode.comments.filter(c=>!ids.has(c.id)));
@@ -879,6 +890,7 @@ function mergeSnapshot(next,scroll=true){
   }else resetBufferClient();
   if(prefetchJob&&prefetchJob.index<=next.turns.length)prefetchJob=null;
   episode=next;
+  if(newEpisodeId||approvedNow){workspace.open(initialWorkspace(next),{user:true});if(operationProgress.current?.success){$("operation-progress").hidden=true;toast(next.plan&&!next.plan.approved?"Pauta por revisar":"Episodio preparado");}}
   if(followLatest){selected=episode.turns.at(-1)?.index??null;showAlignment=false;}
   render(scroll);
 }
@@ -1108,7 +1120,7 @@ $("plan-use-ai").addEventListener("click",()=>{
 $("setup").addEventListener("submit",async e=>{
   e.preventDefault();if(episode||settingUp)return;clearError();settingUp=true;setupAction="episode";refreshControls();
   try{
-    const next=await trackedApi($("source-mode").value==="podcast"?"Preparar guion":"Preparar episodio","/episodes","POST",{title:$("title").value,guide:$("guide").value,mode:$("mode").value,turns_per_beat:Number($("turns-per-beat").value),audio_enabled:$("audio-create").checked,genre:$("genre").value,dynamic_enabled:$("dynamic-create").checked,source_mode:$("source-mode").value,narrator:$("narrator").value,source_kind:$("source-kind").value,voice_direction:$("voice-direction").value,podcast_rhythm:$("podcast-rhythm").value,podcast_execution:$("podcast-execution").value,audience_intelligence:$("audience-intelligence").checked,...readAgenda(),autonomous_studio:$("source-mode").value==="podcast"&&$("podcast-execution").value==="organic"&&$("autonomous-studio").checked,conversational_audio:$("source-mode").value==="podcast"&&$("podcast-execution").value==="organic"&&$("conversational-audio").checked,natural_turntaking:$("source-mode").value==="podcast"&&$("podcast-execution").value==="organic"&&$("natural-turntaking").checked,fluid_dialogue:$("fluid-create").checked,sound_enabled:$("sound-create").checked,sound_level:Number($("sound-level").value)/100,audience_mode:$("audience-mode").value,cross_episode_memory:$("memory-create").checked,track_playback:true});
+    const next=await trackedApi($("source-mode").value==="podcast"?"Preparar guion":"Preparar episodio","/episodes","POST",readEpisodeRequest());
     followLatest=true;selected=null;showAlignment=false;sessionStorage.setItem("gp-episode",next.id);mergeSnapshot(next);$("setup-panel").open=false;
   }catch(error){showError(error);}finally{settingUp=false;setupAction=null;refreshControls();}
 });
@@ -1138,7 +1150,7 @@ function newEpisode(){
   sessionStorage.removeItem("gp-episode");sessionStorage.removeItem("podcast-episode");
   if(config)$("mode").value=config.live_available?"live":"demo";
   $("memory-create").checked=true;$("conversational-audio").checked=true;$("natural-turntaking").checked=true;
-  $("setup-panel").open=true;render();switchView("studio");clearError();
+  $("setup-panel").open=true;workspace.open("prepare");render();switchView("studio");clearError();
 }
 $("new").addEventListener("click",newEpisode);$("archive-new").addEventListener("click",newEpisode);
 $("comment-form").addEventListener("submit",async e=>{
@@ -1344,6 +1356,9 @@ function readDraft(form){
   return settings;
 }
 function button(text,cls,type="button"){const b=el("button",text,"button "+cls);b.type=type;return b;}
+function profileDisclosure(title,description){
+  const details=el("details",undefined,"profile-disclosure");const summary=el("summary"),label=el("span");label.append(el("strong",title),el("small",description));summary.append(label,el("span","＋","disclosure-plus"));details.append(summary);return details;
+}
 function profileCard(character){
   const profile=profiles[character],card=el("article",undefined,"paper profile-card"+(character==="perlita"?" perla":""));
   card.id="profile-"+character;
@@ -1354,22 +1369,24 @@ function profileCard(character){
   banner.append(symbol,name);
   const form=el("form",undefined,"profile-form");form.dataset.character=character;
   const state=el("span","Perfil guardado","profile-state");
+  const identity=profileDisclosure("Identidad y forma de hablar","Biografía, preferencias, opiniones y estilo");
   for(const [key,label] of profileFields){
-    const group=el("label",label),input=el("textarea");input.name=key;input.rows=3;input.required=!["preferences","positions"].includes(key);input.maxLength=1500;group.append(input);form.append(group);
+    const group=el("label",label),input=el("textarea");input.name=key;input.rows=3;input.required=!["preferences","positions"].includes(key);input.maxLength=1500;group.append(input);identity.append(group);
   }
-  const dynamicSection=el("section",undefined,"interaction-section");
+  form.append(identity);
+  const dynamicSection=profileDisclosure("Dinámica conversacional","Paciencia, energía, miedo, interrupciones y curiosidad");
   dynamicSection.append(el("h3","Dinámica conversacional"),el("p","Izquierda = menos intensidad del rasgo; derecha = más. El indicador describe cómo debería comportarse en una situación relevante.", "hint"));
   const dynamicSliders=el("div",undefined,"slider-grid trait-grid");
   for(const [key] of interactionFields)dynamicSliders.append(traitSlider(form,"interaction",key));
   dynamicSection.append(dynamicSliders,el("p","Impulsividad = rapidez de su propia reacción. Paciencia = tolerancia a los tiempos del otro. Interrupción = posibilidad de una réplica breve en un punto natural. Pueden ser altas a la vez.", "hint"));form.append(dynamicSection);
-  const cognitionSection=el("section",undefined,"interaction-section");
+  const cognitionSection=profileDisclosure("Personalidad cognitiva","Iniciativa, apertura, empatía, humor y estilo de pensamiento");
   cognitionSection.append(el("h3","Personalidad cognitiva"),el("p","Los rasgos actuales prevalecen sobre descripciones de conducta contradictorias. Guárdalos para que DeepSeek y JEV los reciban.", "hint"));
   const cognitionSliders=el("div",undefined,"slider-grid trait-grid");
   for(const [key] of cognitiveFields)cognitionSliders.append(traitSlider(form,"cognition",key));
   cognitionSection.append(cognitionSliders);
   cognitionSection.append(el("p","Guion aprobado: genera una nueva pauta para cambiar las palabras. Modo autónomo o Estudio libre: se aplica a las nuevas intervenciones; los guiones de respaldo no se reescriben. Probar voz solo comprueba la síntesis.", "profile-application-note hint"));
   form.append(cognitionSection);
-  const behaviorSection=el("section",undefined,"interaction-section");
+  const behaviorSection=profileDisclosure("Laboratorio de personalidad","Ensaya una situación antes de emitir");
   behaviorSection.append(el("h3","Probar personalidad"),el("p","Compara a los dos con la misma situación. Usa los ajustes actuales, incluso sin guardar. Genera una respuesta con DeepSeek y, si eliges audio, con ElevenLabs. Consume créditos; no añade recuerdos ni modifica el episodio.", "hint"));
   const scenarioLabel=el("label","Situación de prueba"),scenario=el("select");
   for(const [value,label] of [["threat","Susto · un golpe detrás de la puerta"],["delay","Paciencia · explicación larga"],["disagreement","Desacuerdo · elegir un camino"]]){const opt=el("option",label);opt.value=value;scenario.append(opt);}
@@ -1399,7 +1416,7 @@ function profileCard(character){
     }catch(error){showError(error);}finally{previewBusy=false;tryBehavior.textContent="Probar personalidad";refreshControls();}
   });
   behaviorAudio.addEventListener("playing",()=>{stopAuto();for(const a of document.querySelectorAll(".profile-preview-audio"))if(a!==behaviorAudio)a.pause();});
-  const voiceSection=el("section",undefined,"voice-section");voiceSection.append(el("h3","Voz de ElevenLabs"));
+  const voiceSection=profileDisclosure("Voz de ElevenLabs","Identificador, estabilidad, velocidad y expresión");
   const voiceId=el("label","Identificador de voz"),voiceInput=el("input");voiceInput.name="voice_id";voiceInput.required=true;voiceInput.pattern="[A-Za-z0-9_\\-]{10,100}";voiceId.append(voiceInput);
   const voiceLink=el("a","Abrir la voz en ElevenLabs","profile-voice-link");voiceLink.href="https://elevenlabs.io/voices/"+encodeURIComponent(profile.settings.voice_id);voiceLink.target="_blank";voiceLink.rel="noreferrer";
   voiceSection.append(voiceId,voiceLink);
@@ -1448,6 +1465,12 @@ function profileCard(character){
   audio.addEventListener("playing",()=>{stopAuto();for(const other of document.querySelectorAll(".profile-preview-audio"))if(other!==audio)other.pause();});
   return card;
 }
+function focusProfile(value){
+  $("profiles").dataset.focus=value;
+  document.querySelectorAll("[data-profile-focus]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.profileFocus===value)));
+}
+document.querySelectorAll("[data-profile-focus]").forEach(b=>b.addEventListener("click",()=>focusProfile(b.dataset.profileFocus)));
+focusProfile(window.matchMedia("(max-width:760px)").matches?"gizmito":"both");
 async function loadProfiles(){
   if(profiles)return;
   try{[profiles,defaults,traitCatalog]=await Promise.all([api("/characters"),api("/characters/defaults"),api("/characters/traits")]);$("profiles").replaceChildren(profileCard("gizmito"),profileCard("perlita"));refreshControls();}
@@ -1487,14 +1510,14 @@ function renderViewers(){
   }
 }
 async function loadAudience(){
-  const seq=++audienceRequest,mode=$("audience-mode").value;viewerKey=null;++historyRequest;
+  const seq=++audienceRequest,mode=$("audience-memory-mode").value;viewerKey=null;++historyRequest;
   $("viewer-title").textContent="Historial de conversaciones";$("forget-viewer").disabled=true;$("viewer-history").replaceChildren(el("p","Selecciona un espectador.","empty"));
   try{const list=await api("/audience?mode="+mode);if(seq!==audienceRequest)return;viewers=list;renderViewers();}
   catch(error){showError(error);}
 }
 async function openViewer(v){
   viewerKey=v.viewer_key;renderViewers();$("viewer-title").textContent=v.name;
-  const seq=++historyRequest,mode=$("audience-mode").value;$("forget-viewer").disabled=true;
+  const seq=++historyRequest,mode=$("audience-memory-mode").value;$("forget-viewer").disabled=true;
   try{
     const list=await api("/audience/history?mode="+mode+"&key="+encodeURIComponent(v.viewer_key));
     if(seq!==historyRequest)return;
@@ -1509,11 +1532,11 @@ async function openViewer(v){
     $("forget-viewer").disabled=false;
   }catch(error){showError(error);}
 }
-$("audience-mode").addEventListener("change",loadAudience);$("viewer-search").addEventListener("input",renderViewers);
+$("audience-memory-mode").addEventListener("change",loadAudience);$("viewer-search").addEventListener("input",renderViewers);
 async function forgetReply(reply){
   if(!viewerKey||!reply?.episode_id||!reply?.turn_index)return;
   if(!confirm("¿Olvidar este recuerdo? El resto de la memoria de esta persona se conservará."))return;
-  const mode=$("audience-mode").value,key=viewerKey,name=$("viewer-title").textContent;
+  const mode=$("audience-memory-mode").value,key=viewerKey,name=$("viewer-title").textContent;
   try{
     await api("/audience/reply?mode="+mode+"&key="+encodeURIComponent(key)+"&episode_id="+encodeURIComponent(reply.episode_id)+"&turn_index="+reply.turn_index,"DELETE");
     await loadAudience();
@@ -1526,7 +1549,7 @@ async function forgetReply(reply){
 $("forget-viewer").addEventListener("click",async()=>{
   if(!viewerKey)return;const name=$("viewer-title").textContent;
   if(!confirm("¿Olvidar a "+name+"? Se borra toda su memoria. Las transcripciones de episodios se conservarán."))return;
-  try{await api("/audience?mode="+$("audience-mode").value+"&key="+encodeURIComponent(viewerKey),"DELETE");await loadAudience();toast("Memoria de "+name+" eliminada");}catch(error){showError(error);}
+  try{await api("/audience?mode="+$("audience-memory-mode").value+"&key="+encodeURIComponent(viewerKey),"DELETE");await loadAudience();toast("Memoria de "+name+" eliminada");}catch(error){showError(error);}
 });
 
 // Episode archive and local program memory
@@ -1584,7 +1607,7 @@ function switchView(next){
   document.querySelectorAll(".nav-btn").forEach(b=>{b.classList.toggle("active",b.dataset.view===next);if(b.dataset.view===next)b.setAttribute("aria-current","page");else b.removeAttribute("aria-current");});
   window.scrollTo({top:0,behavior:"instant"});
   if(next==="characters")loadProfiles();
-  if(next==="audience"){if(episode)$("audience-mode").value=episode.config.mode;loadAudience();}
+  if(next==="audience"){if(episode)$("audience-memory-mode").value=episode.config.mode;loadAudience();}
   if(next==="archive"){loadArchive();if(episode)$("program-memory-mode").value=episode.config.mode;loadProgramMemory();}
 }
 document.querySelectorAll(".nav-btn").forEach(b=>b.addEventListener("click",()=>switchView(b.dataset.view)));
@@ -1697,12 +1720,6 @@ function addPromotion(value={}){
   const remove=el("button","Quitar");remove.type="button";remove.addEventListener("click",()=>{row.remove();renderSourceControls();});row.append(remove);
   box.append(row);
 }
-function readAgenda(){
-  if($("source-mode").value!=="podcast")return {};
-  return {target_minutes:$("target-minutes").value?Number($("target-minutes").value):null,
-    extra_exchanges:$("podcast-execution").value==="organic"?Number($("extra-exchanges").value):0,
-    promotions:[...$("promotion-fields").children].map(row=>Object.fromEntries([...row.querySelectorAll("[data-field]")].map(f=>[f.dataset.field,f.value])))};
-}
 function loadAgenda(c){$("target-minutes").value=c.target_minutes??"";$("extra-exchanges").value=c.extra_exchanges??0;$("promotion-fields").replaceChildren();for(const p of c.promotions||[])addPromotion(p);}
 $("add-promotion").addEventListener("click",()=>{addPromotion();renderSourceControls();});
 
@@ -1720,3 +1737,6 @@ $("audio-quality-run").addEventListener("click",async()=>{
     qualityNext=r.next_start||1;btn.textContent=r.next_start?"Analizar siguientes 12 turnos":"Repetir análisis";
   }catch(error){panel.textContent+=error.message;}finally{btn.disabled=false;}
 });
+
+$("jump-live-chat").addEventListener("click",()=>{$("live-chat").scrollIntoView({behavior:"smooth",block:"start"});$("comment-name").focus({preventScroll:true});});
+$("reopen-activity").addEventListener("click",()=>{if(operationProgress.current)$("operation-progress").hidden=false;});
