@@ -219,6 +219,9 @@ def dialog_from_line(line,genre,kind,natural=False,listener_defaults=None):
                     camera="two_shot",listener_cue=cue,sound_design=line.sound_design)
 
 
+from . import telemetry
+
+@telemetry.episode_phase("preproduction",planner=True)
 async def create_plan(request,profiles,revision=1,instruction="",sound_feedback=None,store=None,episode_id=""):
     from . import providers, progress, soundstage, showrunner, narrative, studio
     progress.report("source","Organizando el material de referencia")

@@ -9,7 +9,7 @@ import copy
 import logging
 from time import perf_counter, monotonic
 
-from . import dynamics, providers, speech, media_identity, dialogue_audio, studio
+from . import dynamics, providers, speech, media_identity, dialogue_audio, studio, telemetry
 from .playback import effective_turn_pause
 from .director import Episode, PreparedTurn
 from .profiles import default_profiles
@@ -177,7 +177,9 @@ class ProgramBuffer:
         if self.ep.store:self.ep.store.save_buffered(self.ep.id,entries)
 
     def drop(self,entries):
-        if entries and self.ep.store:self.ep.store.discard_buffered(self.ep.id,[k for k,_ in entries])
+        if entries and self.ep.store:
+            self.ep.store.discard_buffered(self.ep.id,[k for k,_ in entries])
+            telemetry.event(self.ep.store,self.ep.id,"discard",count=len(entries))
 
     def prune(self):
         """Keep a contiguous prefix with the current plan and personality."""
@@ -278,6 +280,7 @@ class ProgramBuffer:
         if timer:timer.cancel()
         self.audio_jobs[key]=asyncio.create_task(self._synthesize(key,draft))
 
+    @telemetry.episode_phase("joint_audio",buffer=True)
     async def _synthesize_pair(self,a,left,b,right):
         start=perf_counter()
         entries=[(a,left),(b,right)]
@@ -318,6 +321,7 @@ class ProgramBuffer:
                 if self.audio_jobs.get(k) is asyncio.current_task():self.audio_jobs.pop(k,None)
             if not self.closed:self.kick()
 
+    @telemetry.episode_phase("audio",buffer=True)
     async def _synthesize(self,key,draft):
         start=perf_counter()
         try:
@@ -455,6 +459,7 @@ class ProgramBuffer:
         if e.active_comment_id or (self.started and pending and self.chat_window() and count>=2):
             self.chat_task=asyncio.create_task(self._prepare_chat())
 
+    @telemetry.episode_phase("audience",buffer=True)
     async def _prepare_chat(self):
         e=self.ep
         candidate=None

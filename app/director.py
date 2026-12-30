@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio, telemetry
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -640,6 +640,7 @@ class Episode:
             fallback.attempts=generated.attempts
         return fallback,"script"
 
+    @telemetry.episode_phase("dialogue")
     async def _build(self, decision_pair=None, buffered_chat=False, force_script=False, allow_sound_lookup=True):
         if self.complete:
             raise ValueError("El episodio ya terminó.")
@@ -1028,6 +1029,7 @@ class Episode:
         if stale:
             self.prepared=None
 
+    @telemetry.episode_phase("prepare")
     async def prepare(self, expected_index=None):
         """Generate exactly one future turn without publishing it.
 

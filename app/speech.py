@@ -16,6 +16,7 @@ from time import perf_counter
 import httpx
 
 from .models import AudioMetadata, VoicePlan
+from . import telemetry
 from datetime import datetime, timezone
 from .providers import ProviderError
 
@@ -102,6 +103,7 @@ def render_text(text,plan):
     else:indices=list(range(len(prefix),len(prefix)+len(text)))
     return rendered,indices,prefix,selected
 
+@telemetry.provider_call("ElevenLabs")
 async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
     key=os.getenv("ELEVENLABS_API_KEY")
     if not key:

@@ -1,9 +1,9 @@
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.16.0";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.17.0";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.16.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.16.0";
-import {OperationProgress} from "./operation-progress.js?v=1.5.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.7.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.17.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.17.0";
+import {OperationProgress} from "./operation-progress.js?v=1.17.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.17.0";
 const $ = id => document.getElementById(id);
 const operationProgress=new OperationProgress($("operation-progress"));
 const trackedApi=(title,path,method,body)=>operationProgress.run(title,id=>api(path,method,body,false,id));
@@ -1669,3 +1669,13 @@ $("server-listen").addEventListener("click",async()=>{
   try{await audio.play();}catch(error){showError(error);}
 });
 setInterval(pollStation,1500);
+
+$("refresh-diagnostics").addEventListener("click",async()=>{
+  const panel=$("engine-diagnostics");if(!episode){panel.textContent="Prepara un episodio.";return;}
+  const id=episode.id;
+  try{
+    const d=await api("/episodes/"+id+"/diagnostics");if(episode?.id!==id)return;
+    const lines=Object.entries(d.providers).map(([name,p])=>name+": "+p.calls+" llamadas · "+p.attempts+" intentos · "+p.errors+" errores · p90 "+(p.p90_ms??"—")+" ms · "+p.input_tokens+"/"+p.output_tokens+" tokens · "+p.characters+" caracteres");
+    panel.textContent=[...lines,"Publicados: "+d.published+" · respaldo: "+d.fallbacks+" · borradores descartados: "+d.discarded_drafts,d.cost_note,...d.recent_decisions.map(x=>"#"+x.turn+" "+x.action+" · "+x.delivery+" · "+x.reason)].join("\n");
+  }catch(e){panel.textContent=e.message;}
+});

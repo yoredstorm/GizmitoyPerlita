@@ -35,6 +35,9 @@ class Store:
         with self.connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript("""
+            CREATE TABLE IF NOT EXISTS engine_trace(
+              id INTEGER PRIMARY KEY AUTOINCREMENT, episode_id TEXT NOT NULL, kind TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS engine_trace_episode ON engine_trace(episode_id,id);
             CREATE TABLE IF NOT EXISTS program_insights(
               episode_id TEXT PRIMARY KEY, mode TEXT NOT NULL, genre TEXT NOT NULL, completed_at TEXT NOT NULL, evaluation TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS insights_mode ON program_insights(mode,genre,completed_at DESC);
@@ -124,6 +127,14 @@ class Store:
                 yield conn
         finally:
             conn.close()
+
+    def record_trace(self,episode_id,kind,data):
+        with self.connect() as conn:
+            conn.execute("INSERT INTO engine_trace(episode_id,kind,data,created_at) VALUES (?,?,?,?)",(episode_id,kind,dumps(data),now()))
+
+    def engine_trace(self,episode_id):
+        with self.connect() as conn:
+            return [{"kind":r["kind"],"data":json.loads(r["data"]),"created_at":r["created_at"]} for r in conn.execute("SELECT kind,data,created_at FROM engine_trace WHERE episode_id=? ORDER BY id",(episode_id,))]
 
     def profiles(self):
         with self.connect() as conn:
@@ -404,6 +415,7 @@ class Store:
         # Explicit deletion of an episode removes its audio; audience memory
         # is an independent record and is removed through the audience page.
         with self.connect() as conn:
+            conn.execute("DELETE FROM engine_trace WHERE episode_id=?",(episode_id,))
             conn.execute("DELETE FROM audio_assets WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM reaction_audio_assets WHERE episode_id=?", (episode_id,))
             conn.execute("DELETE FROM prepared_turns WHERE episode_id=?", (episode_id,))

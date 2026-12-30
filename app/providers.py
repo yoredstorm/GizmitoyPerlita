@@ -11,7 +11,7 @@ import httpx
 from pydantic import ValidationError
 from .models import Dialogue, Decision, IdeaDraft, IdeaRequest, StoryDraft, StoryRequest, EditorialCheck
 from .profiles import default_profiles
-from . import persona, behavior, studio
+from . import persona, behavior, studio, telemetry
 from . import editorial_wire, sound_prompt, progress, soundstage
 
 logger=logging.getLogger(__name__)
@@ -100,12 +100,14 @@ def http_error_message(label, response):
         return f"{label}: el servicio no está disponible ahora. Espera un momento y vuelve a intentarlo."
     return f"{label}: HTTP {status}. Revisa la clave, saldo o disponibilidad."
 
+@telemetry.provider_call()
 async def post(label, url, secret_name, payload, timeout):
     key = os.getenv(secret_name)
     if not key:
         raise ProviderError(f"Falta configurar {secret_name}.")
     last=None
     for attempt in range(POST_ATTEMPTS):
+        telemetry.attempt()
         progress.waiting(label,timeout)
         try:
             async with httpx.AsyncClient(timeout=httpx.Timeout(timeout,connect=min(timeout,15)), follow_redirects=False) as client:

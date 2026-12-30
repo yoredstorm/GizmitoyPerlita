@@ -101,6 +101,9 @@ def _split(data,items,rendered,latency):
                          length,len(text),latency,loudness,gain))
     return Take(mp3,clips)
 
+from . import telemetry
+
+@telemetry.provider_call("ElevenLabsJoint")
 async def synthesize(items,*,split=True):
     key=os.getenv("ELEVENLABS_API_KEY")
     if not key:raise speech.SpeechError("Configura ELEVENLABS_API_KEY.",503)
