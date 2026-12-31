@@ -17,7 +17,6 @@ jobs:
       NOVITA_API_KEY: ""
       JEV_API_KEY: ""
       ELEVENLABS_API_KEY: ""
-      PODCAST_DATA_DIR: ${{ runner.temp }}/podcast-tests
       PODCAST_REQUIRE_AUTH: "0"
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +40,7 @@ jobs:
           npm ci
           npm run build
       - name: Python engine tests (offline)
-        run: python -m unittest discover -s tests -v
+        run: PODCAST_DATA_DIR="$RUNNER_TEMP/podcast-tests" python -m unittest discover -s tests -v
       - name: JavaScript contracts
         run: |
           for f in tests/*.mjs; do node "$f" || exit 1; done
