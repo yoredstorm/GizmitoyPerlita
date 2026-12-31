@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.30.1 · Pulido visual.** Captura horizontal y vertical sin columna fantasma, retratos sin etiquetas sobre la cara, chat seguro en vista inmersiva, navegación móvil compacta y aviso persistente de moderación. Navegación y datos técnicos en módulos independientes. [Cambios y validación](docs/pulido-visual-1.30.1.md).
+
 **Versión 1.30.0 · Estudio en tres pasos.** Reorganiza la interfaz: Episodios primero, Estudio como Guion → En vivo → Publicar, Presentadores, y Datos técnicos aparte. Conserva el motor, la API y el audio. [Guía y pruebas](docs/estudio-1.30.0.md).
 
 **Versión 1.29.2 · Audiencia selectiva y escucha coherente.** JEV escoge quién responde y si vale la pena un intercambio de ambos; respuesta individual habitual y respeto del destinatario explícito. Rechazo de interrupciones sustantivas ignoradas. [Política y pruebas](docs/audiencia-selectiva-1.29.2.md).

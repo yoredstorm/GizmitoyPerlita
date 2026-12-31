@@ -22,7 +22,9 @@ class Frontend1231(unittest.TestCase):
         self.assertIn("tab-audio",parser.ids)
         self.assertIn("view-engine",parser.ids)
         self.assertIn("nav-more",parser.ids)
-        js=(root/"app.js").read_text(encoding="utf-8")
+        for id in ("nav-review-count","chat-review-count","review-filter-count","moderation-alert-status"):
+            self.assertIn(id,parser.ids)
+        js="\n".join((root/name).read_text(encoding="utf-8") for name in ("app.js","studio-navigation.js","technical-panel.js"))
         self.assertFalse(set(re.findall(r'\$\("([^"]+)"\)',js))-set(parser.ids))
         self.assertIn("audience-memory-mode",parser.ids)
         self.assertIn("audience-mode",parser.ids)

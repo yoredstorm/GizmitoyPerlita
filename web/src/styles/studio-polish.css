@@ -1,0 +1,246 @@
+/* Compact operator layout and independent broadcast framing (1.30.1). */
+.moderation-indicator {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--caution);
+  color: var(--night);
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+#nav-review-count { margin-left: auto; }
+.live-panel-tab { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+.new-compact { display: none; }
+
+@media (max-width:1199px), (max-height:500px) {
+  #nav-review-count {
+    position: absolute; top: 1px; right: 0; margin: 0;
+    border: 2px solid var(--room);
+    min-width: 22px; height: 22px;
+  }
+}
+
+/* Keep both names in their own row, below (never over) the portraits. */
+#workspace-live .hosts {
+  align-items: flex-end;
+  justify-content: center;
+  min-height: 0;
+  padding: 8px 0 0;
+  gap: clamp(4px, 4%, 42px);
+  height: auto;
+}
+#workspace-live .host {
+  display: grid;
+  grid-template-rows: minmax(0,1fr) auto;
+  width: min(44%, 460px);
+  height: 91%;
+  max-width: 46%;
+  aspect-ratio: auto;
+}
+#workspace-live .portrait {
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+#workspace-live .host-label {
+  position: relative;
+  inset: auto;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto 3px;
+  padding: 4px 9px;
+  transform: none;
+}
+#workspace-live .host-label h3 { white-space: nowrap; }
+#workspace-live .host-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width:1200px) {
+  body:not([data-presentation="true"]) #workspace-live .cover {
+    height: clamp(290px, calc(100dvh - 480px), 420px);
+  }
+  body:not([data-presentation="true"]) #workspace-live #episode-title {
+    font-size: clamp(27px, 2.6vw, 42px);
+  }
+}
+@media (max-width:760px) {
+  #nav-review-count { right: calc(50% - 24px); }
+  .new-label { display: none; }
+  .new-compact { display: inline; }
+  #view-studio .studio-head {
+    flex-wrap: nowrap;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  #view-studio .studio-head h1 { font-size: clamp(20px, 5.3vw, 28px); flex: 1; }
+  #view-studio #new { min-height: 44px; padding-inline: 11px; white-space: nowrap; font-size: 13px; }
+  #view-studio .studio-steps-row { margin-bottom: 10px; }
+  #view-studio .studio-steps { width: 100%; margin-inline: 0; gap: 2px; }
+  #view-studio .studio-steps .tab {
+    min-height: 44px; padding-inline: 4px;
+    font-size: clamp(12px, 3.6vw, 15px); white-space: nowrap;
+  }
+  body:not([data-presentation="true"]) #view-studio[data-workspace="live"] { position: relative; }
+  body:not([data-presentation="true"]) #view-studio[data-workspace="live"] .studio-head {
+    position: absolute; top: 0; right: 0; margin: 0; z-index: 3;
+  }
+  body:not([data-presentation="true"]) #view-studio[data-workspace="live"] .studio-steps-row { padding-right: 88px; }
+  body:not([data-presentation="true"]) #view-studio[data-workspace="live"] .studio-steps .tab { font-size: 12px; }
+  body:not([data-presentation="true"]) #workspace-live .cover {
+    height: clamp(248px, 68vw, 286px);
+  }
+  #workspace-live .hosts { padding-top: 3px; }
+  #workspace-live .host { height: 92%; }
+  #workspace-live .host-label { padding: 3px 7px; }
+  #workspace-live .host-label span { font-size: 10px; }
+  .live-panel-tab { font-size: 13px; gap: 3px; }
+}
+@media (max-height:500px) and (min-width:761px) {
+  #workspace-live .hosts { padding: 0; height: 100%; }
+  #workspace-live .host-label { padding: 2px 5px; }
+}
+
+/* In presentation the operator grid cannot reserve an invisible chat column.
+   Use explicit stage selectors to beat the operator's ID-based breakpoints. */
+body[data-presentation="true"] { --toast-reserve: 0px; }
+body[data-presentation="true"] .content {
+  max-width: none;
+  margin: 0;
+  padding: 12px clamp(12px, 2vw, 32px) calc(var(--player) + 12px);
+}
+body[data-presentation="true"] #workspace-live .live-layout {
+  display: grid;
+  grid-template: "stage" / minmax(0,1fr);
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+  align-items: start;
+  gap: 12px;
+}
+body[data-presentation="true"][data-presentation-chat="true"] #workspace-live .live-layout {
+  grid-template: "stage chat" / minmax(0,1fr) minmax(230px,24vw);
+}
+body[data-presentation="true"] #workspace-live .stage {
+  grid-area: stage;
+  display: block;
+  overflow: visible;
+}
+body[data-presentation="true"] #workspace-live .live-panel {
+  grid-area: chat;
+  max-height: none;
+}
+body[data-presentation="true"] #workspace-live #moderation-controls,
+body[data-presentation="true"] #workspace-live .stage-extra { display: none; }
+body[data-presentation="true"] #workspace-live .cover {
+  height: clamp(280px, calc(100dvh - var(--player) - 220px), 820px);
+  padding: clamp(12px,2vw,28px) clamp(12px,3vw,42px) 0;
+  border-radius: var(--r-l);
+}
+body[data-presentation="true"] #workspace-live #episode-title {
+  font-size: clamp(25px,3.6vw,52px);
+}
+body[data-presentation="true"] #workspace-live .lyric {
+  min-height: 0;
+  padding: 10px 0 0;
+  text-align: center;
+}
+body[data-presentation="true"] #workspace-live .hosts { height: auto; }
+body[data-presentation-clean="true"] #workspace-live .cover {
+  height: clamp(280px, calc(100dvh - 150px), 1200px);
+}
+body[data-presentation-subtitles="false"] #workspace-live .cover {
+  height: clamp(280px, calc(100dvh - var(--player) - 100px), 1200px);
+}
+body[data-presentation-clean="true"][data-presentation-subtitles="false"] #workspace-live .cover {
+  height: calc(100dvh - 24px);
+}
+body[data-presentation-clean="true"] #presentation-reveal {
+  position: fixed; top: 12px; right: 12px;
+}
+
+/* The portrait or landscape broadcast keeps an intentional safe area for captions. */
+@media (max-width:760px) {
+  body[data-presentation="true"] #workspace-live .live-layout,
+  body[data-presentation="true"][data-presentation-chat="true"] #workspace-live .live-layout {
+    grid-template: "stage" "chat" / minmax(0,1fr);
+  }
+  body[data-presentation="true"]:not([data-presentation-chat="true"]) #workspace-live .live-layout {
+    grid-template: "stage" / minmax(0,1fr);
+  }
+  body[data-presentation="true"] #workspace-live .cover {
+    height: clamp(280px, calc(100dvh - var(--player) - 246px), 600px);
+  }
+  body[data-presentation-clean="true"] #workspace-live .cover {
+    height: clamp(300px, calc(100dvh - 160px), 760px);
+  }
+  body[data-presentation-subtitles="false"] #workspace-live .cover {
+    height: clamp(300px, calc(100dvh - var(--player) - 146px), 900px);
+  }
+  body[data-presentation-clean="true"][data-presentation-subtitles="false"] #workspace-live .cover {
+    height: calc(100dvh - 24px);
+  }
+}
+@media (max-height:500px) and (min-width:761px) {
+  body[data-presentation="true"] #workspace-live .cover {
+    height: clamp(135px, calc(100dvh - var(--player) - 170px), 250px);
+    padding: 8px 12px 0;
+  }
+  body[data-presentation-clean="true"] #workspace-live .cover {
+    height: calc(100dvh - 95px);
+  }
+  body[data-presentation-subtitles="false"] #workspace-live .cover {
+    height: calc(100dvh - var(--player) - 75px);
+  }
+  body[data-presentation-clean="true"][data-presentation-subtitles="false"] #workspace-live .cover {
+    height: calc(100dvh - 24px);
+  }
+  body[data-presentation="true"] #workspace-live #episode-title { font-size: clamp(20px,3vw,30px); }
+  body[data-presentation="true"] #workspace-live .hosts { height: 100%; }
+  body[data-presentation="true"] #workspace-live .lyric { padding-top: 5px; }
+}
+
+/* Notifications are intentionally absent from capture: do not reserve their height. */
+body[data-presentation="true"]:has(.toasts > .toast) { --toast-reserve: 0px; }
+body[data-presentation="true"] .shell .content {
+  padding-top: 12px;
+}
+body[data-presentation-clean="true"] #workspace-live #episode-time { visibility: hidden; }
+@media (max-width:760px) {
+  /* The old toast breakpoint compressed the portrait row below its labels. */
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .cover {
+    height: clamp(248px, 68vw, 286px);
+  }
+  body:not([data-presentation="true"]) #workspace-live .hosts,
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .hosts { min-height: 0; }
+  body:not([data-presentation="true"]) #workspace-live .host { width: min(44%, 460px); }
+  body[data-presentation="true"] #workspace-live .hosts { align-items: center; }
+  body[data-presentation="true"] #workspace-live .host { height: min(100%, calc(50vw + 52px)); }
+}
+
+/* Vertical OBS framing: stagger two larger portraits in the available height.
+   The operator layout and the landscape broadcast remain side by side. */
+@media (max-width:760px) and (orientation:portrait) {
+  body[data-presentation-clean="true"]:not([data-presentation-chat="true"]) #workspace-live .hosts {
+    display: grid;
+    grid-template: minmax(0,1fr) minmax(0,1fr) / minmax(0,1fr);
+    gap: 0;
+    padding-top: 10px;
+  }
+  body[data-presentation-clean="true"]:not([data-presentation-chat="true"]) #workspace-live .host {
+    height: 91%;
+    width: min(72%, 280px);
+    max-width: 72%;
+    align-self: center;
+  }
+  body[data-presentation-clean="true"]:not([data-presentation-chat="true"]) #workspace-live .host-gizmito { justify-self: start; }
+  body[data-presentation-clean="true"]:not([data-presentation-chat="true"]) #workspace-live .host-perlita { justify-self: end; }
+}

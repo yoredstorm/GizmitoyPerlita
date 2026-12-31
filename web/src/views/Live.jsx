@@ -75,7 +75,7 @@ export default function Live() {
 
         <aside className="live-panel" id="live-panel">
           <div className="live-panel-tabs" role="tablist" aria-label="Panel de En vivo">
-            <button type="button" id="live-tab-chat" role="tab" data-live-tab="chat" aria-controls="live-chat" aria-selected="true" className="live-panel-tab active">Chat</button>
+            <button type="button" id="live-tab-chat" role="tab" data-live-tab="chat" aria-controls="live-chat" aria-selected="true" className="live-panel-tab active">Chat <b id="chat-review-count" className="moderation-indicator" aria-hidden="true" hidden /></button>
             <button type="button" id="live-tab-rundown" role="tab" data-live-tab="rundown" aria-controls="live-rundown" aria-selected="false" className="live-panel-tab" tabIndex={-1}>Escaleta</button>
             <button type="button" id="live-tab-production" role="tab" data-live-tab="production" aria-controls="live-production" aria-selected="false" className="live-panel-tab" tabIndex={-1}>Producción</button>
           </div>
@@ -90,7 +90,7 @@ export default function Live() {
             <div className="producer-controls" id="moderation-controls" hidden>
               <div className="mod-filters" role="tablist" aria-label="Filtro de moderación">
                 <button type="button" className="mod-filter active" data-mod-filter="approved" aria-pressed="true">Aprobados</button>
-                <button type="button" className="mod-filter" data-mod-filter="review" aria-pressed="false">Por revisar</button>
+                <button type="button" className="mod-filter" data-mod-filter="review" aria-pressed="false">Por revisar <b id="review-filter-count" className="moderation-indicator" aria-hidden="true" hidden /></button>
                 <button type="button" className="mod-filter" data-mod-filter="rejected" aria-pressed="false">Rechazados</button>
               </div>
               <p id="moderation-counts" className="hint" />

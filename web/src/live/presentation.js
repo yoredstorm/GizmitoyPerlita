@@ -6,7 +6,20 @@ export function startPresentation() {
   const fullscreen = $("presentation-fullscreen"), clean = $("presentation-clean"), reveal = $("presentation-reveal");
   const subtitles = $("presentation-subtitles"), chat = $("presentation-chat");
   let active = false, ownFullscreen = false;
+  let chatVisibility = null;
+  const showApprovedChat = () => {
+    const show = active && body.dataset.presentationChat === "true";
+    const panel = $("live-chat"), comments = $("comments");
+    if (show && !chatVisibility) {
+      chatVisibility = [panel.hidden, comments.hidden];
+      panel.hidden = false; comments.hidden = false;
+    } else if (!show && chatVisibility) {
+      [panel.hidden, comments.hidden] = chatVisibility;
+      chatVisibility = null;
+    }
+  };
   const sync = () => {
+    showApprovedChat();
     const hidden = body.dataset.presentationClean === "true";
     tools.hidden = !active || hidden;
     reveal.hidden = !active || !hidden;

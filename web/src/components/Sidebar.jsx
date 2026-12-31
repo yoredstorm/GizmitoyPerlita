@@ -15,6 +15,7 @@ function NavButton({ view, label, Icon, active = false }) {
     <button type="button" data-view={view} title={label} className={`nav-btn${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
       <Icon />
       <span>{label}</span>
+      {view === "studio" && <b id="nav-review-count" className="moderation-indicator" aria-hidden="true" hidden />}
     </button>
   );
 }
@@ -44,6 +45,7 @@ export default function Sidebar() {
           ))}
         </div>
       </nav>
+      <span id="moderation-alert-status" className="sr-only" role="status" aria-live="polite" />
       <div className="signal-state">
         <span id="on-air-lamp" className="on-air-lamp">
           EN ESPERA

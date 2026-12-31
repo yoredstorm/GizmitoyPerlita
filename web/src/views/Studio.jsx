@@ -19,8 +19,8 @@ export default function Studio() {
             <span className="online-dot" />
             Sin episodio
           </span>
-          <button id="new" type="button" className="button outline" disabled>
-            Nuevo episodio
+          <button id="new" type="button" className="button outline" aria-label="Nuevo episodio" title="Nuevo episodio" disabled>
+            <span className="new-label">Nuevo episodio</span><span className="new-compact" aria-hidden="true">+ Nuevo</span>
           </button>
         </div>
       </div>

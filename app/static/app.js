@@ -1,12 +1,14 @@
-import {StationListener} from "./station-listener.js?v=1.30.0";
-import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.30.0";
-import {readEpisodeRequest} from "./setup-form.js?v=1.30.0";
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.30.0";
+import {createTechnicalPanel} from "./technical-panel.js?v=1.30.1";
+import {closeMoreMenu,installStudioNavigation,renderModerationAlerts} from "./studio-navigation.js?v=1.30.1";
+import {StationListener} from "./station-listener.js?v=1.30.1";
+import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.30.1";
+import {readEpisodeRequest} from "./setup-form.js?v=1.30.1";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.30.1";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.30.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.30.0";
-import {OperationProgress} from "./operation-progress.js?v=1.30.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.30.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.30.1";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.30.1";
+import {OperationProgress} from "./operation-progress.js?v=1.30.1";
+import {AudioMonitor} from "./audio-monitor.js?v=1.30.1";
 const $ = id => document.getElementById(id);
 // The studio dialog resolves like window.confirm; audio keeps playing meanwhile.
 const confirmDialog=message=>globalThis.gpConfirm?globalThis.gpConfirm(message):Promise.resolve(confirm(message));
@@ -44,19 +46,6 @@ function renderStepStates(){
 }
 let track=null,previewBusy=false,previewUrls=new Map(),profiles=null,defaults=null,traitCatalog=null,view="archive",viewerKey=null,viewers=[],showAlignment=false;
 let audienceRequest=0,historyRequest=0,toastTimer=null;
-function closeMoreMenu(){
-  const nav=document.querySelector(".nav"),more=$("nav-more");
-  nav?.classList.remove("more-open");
-  more?.setAttribute("aria-expanded","false");
-}
-function toggleMoreMenu(){
-  const nav=document.querySelector(".nav"),more=$("nav-more"),sheet=$("nav-more-sheet");
-  if(!nav||!more||!sheet)return;
-  const open=!nav.classList.contains("more-open");
-  nav.classList.toggle("more-open",open);
-  more.setAttribute("aria-expanded",String(open));
-  if(open)sheet.querySelector(".nav-btn")?.focus({preventScroll:true});
-}
 let planRenderKey=null,planDraft=null,planDirty=false,planBusy=false,setupAction=null;
 const audioMonitor=new AudioMonitor($("audio-monitor"),soundNames);
 const scene=new ScenePlayer({onUpdate:updateScene,onStarted:playbackStarted,onEnded:finishTrack});
@@ -78,28 +67,6 @@ function closeAudioDrawer(){
   workspace.setDrawer(false);
   workspace.active=workspace.step;
   $("tab-audio")?.focus({preventScroll:true});
-}
-function openLiveTab(name){
-  const tabs=[...document.querySelectorAll("[data-live-tab]")];
-  const panels=[...document.querySelectorAll("[data-live-panel]")];
-  if(!tabs.length)return;
-  for(const tab of tabs){
-    const selected=tab.dataset.liveTab===name;
-    tab.classList.toggle("active",selected);
-    tab.setAttribute("aria-selected",String(selected));
-    tab.tabIndex=selected?0:-1;
-  }
-  for(const panel of panels)panel.hidden=panel.dataset.livePanel!==name;
-}
-function setModFilter(name){
-  document.querySelectorAll("[data-mod-filter]").forEach(btn=>{
-    const selected=btn.dataset.modFilter===name;
-    btn.classList.toggle("active",selected);
-    btn.setAttribute("aria-pressed",String(selected));
-  });
-  const comments=$("comments");
-  if(comments)comments.hidden=name!=="approved";
-  document.querySelectorAll("[data-mod-panel]").forEach(panel=>{panel.hidden=panel.dataset.modPanel!==name;});
 }
 document.addEventListener("invalid",e=>{if(e.target?.closest("#setup"))workspace.open("prepare");revealInvalid(e.target);},true);
 
@@ -996,6 +963,7 @@ function renderComments(){
   const comments=episode?.comments||[],auto=episode?.config.automatic_moderation;
   const counts=Object.fromEntries(Object.keys(commentStatuses).map(k=>[k,comments.filter(c=>c.status===k).length]));
   $("chat-count").textContent=counts.pending+" en cola";
+  renderModerationAlerts(auto?counts.review:0);
   $("moderation-counts").textContent=counts.classifying+" clasificando · "+counts.review+" por revisar · "+counts.rejected+" rechazados";
   for(const [status,id] of [["review","review-comments"],["classifying","classifying-comments"],["rejected","rejected-comments"]]){
     const panel=$(id);panel.replaceChildren();
@@ -1787,24 +1755,8 @@ function switchView(next){
   if(next==="characters")loadProfiles();
   if(next==="audience"){if(episode)$("audience-memory-mode").value=episode.config.mode;loadAudience();}
   if(next==="archive"){loadArchive();if(episode)$("program-memory-mode").value=episode.config.mode;loadProgramMemory();}
-  if(next==="engine"){if(episode){refreshCosts();refreshQuality();}else{resetCosts();resetQuality();}}
+  if(next==="engine")technicalPanel.refresh();
 }
-function openArchiveTab(id){
-  const library=id!=="memory";
-  $("archive-library").hidden=!library;
-  $("archive-memory").hidden=library;
-  document.querySelectorAll("[data-archive-tab]").forEach(tab=>{
-    const on=tab.dataset.archiveTab===(library?"library":"memory");
-    tab.classList.toggle("active",on);
-    tab.setAttribute("aria-selected",String(on));
-  });
-}
-document.querySelectorAll("[data-archive-tab]").forEach(tab=>tab.addEventListener("click",()=>openArchiveTab(tab.dataset.archiveTab)));
-document.querySelectorAll(".nav-btn").forEach(b=>b.addEventListener("click",()=>{if(b.dataset.view)switchView(b.dataset.view);}));
-document.querySelector(".brand").addEventListener("click",e=>{e.preventDefault();switchView("studio");});
-$("nav-more")?.addEventListener("click",e=>{e.stopPropagation();toggleMoreMenu();});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&document.querySelector(".nav")?.classList.contains("more-open")){e.preventDefault();closeMoreMenu();$("nav-more")?.focus({preventScroll:true});}});
-document.addEventListener("click",e=>{if(!e.target.closest?.(".nav"))closeMoreMenu();});
 $("dismiss-error").addEventListener("click",clearError);
 async function init(){
   render();
@@ -1817,6 +1769,7 @@ async function init(){
   else switchView("archive");
   refreshControls();
 }
+const technicalPanel=createTechnicalPanel({getEpisode:()=>episode,getView:()=>view,api,el,duration});
 init();
 
 // Preview the local sound catalog (no provider calls) and mix the monitor.
@@ -1997,149 +1950,6 @@ $("finish-show").addEventListener("click",async()=>{
   catch(error){showError(error);}
 });
 
-// Production costs: read only; refreshing consumes no provider credits.
-let costReport=null,costEpisodeId=null,costLoading=false;
-const moneyUSD=n=>Number.isFinite(n)?new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:6}).format(n):"—";
-const costNumber=n=>Number.isFinite(n)?new Intl.NumberFormat("es-PE").format(n):"—";
-function rateText(r){
-  let bits=[];
-  if("per_1k_chars" in r)bits.push(moneyUSD(r.per_1k_chars)+" / 1.000 caracteres");
-  else{bits.push("Entrada "+moneyUSD(r.input_per_m)+" / 1M","Salida "+moneyUSD(r.output_per_m)+" / 1M");
-    if("cache_per_m" in r)bits.push("Caché "+moneyUSD(r.cache_per_m)+" / 1M");}
-  return bits.join(" · ")+(r.custom?" · Personalizada":"");
-}
-function costProjection(){
-  const mins=Number($("cost-minutes").value),estimate=costReport?.projected_hour_usd;
-  $("cost-projected").textContent=costEpisodeId===episode?.id&&Number.isFinite(estimate)&&Number.isFinite(mins)&&mins>=1&&mins<=1440?moneyUSD(estimate*mins/60):"—";
-}
-function resetCosts(){
-  costReport=null;costEpisodeId=null;
-  $("cost-total").textContent=$("cost-duration").textContent=$("cost-projected").textContent="—";
-  $("cost-coverage").textContent="Prepara o abre un episodio.";
-  $("cost-aired").textContent="Duración de las escenas guardadas";
-  $("cost-status").textContent="El cálculo no requiere llamadas a los proveedores.";
-  $("cost-provider-totals").replaceChildren();$("cost-providers").replaceChildren();$("cost-rates").replaceChildren();$("cost-note").textContent="";$("cost-plan").textContent="";
-}
-function renderCosts(d){
-  $("cost-total").textContent=moneyUSD(d.known_cost_usd);
-  $("cost-coverage").textContent=d.calls?(`${d.calls} llamadas registradas · ${d.unrated_calls} sin valoración completa`):"Sin consumo de API registrado";
-  $("cost-duration").textContent=duration(d.audio_seconds);
-  $("cost-aired").textContent=duration(d.confirmed_audio_seconds)+" reproducidos confirmados · "+d.audio_turns+"/"+d.published_turns+" con audio";
-  $("cost-status").textContent=d.partial?"Estimación parcial: faltan datos o tarifas; no representa todo lo pagado."
-    :d.mode==="demo"&&!d.calls?"Modo demo sin uso registrado. No es una muestra válida de gasto real."
-    :d.projected_hour_usd==null?"La proyección se habilita cuando hay consumo valorable y al menos un minuto de audio guardado."
-    :"Proyección lineal a partir del audio guardado y todo el consumo valorado del episodio; puede variar con audiencia, reintentos y pausas.";
-  if(d.partial&&d.projected_hour_usd!=null)$("cost-status").textContent+=" La proyección también es parcial.";
-  costProjection();
-  $("cost-provider-totals").replaceChildren(...d.provider_totals.map(p=>{
-    const node=el("div",undefined,"cost-provider-total");
-    const usage=p.provider==="ElevenLabs"?costNumber(p.characters)+" caracteres":costNumber(p.input_tokens+p.output_tokens)+" tokens registrados";
-    node.append(el("span",p.provider+" · "+usage),el("strong",moneyUSD(p.estimated_usd)+(p.unrated_calls?" *":"")));return node;
-  }));
-  const blocks=d.groups.map(g=>{
-    const card=el("article",undefined,"cost-provider");
-    const head=el("div",undefined,"cost-provider-head");
-    const title=el("div");title.append(el("strong",g.provider),el("small",g.model||"Modelo no registrado (histórico)"));head.append(title,el("strong",moneyUSD(g.estimated_usd),"cost-provider-money"));
-    card.append(head,el("p",rateText(g.rate),"hint"));
-    const observed=(n,samples)=>samples?costNumber(n)+(samples<g.calls?" · parcial":""):"No informado";
-    const rows=g.provider==="ElevenLabs"
-      ?[["Caracteres registrados",costNumber(g.characters)],["Medidor character-cost (API)",g.character_cost_samples?costNumber(g.character_cost):"No informado"]]
-      :[["Tokens entrada",observed(g.input_tokens,g.input_samples)],["Tokens salida",observed(g.output_tokens,g.output_samples)],["Tokens totales registrados",costNumber(g.input_tokens+g.output_tokens)],...(g.provider==="Novita"?[["Entrada en caché",costNumber(g.cached_tokens)+(g.cache_unknown?" · "+g.cache_unknown+" sin desglose":"")]]:[])];
-    rows.push(["Llamadas / intentos",g.calls+" / "+g.attempts],["Sin valoración completa",costNumber(g.unrated_calls)]);
-    const metrics=el("dl",undefined,"cost-metrics");for(const [k,v] of rows){const item=el("div");item.append(el("dt",k),el("dd",v));metrics.append(item);}card.append(metrics);return card;
-  });
-  $("cost-providers").replaceChildren(...blocks);
-  const rates=d.configured_rates.map(g=>{
-    const node=el("div",undefined,"cost-rate");
-    const line=el("strong",g.provider+" · "+g.model);node.append(line,el("span",rateText(g)));
-    if(g.source){const ref=el("a","Fuente oficial");ref.href=g.source;ref.target="_blank";ref.rel="noopener noreferrer";node.append(ref);}
-    return node;
-  });
-  $("cost-rates").replaceChildren(...rates);
-  const a=d.voice_plan_allocation;
-  $("cost-plan").textContent=a?"Tu plan ElevenLabs (prorrateo de unidades reportadas): "+moneyUSD(a.allocated_usd)+(a.partial?" · parcial":"")+"; equivalente por hora "+moneyUSD(a.projected_hour_usd)+". No se suma al total de lista y no representa un cobro adicional. Configura las unidades del plan según el panel del proveedor.":"Opcional: configura el precio y los créditos mensuales de ElevenLabs en .env para ver también un prorrateo independiente de tu plan.";
-  $("cost-note").textContent="Catálogo consultado "+d.catalog_date+". "+d.note+" Reutilizaciones de voz en caché: "+d.voice_cache_hits+" (sin sumar otra solicitud).";
-}
-async function refreshCosts(){
-  if(!episode){resetCosts();return;}
-  const id=episode.id;
-  if(costLoading)return;costLoading=true;
-  if(id!==costEpisodeId)resetCosts();
-  try{
-    const d=await api("/episodes/"+id+"/costs");if(episode?.id!==id)return;
-    costReport=d;costEpisodeId=id;renderCosts(d);
-  }catch(e){if(episode?.id===id)$("cost-status").textContent="No se pudo actualizar el costo: "+e.message;}
-  finally{costLoading=false;}
-}
-$("cost-refresh").addEventListener("click",refreshCosts);
-$("cost-minutes").addEventListener("input",costProjection);
-function pollCosts(){
-  if(costEpisodeId&&costEpisodeId!==episode?.id)resetCosts();
-  if(episode&&view==="engine"&&!$("view-engine").hidden)refreshCosts();
-}
-setInterval(pollCosts,4000);
-
-// Operational quality is descriptive: missing samples are not zeros.
-let qualityId=null,qualityLoading=false;
-const msLabel=x=>Number.isFinite(x)?(x>=1000?(x/1000).toFixed(2)+" s":Math.round(x)+" ms"):"—";
-function metricCard(label,value,extra){
-  const d=el("div",undefined,"cost-provider-total");d.append(el("span",label),el("strong",value));
-  if(extra)d.append(el("span",extra));return d;
-}
-function resetQuality(){
-  qualityId=null;
-  for(const id of ["quality-audience","quality-providers","quality-phases","quality-transport"])$(id).replaceChildren();
-  $("quality-status").textContent="Prepara o abre un episodio.";$("quality-note").textContent="";
-}
-function renderQuality(q){
-  const a=q.audience;
-  $("quality-status").textContent=(q.mode==="demo"?"Modo demo · conversación simulada":"Modo real · datos registrados")+" · "+a.received+" comentarios · "+(a.states.answered||0)+" atendidos";
-  $("quality-audience").replaceChildren(...[
-    ["Moderación desde recepción",a.moderation],["Revisión humana",a.operator_review],["Primera respuesta publicada",a.first_publication],
-    ["Primera voz iniciada",a.first_airing],["Última voz confirmada",a.last_airing]
-  ].map(([label,m])=>metricCard(label,msLabel(m.p90_ms),"p90 · "+m.samples+" muestras")));
-  const s=q.station||q.station_history.at(-1);
-  if(s){
-    $("quality-transport").replaceChildren(...[
-      ["Espera intencional · sin voz",duration(s.wait_seconds||0)],["Tiempo recuperando",duration(s.recovery_seconds||0)],
-      ["Reintentos / faltantes de reserva",(s.retries??"—")+" / "+(s.underruns??"—")],["Deriva máxima del reloj",msLabel(s.max_lag_ms)],
-      ["Oyentes lentos desconectados",String(s.disconnected_listeners??"—")],["Costo valorado / h",moneyUSD(q.projected_hour_usd)+(q.partial_cost?" *":"")]
-    ].map(([label,value])=>metricCard(label,value)));
-  }else $("quality-transport").replaceChildren(metricCard("Transporte de servidor","Sin sesión registrada"),metricCard("Costo valorado / h",moneyUSD(q.projected_hour_usd)+(q.partial_cost?" *":"")));
-  $("quality-providers").replaceChildren(...q.providers.map(g=>{
-    const card=el("article",undefined,"cost-provider");
-    card.append(el("strong",g.provider+" · "+(g.model||"Modelo no registrado")),el("p",g.calls+" llamadas · "+g.attempts+" intentos · "+g.errors+" errores · "+g.cancelled+" canceladas","hint"));
-    const dl=el("dl",undefined,"cost-metrics");
-    for(const [label,value] of [["p50",msLabel(g.latency.p50_ms)],["p90",msLabel(g.latency.p90_ms)],["p95",msLabel(g.latency.p95_ms)],["p90 exitosas",msLabel(g.successful_latency.p90_ms)],["Muestras",g.latency.samples]]){
-      const d=el("div");d.append(el("dt",label),el("dd",value));dl.append(d);
-    }
-    card.append(dl);return card;
-  }));
-  $("quality-phases").replaceChildren(...q.phases.map(m=>metricCard(m.phase,msLabel(m.p90_ms),"p90 · "+m.samples+" muestras")));
-  $("quality-note").textContent=q.note;
-}
-async function refreshQuality(){
-  if(!episode)return resetQuality();
-  if(qualityLoading)return;qualityLoading=true;
-  const id=episode.id;if(qualityId!==id)resetQuality();
-  try{const q=await api("/episodes/"+id+"/quality");if(episode?.id!==id)return;qualityId=id;renderQuality(q);}
-  catch(e){if(episode?.id===id)$("quality-status").textContent="No se pudieron obtener las métricas: "+e.message;}
-  finally{qualityLoading=false;}
-}
-$("quality-refresh").addEventListener("click",refreshQuality);
-setInterval(()=>{if(qualityId&&qualityId!==episode?.id)resetQuality();if(episode&&view==="engine"&&!$("view-engine").hidden)refreshQuality();},8000);
-
-$("refresh-diagnostics").addEventListener("click",async()=>{
-  const panel=$("engine-diagnostics");if(!episode){panel.textContent="Prepara un episodio.";return;}
-  const id=episode.id;
-  try{
-    const d=await api("/episodes/"+id+"/diagnostics");if(episode?.id!==id)return;
-    const lines=Object.entries(d.providers).map(([name,p])=>name+": "+p.calls+" llamadas · "+p.attempts+" intentos · "+p.errors+" errores · p90 "+(p.p90_ms??"—")+" ms · "+p.input_tokens+"/"+p.output_tokens+" tokens · "+p.characters+" caracteres");
-    panel.textContent=[...lines,"Publicados: "+d.published+" · respaldo: "+d.fallbacks+" · borradores descartados: "+d.discarded_drafts,"Cache voz: "+(d.cache_hits||0)+" · coste estimado: "+(d.cost_usd==null?"No completo":d.cost_usd+" USD"),d.cost_note,...d.recent_decisions.map(x=>"#"+x.turn+" "+x.action+" · "+x.delivery+" · "+x.reason)].join("\n");
-  }catch(e){panel.textContent=e.message;}
-});
-
-
 function addPromotion(value={}){
   const box=$("promotion-fields");if(box.children.length>=2)return;
   const row=el("div",undefined,"paper");row.classList.add("promotion-entry");
@@ -2153,45 +1963,5 @@ function addPromotion(value={}){
 function loadAgenda(c){$("target-minutes").value=c.target_minutes??"";$("extra-exchanges").value=c.extra_exchanges??0;$("promotion-fields").replaceChildren();for(const p of c.promotions||[])addPromotion(p);}
 $("add-promotion").addEventListener("click",()=>{addPromotion();renderSourceControls();});
 
-let qualityEpisode=null,qualityNext=1;
-$("audio-quality-run").addEventListener("click",async()=>{
-  if(!episode)return;
-  const id=episode.id,btn=$("audio-quality-run"),panel=$("audio-quality-report");
-  if(qualityEpisode!==id){qualityEpisode=id;qualityNext=1;panel.textContent="";}
-  btn.disabled=true;
-  try{
-    const r=await api("/episodes/"+id+"/audio-quality?start="+qualityNext+"&limit=12");
-    if(episode?.id!==id)return;
-    const rows=r.turns.map(t=>"#"+t.turn+" "+t.speaker+" · "+(t.mix?.status||t.status)+" · pico "+(t.mix?.sample_peak_dbfs??"—")+" dBFS · silencio máx "+(t.mix?.longest_quiet_ms??"—")+" ms · "+(t.warnings.join("; ")||"sin advertencias de reloj"));
-    panel.textContent+=rows.join("\n")+"\n"+r.note+"\n";
-    qualityNext=r.next_start||1;btn.textContent=r.next_start?"Analizar siguientes 12 turnos":"Repetir análisis";
-  }catch(error){panel.textContent+=error.message;}finally{btn.disabled=false;}
-});
-
-$("jump-live-chat").addEventListener("click",()=>{openLiveTab("chat");$("live-chat").scrollIntoView({behavior:"smooth",block:"start"});$("comment-name").focus({preventScroll:true});});
-$("publish-engine")?.addEventListener("click",()=>switchView("engine"));
-document.querySelectorAll("[data-live-tab]").forEach(tab=>{
-  tab.addEventListener("click",()=>openLiveTab(tab.dataset.liveTab));
-  tab.addEventListener("keydown",e=>{
-    const tabs=[...document.querySelectorAll("[data-live-tab]")];
-    const i=tabs.indexOf(tab);let next=null;
-    if(e.key==="ArrowRight")next=(i+1)%tabs.length;
-    if(e.key==="ArrowLeft")next=(i-1+tabs.length)%tabs.length;
-    if(e.key==="Home")next=0;if(e.key==="End")next=tabs.length-1;
-    if(next!==null){e.preventDefault();openLiveTab(tabs[next].dataset.liveTab);tabs[next].focus();}
-  });
-});
-document.querySelectorAll("[data-mod-filter]").forEach(btn=>btn.addEventListener("click",()=>setModFilter(btn.dataset.modFilter)));
-$("producer-batch-open")?.addEventListener("click",()=>{
-  const dialog=$("producer-batch");
-  if(dialog&&!dialog.open)dialog.showModal();
-});
-$("audio-drawer-close")?.addEventListener("click",closeAudioDrawer);
-document.addEventListener("keydown",e=>{
-  if(e.key!=="Escape")return;
-  if($("producer-batch")?.open)return;
-  if(!$("workspace-audio")?.hidden){e.preventDefault();closeAudioDrawer();}
-});
-openLiveTab("chat");
-setModFilter("approved");
+installStudioNavigation({switchView,closeAudioDrawer});
 $("reopen-activity").addEventListener("click",()=>{if(operationProgress.current)$("operation-progress").hidden=false;});

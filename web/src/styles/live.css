@@ -310,106 +310,106 @@
   display: none;
 }
 @media (min-width: 1200px) {
-  #view-studio[data-workspace="live"] .content {
+  body:not([data-presentation="true"]) #view-studio[data-workspace="live"] .content {
     padding-top: calc(16px + var(--toast-reserve));
     padding-bottom: calc(var(--player) + 20px);
   }
-  #workspace-live .live-layout {
+  body:not([data-presentation="true"]) #workspace-live .live-layout {
     grid-template-columns: minmax(0, 1fr) minmax(360px, 400px);
     align-items: stretch;
     height: calc(100dvh - var(--player) - 164px - var(--toast-reserve));
     overflow: hidden;
   }
-  body:has(.toasts > .toast) #workspace-live .live-layout {
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .live-layout {
     height: calc(100dvh - var(--player) - 176px - var(--toast-reserve));
   }
-  #workspace-live .stage,
-  #workspace-live .live-panel {
+  body:not([data-presentation="true"]) #workspace-live .stage,
+  body:not([data-presentation="true"]) #workspace-live .live-panel {
     min-height: 0;
     overflow: auto;
   }
-  #workspace-live .cover {
+  body:not([data-presentation="true"]) #workspace-live .cover {
     height: clamp(200px, calc(100dvh - 460px), 350px);
   }
-  body:has(.toasts > .toast) #workspace-live .cover {
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .cover {
     height: clamp(196px, calc(100dvh - 500px), 300px);
   }
-  #workspace-live .hosts {
+  body:not([data-presentation="true"]) #workspace-live .hosts {
     padding-top: 20px;
   }
-  #workspace-live .host {
+  body:not([data-presentation="true"]) #workspace-live .host {
     height: 100%;
   }
-  body:has(.toasts > .toast) #workspace-live .lyric {
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .lyric {
     min-height: 56px;
     padding: 4px 4px 2px;
   }
-  body:has(.toasts > .toast) #workspace-live .lyric-text,
-  body:has(.toasts > .toast) #workspace-live .lyric-text.long {
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .lyric-text,
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .lyric-text.long {
     font-size: clamp(18px, 1.55vw, 22px);
     line-height: 1.28;
   }
-  body:has(.toasts > .toast) #workspace-live .buffer-monitor {
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .buffer-monitor {
     padding-bottom: 8px;
   }
-  #workspace-live .live-panel,
-  #workspace-live #live-chat,
-  #workspace-live #comment-form,
-  #workspace-live #send-comment {
+  body:not([data-presentation="true"]) #workspace-live .live-panel,
+  body:not([data-presentation="true"]) #workspace-live #live-chat,
+  body:not([data-presentation="true"]) #workspace-live #comment-form,
+  body:not([data-presentation="true"]) #workspace-live #send-comment {
     scroll-margin-bottom: calc(var(--player) + 16px);
   }
-  #workspace-live .live-panel {
+  body:not([data-presentation="true"]) #workspace-live .live-panel {
     max-height: 100%;
     overflow: auto;
   }
-  #workspace-live .live-chat {
+  body:not([data-presentation="true"]) #workspace-live .live-chat {
     min-height: 0;
   }
-  #workspace-live .comments {
+  body:not([data-presentation="true"]) #workspace-live .comments {
     min-height: 48px;
   }
-  #workspace-live #comment-form {
+  body:not([data-presentation="true"]) #workspace-live #comment-form {
     padding: 8px 10px;
   }
-  #workspace-live #comment-form label {
+  body:not([data-presentation="true"]) #workspace-live #comment-form label {
     margin-top: 0;
   }
-  #workspace-live #comment-text {
+  body:not([data-presentation="true"]) #workspace-live #comment-text {
     min-height: 44px;
     margin-bottom: 8px;
   }
-  #workspace-live #comment-name {
+  body:not([data-presentation="true"]) #workspace-live #comment-name {
     margin-bottom: 8px;
   }
-  #workspace-live .lyric {
+  body:not([data-presentation="true"]) #workspace-live .lyric {
     min-height: 84px;
     padding: 10px 4px 8px;
   }
-  #workspace-live .live-chat,
-  #workspace-live .chapters,
-  #workspace-live .live-production {
+  body:not([data-presentation="true"]) #workspace-live .live-chat,
+  body:not([data-presentation="true"]) #workspace-live .chapters,
+  body:not([data-presentation="true"]) #workspace-live .live-production {
     flex: 1;
     overflow: auto;
   }
-  #workspace-live .comments {
+  body:not([data-presentation="true"]) #workspace-live .comments {
     max-height: none;
   }
-  #workspace-live .beats {
+  body:not([data-presentation="true"]) #workspace-live .beats {
     max-height: none;
   }
 }
 @media (min-width: 1360px) {
-  #workspace-live .cover {
+  body:not([data-presentation="true"]) #workspace-live .cover {
     height: clamp(220px, calc(100dvh - 560px), 308px);
   }
-  body:has(.toasts > .toast) #workspace-live .cover {
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .cover {
     height: clamp(220px, calc(100dvh - 600px), 300px);
   }
-  #workspace-live .lyric {
+  body:not([data-presentation="true"]) #workspace-live .lyric {
     min-height: 64px;
     padding: 6px 4px 4px;
   }
-  #workspace-live .buffer-monitor {
+  body:not([data-presentation="true"]) #workspace-live .buffer-monitor {
     padding-bottom: 10px;
   }
 }
@@ -422,43 +422,43 @@
   }
 }
 @media (min-width: 761px) and (max-width: 1199px) {
-  #view-studio[data-workspace="live"] .content {
+  body:not([data-presentation="true"]) #view-studio[data-workspace="live"] .content {
     padding-bottom: calc(var(--player) + 48px);
   }
-  #workspace-live .cover {
+  body:not([data-presentation="true"]) #workspace-live .cover {
     height: clamp(300px, 40vw, 360px);
   }
-  #workspace-live .hosts {
+  body:not([data-presentation="true"]) #workspace-live .hosts {
     min-height: 0;
     height: 100%;
   }
-  #workspace-live .host {
+  body:not([data-presentation="true"]) #workspace-live .host {
     height: 100%;
     max-height: 100%;
   }
-  #workspace-live .host-label {
+  body:not([data-presentation="true"]) #workspace-live .host-label {
     bottom: 8px;
   }
-  #workspace-live .lyric {
+  body:not([data-presentation="true"]) #workspace-live .lyric {
     min-height: 64px;
     padding-top: 8px;
     padding-bottom: 8px;
   }
-  #workspace-live .buffer-monitor {
+  body:not([data-presentation="true"]) #workspace-live .buffer-monitor {
     padding-bottom: 8px;
   }
-  #workspace-live .stage-extra {
+  body:not([data-presentation="true"]) #workspace-live .stage-extra {
     margin-top: 0;
   }
-  #workspace-live .live-panel,
-  #workspace-live #live-chat .section-head,
-  #workspace-live #send-comment {
+  body:not([data-presentation="true"]) #workspace-live .live-panel,
+  body:not([data-presentation="true"]) #workspace-live #live-chat .section-head,
+  body:not([data-presentation="true"]) #workspace-live #send-comment {
     scroll-margin-bottom: calc(var(--player) + 20px);
   }
-  body:has(.toasts > .toast) #workspace-live .cover {
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .cover {
     height: clamp(248px, 34vw, 292px);
   }
-  body:has(.toasts > .toast) #workspace-live .lyric {
+  body:has(.toasts > .toast):not([data-presentation="true"]) #workspace-live .lyric {
     min-height: 52px;
     padding-top: 4px;
     padding-bottom: 4px;

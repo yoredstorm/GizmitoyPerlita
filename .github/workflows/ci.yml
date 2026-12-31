@@ -66,3 +66,4 @@ jobs:
           python -u scripts/check_producer_1280_browser.py
           python -u scripts/check_final_audience_1291_browser.py
           python -u scripts/check_chat_1292_browser.py
+          python -u scripts/check_studio_1301_browser.py
