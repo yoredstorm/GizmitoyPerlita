@@ -27,6 +27,7 @@ with sync_playwright() as p:
     page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
     page.goto(URL,wait_until="networkidle")
     page.wait_for_function("!document.getElementById('create').disabled")
+    page.locator('button[data-view="studio"]').click()
     page.locator("#mode").select_option("demo")
     page.locator("#continuous-show").evaluate("n=>n.checked=false")
     page.locator("#automatic-moderation").evaluate("n=>n.checked=false")
@@ -46,6 +47,7 @@ with sync_playwright() as p:
       page.locator(f"#tab-{name}").click();assert page.locator(f"#workspace-{name}").is_visible()
     check("prepare");shot("prepare")
     # Verify real form flow, automatic tab transition, and both promotion + audience controls.
+    page.locator('#setup-advanced > summary').click()
     page.locator('#promotion-panel > summary').click()
     page.locator('#add-promotion').click()
     for key,value in {'product':'Al Toque','phrase':'PRUEBA COMERCIAL EXACTA','benefits':'Beneficio autorizado para ensayo','call_to_action':'Conoce el producto'}.items():
@@ -61,9 +63,15 @@ with sync_playwright() as p:
     check("live-step");page.evaluate("window.scrollTo(0,0)");shot("live")
     tab("audio");assert page.locator('#audio-monitor').is_visible()
     check("audio");shot("audio")
+    page.locator("#audio-drawer-close").click()
     tab("review")
     assert "Bienvenida" in page.locator('#transcript').inner_text()
+    if w<=760:
+      page.locator("#nav-more").click()
+      page.locator('button[data-view="engine"]').wait_for(state="visible")
+    page.locator('button[data-view="engine"]').click()
     assert page.locator('#turn-select').is_visible()
+    page.locator('button[data-view="studio"]').click()
     check("review");shot("review")
     tab("live")
     page.locator('#comment-name').fill('Ana')
@@ -72,7 +80,10 @@ with sync_playwright() as p:
     page.wait_for_function("document.getElementById('comments').textContent.includes('Ana')")
     page.locator(".toast",has_text="Comentario de Ana recibido").wait_for()
     # Global audience memory select must not overwrite production audience mode.
-    page.locator('button[data-view="audience"]').click();page.locator("#viewers .skeleton").wait_for(state="detached")
+    aud=page.locator('button[data-view="audience"]')
+    if not aud.is_visible():
+      page.locator("#nav-more").click();aud.wait_for(state="visible")
+    aud.click();page.locator("#viewers .skeleton").wait_for(state="detached")
     assert page.locator('#audience-memory-mode').input_value()=='demo'
     page.locator('#audience-memory-mode').select_option('live')
     assert page.locator('#audience-mode').input_value()=='auto'
@@ -99,6 +110,7 @@ with sync_playwright() as p:
     page.locator("#play").click()
     page.locator(".toast",has_text="Al aire").wait_for()
     tab("audio")
+    page.locator("#audio-drawer-close").click()
     page.locator('button[data-view="archive"]').click()
     page.wait_for_function("Number(document.getElementById('metric-turns').textContent)>1",timeout=18000)
     assert page.locator("#play").is_visible()
@@ -113,7 +125,10 @@ with sync_playwright() as p:
     page.evaluate("document.querySelectorAll('#workspace-review details').forEach(d=>d.open=true)")
     check("finished");page.evaluate("window.scrollTo(0,0)");shot("finished",full=True)
     # The audience now remembers Ana.
-    page.locator('button[data-view="audience"]').click();page.locator(".viewer-item",has_text="Ana").click()
+    aud=page.locator('button[data-view="audience"]')
+    if not aud.is_visible():
+      page.locator("#nav-more").click();aud.wait_for(state="visible")
+    aud.click();page.locator(".viewer-item",has_text="Ana").click()
     page.locator(".history-entry").first.wait_for();check("thread");shot("audience")
     ctx.close()
   browser.close()

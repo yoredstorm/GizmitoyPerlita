@@ -5,7 +5,7 @@ export default function Characters() {
   return (
     <section id="view-characters" className="view" hidden>
       <div className="page-head">
-        <h1>Personajes</h1>
+        <h1>Presentadores</h1>
         <div className="profile-picker" role="group" aria-label="Elegir personaje">
           <button type="button" data-profile-focus="gizmito" aria-pressed="true">
             <img src="/assets/Gizmito.png" alt="" width="32" height="32" />

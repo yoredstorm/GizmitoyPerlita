@@ -11,12 +11,15 @@ ROOT=Path(__file__).resolve().parents[1]
 def open_studio(page):
     page.goto("http://127.0.0.1:8765/")
     page.wait_for_function("!document.getElementById('create')?.disabled")
+    page.locator('button[data-view="studio"]').click()
 
 def tab(page,name):
     page.locator("#tab-"+name).click()
 
 def open_format(page):
-    page.locator("summary",has_text="Formato y ritmo").click()
+    advanced=page.locator("#setup-advanced")
+    if not advanced.evaluate("n=>n.open"):
+        page.locator("#setup-advanced > summary").click()
 
 def accept(page,label):
     """The studio dialog replaces window.confirm: cancelling must change nothing."""
@@ -116,7 +119,7 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
                 assert kind in page.locator("#timeline").inner_text()
                 page.set_viewport_size({"width":390,"height":844})
                 assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"),"mobile overflow"
-                page.get_by_role("button",name="Personajes",exact=True).click()
+                page.get_by_role("button",name="Presentadores",exact=True).click()
                 page.locator("[data-profile-focus=both]").click()
                 page.locator("#profile-perlita summary",has_text="Dinámica conversacional").click()
                 page.locator("#profile-perlita input[name=interruptions]").wait_for()
@@ -203,6 +206,7 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             assert result["turns"][0]["dialogue"]["text"]=="Hoy conversaremos con calma sobre este tema."
             tab(page,"review");assert page.locator("#episode-delivery").is_visible()
             assert "Hoy conversaremos con calma sobre este tema." in page.locator("#final-transcript").input_value()
+            page.locator("#episode-delivery .delivery-formats > summary").click()
             assert not page.locator("#download-txt").is_disabled()
             assert page.locator("#download-mp3").is_disabled()
             assert page.locator("#download-live-mix").is_disabled()
@@ -317,7 +321,7 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             page.locator("#play").click()
             page.wait_for_function("document.querySelectorAll('.turn').length>=1",timeout=30000)
             assert any(s["warmup_ready"] and s["ready_turns"]>=3 for s in warmups),warmups
-            assert page.locator("#buffer-heading").inner_text()=="RESERVA DE EMISIÓN"
+            assert page.locator("#buffer-heading").inner_text()=="Reserva de emisión"
             page.wait_for_function("document.querySelectorAll('.turn').length>=2",timeout=30000)
             eid=page.evaluate("sessionStorage.getItem('gp-episode')")
             path="http://127.0.0.1:8765/api/episodes/"+eid
@@ -340,7 +344,7 @@ uvicorn.run(app,host="127.0.0.1",port=8765,log_level="error")
             page.locator("#create").click()
             page.wait_for_function("!document.getElementById('play').disabled")
             page.locator("#play").click()
-            page.wait_for_function("document.getElementById('buffer-heading').textContent==='RESERVA DE EMISIÓN' && document.querySelectorAll('.turn').length>=1",timeout=30000)
+            page.wait_for_function("document.getElementById('buffer-heading').textContent==='Reserva de emisión' && document.querySelectorAll('.turn').length>=1",timeout=30000)
             eid=page.evaluate("sessionStorage.getItem('gp-episode')")
             path="http://127.0.0.1:8765/api/episodes/"+eid
             status=page.request.get(path+"/buffer").json()

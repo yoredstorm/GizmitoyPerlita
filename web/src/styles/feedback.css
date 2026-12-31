@@ -33,16 +33,23 @@
 .toasts {
   position: fixed;
   z-index: 50;
-  top: calc(var(--top) + 16px);
-  right: 0;
-  left: var(--rail);
-  margin: 0 auto;
+  top: calc(var(--top) + var(--space-4));
+  right: var(--space-5);
+  left: auto;
+  margin: 0;
   display: grid;
-  gap: 10px;
-  width: min(390px, calc(100vw - 32px));
+  gap: var(--space-2);
+  width: min(390px, calc(100vw - var(--rail) - var(--space-6)));
   padding: 0;
   list-style: none;
   pointer-events: none;
+}
+/* Keep titles, steps and primary actions readable while a notice is on screen. */
+body:has(.toasts > .toast) {
+  --toast-reserve: 72px;
+}
+body:has(.toasts > .toast) .content {
+  padding-top: calc(30px + var(--toast-reserve));
 }
 .toast {
   display: grid;
@@ -101,6 +108,27 @@
 .toast button:focus-visible {
   outline-color: currentColor;
   outline-offset: -4px;
+}
+@media (max-width: 1199px) {
+  .toasts {
+    right: var(--space-4);
+    width: min(360px, calc(100vw - var(--rail) - var(--space-5)));
+  }
+}
+@media (max-width: 760px) {
+  .toasts {
+    top: calc(var(--top) + var(--space-2));
+    right: var(--space-3);
+    bottom: auto;
+    left: var(--space-3);
+    width: auto;
+  }
+  body:has(.toasts > .toast) .content {
+    padding-top: calc(var(--top) + 20px + var(--toast-reserve));
+  }
+  .toast.leaving {
+    transform: translateY(-12px);
+  }
 }
 @keyframes toast-in {
   from {

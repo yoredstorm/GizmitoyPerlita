@@ -14,9 +14,59 @@
   font-size: 14px;
 }
 
+.publish-pending {
+  margin-bottom: var(--space-5);
+  padding: 24px 26px;
+  border-radius: var(--r-l);
+  background: var(--room);
+}
+.publish-pending h2 {
+  margin-bottom: 8px;
+  font-size: clamp(24px, 3vw, 34px);
+}
+.publish-pending .button {
+  margin-top: 16px;
+}
+.publish-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 16px 36px;
+  margin-bottom: var(--space-5);
+}
+.publish-summary strong {
+  display: block;
+  font: 700 28px/1.1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+.publish-summary span {
+  color: var(--text-3);
+  font-size: 14px;
+}
+.publish-summary .button {
+  margin-left: auto;
+}
+.publish-transcript {
+  margin-bottom: 36px;
+}
+.publish-technical {
+  margin-top: 12px;
+  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+}
+.delivery-formats {
+  margin-top: 16px;
+}
+.turn[data-speaker="gizmito"] .turn-head strong {
+  color: var(--gizmito);
+}
+.turn[data-speaker="perlita"] .turn-head strong {
+  color: var(--perlita);
+}
+
 .journal-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 40px;
   align-items: start;
   margin-bottom: 36px;
@@ -162,17 +212,28 @@
 .workspace-pane > .control-disclosure {
   margin-bottom: 12px;
 }
-
-@media (max-width: 1000px) {
-  .journal-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
+#view-engine .inspector,
+#view-engine .cost-panel,
+#view-engine .control-disclosure {
+  margin-bottom: var(--space-5);
 }
+#view-engine .empty,
+.engine-empty {
+  padding: var(--space-5);
+  border-radius: var(--r-m);
+  background: var(--room);
+}
+
 @media (max-width: 760px) {
-  .episode-delivery {
+  .episode-delivery,
+  .publish-pending {
     margin-inline: calc(var(--gutter) * -1);
     padding: 24px var(--gutter);
     border-radius: 0;
+  }
+  .publish-summary .button {
+    margin-left: 0;
+    width: 100%;
   }
   .stat-strip {
     display: grid;

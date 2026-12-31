@@ -1,11 +1,23 @@
-import { ChatIcon, DuoIcon, LibraryIcon, MicIcon } from "./Icons.jsx";
+import { ChatIcon, DuoIcon, EngineIcon, LibraryIcon, MicIcon, MoreIcon } from "./Icons.jsx";
 
-const SECTIONS = [
-  ["studio", "Estudio", MicIcon],
-  ["characters", "Personajes", DuoIcon],
-  ["audience", "Audiencia", ChatIcon],
+const PRIMARY = [
   ["archive", "Episodios", LibraryIcon],
+  ["studio", "Estudio", MicIcon],
+  ["characters", "Presentadores", DuoIcon],
 ];
+const MORE = [
+  ["audience", "Audiencia", ChatIcon],
+  ["engine", "Datos técnicos", EngineIcon],
+];
+
+function NavButton({ view, label, Icon, active = false }) {
+  return (
+    <button type="button" data-view={view} title={label} className={`nav-btn${active ? " active" : ""}`} aria-current={active ? "page" : undefined}>
+      <Icon />
+      <span>{label}</span>
+    </button>
+  );
+}
 
 export default function Sidebar() {
   return (
@@ -17,14 +29,20 @@ export default function Sidebar() {
         </span>
         <strong className="brand-name">Gizmito &amp; Perlita</strong>
       </a>
-      <nav className="nav" aria-label="Secciones" data-marker=".nav-btn">
+      <nav className="nav" aria-label="Secciones" data-marker=".nav-btn, .nav-more">
         <span className="marker" aria-hidden="true" />
-        {SECTIONS.map(([view, label, Icon], i) => (
-          <button key={view} type="button" data-view={view} title={label} className={`nav-btn${i ? "" : " active"}`} aria-current={i ? undefined : "page"}>
-            <Icon />
-            <span>{label}</span>
-          </button>
+        {PRIMARY.map(([view, label, Icon]) => (
+          <NavButton key={view} view={view} label={label} Icon={Icon} active={view === "archive"} />
         ))}
+        <button type="button" id="nav-more" className="nav-btn nav-more" title="Más" aria-expanded="false" aria-controls="nav-more-sheet" aria-haspopup="true">
+          <MoreIcon />
+          <span>Más</span>
+        </button>
+        <div id="nav-more-sheet" className="nav-more-sheet">
+          {MORE.map(([view, label, Icon]) => (
+            <NavButton key={view} view={view} label={label} Icon={Icon} />
+          ))}
+        </div>
       </nav>
       <div className="signal-state">
         <span id="on-air-lamp" className="on-air-lamp">

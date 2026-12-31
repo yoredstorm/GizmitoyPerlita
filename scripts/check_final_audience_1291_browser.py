@@ -8,6 +8,7 @@ with sync_playwright() as p:
     page.on("pageerror",lambda e:errors.append(str(e)))
     page.goto(URL,wait_until="networkidle")
     page.wait_for_function("!document.getElementById('create').disabled")
+    page.locator('button[data-view="studio"]').click()
     page.locator("#mode").select_option("demo")
     page.locator("#title").fill("Última ronda")
     page.locator("#guide").fill("Una gotera cayó en un colador y luego dejó de llover.")

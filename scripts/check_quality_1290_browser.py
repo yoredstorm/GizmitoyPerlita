@@ -45,7 +45,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.add_init_script(f"sessionStorage.setItem('gp-episode','{eid}');")
                 page.goto(URL,wait_until="networkidle")
                 page.wait_for_function("document.getElementById('metric-turns').textContent==='1'")
-                page.locator("#tab-review").click()
+                if w<=760:
+                    page.locator("#nav-more").click()
+                    page.locator('button[data-view="engine"]').wait_for(state="visible")
+                page.locator('button[data-view="engine"]').click()
                 page.wait_for_function("document.getElementById('quality-status').textContent.includes('1 comentarios')")
                 assert "Modo demo" in page.locator("#quality-status").inner_text()
                 assert "Moderación desde recepción" in page.locator("#quality-audience").inner_text()

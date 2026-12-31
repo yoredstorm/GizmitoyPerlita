@@ -51,7 +51,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.add_init_script(f"sessionStorage.setItem('gp-episode','{eid}');")
                 page.goto("http://127.0.0.1:8765/",wait_until="networkidle")
                 page.wait_for_function("document.getElementById('metric-turns').textContent==='1'")
-                page.locator("#tab-review").click()
+                if width<=760:
+                    page.locator("#nav-more").click()
+                    page.locator('button[data-view="engine"]').wait_for(state="visible")
+                page.locator('button[data-view="engine"]').click()
                 page.wait_for_function("document.getElementById('cost-total').textContent==='$2.0032'")
                 assert page.locator("#cost-projected").text_content()=="$40.064"
                 assert len(page.locator("#cost-providers .cost-provider").all())==3

@@ -6,22 +6,33 @@ assert.equal(initialWorkspace({plan:{approved:false},status:"ready"}),"prepare")
 assert.equal(initialWorkspace({plan:{approved:true},status:"ready"}),"live");
 assert.equal(initialWorkspace({plan:{approved:true},status:"finished"}),"review");
 
-const names=["prepare","live","audio","review"];
+const steps=["prepare","live","review"];
+const panelsNames=["prepare","live","audio","review"];
 function element(dataset){
   return {dataset,hidden:false,tabIndex:0,attrs:{},classList:{toggle(){}},
     setAttribute(k,v){this.attrs[k]=v;},addEventListener(k,v){this[k]=v;},focus(){this.focused=true;}};
 }
-const tabs=names.map(x=>element({studioTab:x}));
-const panels=names.map(x=>element({studioPanel:x}));
-const root={dataset:{},querySelectorAll(s){return s==="[data-studio-tab]"?tabs:s==="[data-studio-panel]"?panels:[];}};
+const tabs=steps.map(x=>element({studioTab:x}));
+const panels=panelsNames.map(x=>element({studioPanel:x}));
+const mix=element({});
+mix.id="tab-audio";
+const root={dataset:{},querySelectorAll(s){
+  if(s==="[data-studio-tab]")return tabs;
+  if(s==="[data-studio-panel]")return panels;
+  if(s==="[data-workspace-jump]")return [];
+  return [];
+},querySelector(s){return s==="#tab-audio"?mix:null;}};
 const workspace=new StudioWorkspace(root);
 assert.equal(root.dataset.workspace,"prepare");
 workspace.open("live");
 assert.equal(tabs[1].attrs["aria-selected"],"true");
 assert.equal(panels[1].hidden,false);assert.equal(panels[0].hidden,true);
 tabs[1].keydown({key:"ArrowRight",preventDefault(){}});
-assert.equal(workspace.active,"audio");assert.equal(tabs[2].focused,true);
+assert.equal(workspace.active,"review");assert.equal(tabs[2].focused,true);
+assert.equal(workspace.open("audio"),true);assert.equal(workspace.active,"audio");
+assert.equal(panels[2].hidden,false);assert.equal(panels[1].hidden,false);
 assert.equal(workspace.open("unknown"),false);assert.equal(workspace.active,"audio");
+workspace.open("review");assert.equal(panels[2].hidden,true);assert.equal(panels[3].hidden,false);
 const detail={tagName:"DETAILS",open:false,parentElement:null};revealInvalid({parentElement:detail});assert.equal(detail.open,true);
 
 const values={

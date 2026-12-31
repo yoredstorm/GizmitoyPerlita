@@ -28,6 +28,19 @@ export const LibraryIcon = () => (
     <path d="M4 4v16M9 4v16M14 4.5l5.5 15" />
   </Icon>
 );
+export const EngineIcon = () => (
+  <Icon>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12 3.5v2.2M12 18.3V20.5M4.8 7.2l1.9 1.1M17.3 15.7l1.9 1.1M4.8 16.8l1.9-1.1M17.3 8.3l1.9-1.1" />
+  </Icon>
+);
+export const MoreIcon = () => (
+  <Icon>
+    <circle cx="6" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="18" cy="12" r="1.4" fill="currentColor" stroke="none" />
+  </Icon>
+);
 export const NextIcon = () => (
   <Icon>
     <path d="M6 5l9 7-9 7zM18.5 5v14" />

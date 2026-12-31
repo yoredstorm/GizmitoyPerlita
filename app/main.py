@@ -28,7 +28,7 @@ from . import moderation, show
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.29.2")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.30.0")
 app.add_middleware(progress.ProgressMiddleware)
 app.add_middleware(access.StudioAccess)
 episodes: dict[str, Episode] = {}

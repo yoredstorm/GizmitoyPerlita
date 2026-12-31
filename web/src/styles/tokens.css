@@ -38,11 +38,23 @@
   --r-l: 22px;
   --out: cubic-bezier(0.22, 1, 0.36, 1);
 
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --text-s: 13px;
+  --text-m: 16px;
+  --text-l: 22px;
+  --text-xl: 32px;
+
   --rail: 236px;
   --player: 92px;
   --dock: 0px;
   --top: 0px;
   --gutter: 36px;
+  --toast-reserve: 0px;
 }
 
 @media (max-width: 1199px) {

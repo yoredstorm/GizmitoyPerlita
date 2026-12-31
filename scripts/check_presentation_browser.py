@@ -7,7 +7,7 @@ URL = os.getenv("PODCAST_TEST_URL", "http://127.0.0.1:8765/")
 OUT = Path(os.getenv("PODCAST_TEST_SCREENSHOTS", "/tmp/gp-presentation-shots"))
 OUT.mkdir(parents=True, exist_ok=True)
 TITLE = "El misterio de la casa abandonada y las aventuras inesperadas de Gizmito y Perlita durante una noche de tormenta"
-CHECK = """()=>[...document.querySelectorAll('.player button,.player label,.sidebar button,[role=tab],.presentation-tools button')].filter(n=>n.checkVisibility()).map(n=>[n.id||n.textContent.trim(),n.getBoundingClientRect()]).filter(([,r])=>r.width&&(r.right>innerWidth+1||r.left<-1||r.bottom>innerHeight+1)).map(([n])=>n)"""
+CHECK = """()=>[...document.querySelectorAll('.player button,.player label,.sidebar button,[role=tab],.presentation-tools button')].filter(n=>n.checkVisibility()&&!n.matches('[data-live-tab]')).map(n=>[n.id||n.textContent.trim(),n.getBoundingClientRect()]).filter(([,r])=>r.width&&(r.right>innerWidth+1||r.left<-1||r.bottom>innerHeight+1)).map(([n])=>n)"""
 
 with sync_playwright() as p:
     browser = p.chromium.launch(**({"executable_path": os.environ["CHROMIUM_EXECUTABLE"]} if os.getenv("CHROMIUM_EXECUTABLE") else {}), args=["--no-sandbox","--disable-dev-shm-usage"])
@@ -19,12 +19,13 @@ with sync_playwright() as p:
         page.on("console",lambda m:errors.append(m.text) if m.type=="error" else None)
         page.goto(URL,wait_until="networkidle")
         page.wait_for_function("!document.getElementById('create').disabled")
+        page.locator('button[data-view="studio"]').click()
         page.locator("#mode").select_option("demo")
         page.locator("#continuous-show").evaluate("n=>n.checked=false")
         page.locator("#automatic-moderation").evaluate("n=>n.checked=false")
         assert not page.locator("#player").is_visible()
         assert page.locator("#player").count()==1
-        assert page.locator("#create").evaluate("n=>getComputedStyle(n.parentElement).position")=="static"
+        assert page.locator("#create").evaluate("n=>getComputedStyle(n.parentElement).position")=="sticky"
         page.evaluate("window.__testAudio=document.getElementById('audio-player')")
         if w in (390,1440):page.screenshot(path=str(OUT/f"{w}-prepare.png"))
         page.locator("#title").fill(TITLE)

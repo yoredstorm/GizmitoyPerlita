@@ -34,9 +34,13 @@ function Lane({ lane, label }) {
 export default function Mix() {
   return (
     <Pane id="audio">
+      <div className="audio-drawer-head">
+        <h2>Consola de audio</h2>
+        <button type="button" id="audio-drawer-close" className="button outline small-button">Cerrar</button>
+      </div>
       <section className="mixer" aria-labelledby="mixer-title">
         <div className="section-head">
-          <div><span className="studio-eyebrow">G&amp;P · AUDIO</span><h2 id="mixer-title">Consola de mezcla</h2></div>
+          <div><h2 id="mixer-title">Consola de mezcla</h2></div>
           <span className="mixer-status" id="mixer-status">Sin señal local</span>
         </div>
         <p className="hint">Ganancia por canal. Los medidores indican RMS real cuando se reproduce una escena local.</p>
@@ -46,7 +50,7 @@ export default function Mix() {
               <div className="channel-head"><span className="channel-dot" /><label htmlFor={`mix-${name}`}>{label}</label></div>
               <div className="channel-main">
                 <div className="channel-gain">
-                  <span className="channel-label">GANANCIA</span>
+                  <span className="channel-label">Ganancia</span>
                   <input id={`mix-${name}`} type="range" min="0" max={max} defaultValue="100" aria-label={`Ganancia de ${label}`} />
                   <output id={`mix-value-${name}`} htmlFor={`mix-${name}`}>100%</output>
                 </div>
@@ -100,32 +104,6 @@ export default function Mix() {
           </div>
           <audio id="sfx-audio" preload="none" hidden />
         </section>
-        <section className="tool" aria-labelledby="server-title">
-          <h2 id="server-title">Emisión desde el servidor</h2>
-          <p className="hint">Continúa aunque cierres el estudio. Primero prepara una reserva de voz.</p>
-          <p className="server-state" id="server-state" role="status">
-            Sin emisión
-          </p>
-          <div className="tool-row">
-            <input type="datetime-local" id="server-schedule" aria-label="Programar fecha y hora" />
-            <button className="button outline" id="server-start" type="button">
-              Iniciar / programar
-            </button>
-            <button className="button outline" id="server-pause" type="button" disabled>
-              Pausar emisión
-            </button>
-            <button className="button outline" id="server-listen" type="button" disabled>
-              Escuchar en directo
-            </button>
-          </div>
-          <audio id="server-player" controls preload="none" hidden />
-          <p className="hint" id="server-listener-status" role="status">Sin escucha local.</p>
-        </section>
-      </div>
-      <div className="stage-shortcuts">
-        <button type="button" className="button outline small-button" data-workspace-jump="live">
-          Volver a cabina
-        </button>
       </div>
     </Pane>
   );

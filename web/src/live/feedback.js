@@ -34,7 +34,7 @@ function startMarkers() {
     const marker = nav.querySelector(".marker");
     const items = [...nav.querySelectorAll(nav.dataset.marker)];
     const place = () => {
-      const active = items.find((n) => n.classList.contains("active"));
+      const active = items.find((n) => n.classList.contains("active") && n.offsetWidth);
       if (!active?.offsetWidth) return;
       marker.style.width = `${active.offsetWidth}px`;
       marker.style.height = `${active.offsetHeight}px`;

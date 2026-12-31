@@ -1,13 +1,14 @@
 // Workspace navigation is independent of playback and emission.
 // The DOM stays mounted, so switching tabs never recreates audio controls.
-export const workspaceIds=["prepare","live","audio","review"];
+export const workspaceIds=["prepare","live","review"];
+export const workspacePanels=["prepare","live","audio","review"];
 export function initialWorkspace(episode){
   if(!episode||episode.plan&&!episode.plan.approved)return "prepare";
   return episode.status==="finished"?"review":"live";
 }
 export class StudioWorkspace{
   constructor(root,onChange=()=>{}){
-    this.root=root;this.onChange=onChange;this.active="prepare";
+    this.root=root;this.onChange=onChange;this.active="prepare";this.step="prepare";
     this.tabs=[...root.querySelectorAll("[data-studio-tab]")];
     this.panels=[...root.querySelectorAll("[data-studio-panel]")];
     for(const tab of this.tabs){
@@ -23,10 +24,32 @@ export class StudioWorkspace{
     root.querySelectorAll("[data-workspace-jump]").forEach(b=>b.addEventListener("click",()=>this.open(b.dataset.workspaceJump,{user:true,focus:true})));
     this.open("prepare");
   }
+  setDrawer(open){
+    const audio=this.panels.find(panel=>panel.dataset.studioPanel==="audio");
+    const mix=this.root.querySelector("#tab-audio");
+    if(audio)audio.hidden=!open;
+    this.root.dataset.audioDrawer=open?"open":"closed";
+    if(mix){
+      mix.classList.toggle("active",open);
+      mix.setAttribute("aria-pressed",String(open));
+      mix.setAttribute("aria-expanded",String(open));
+    }
+  }
   open(id,{user=false,focus=false}={}){
-    if(!workspaceIds.includes(id))return false;
-    this.active=id;this.root.dataset.workspace=id;
-    for(const panel of this.panels)panel.hidden=panel.dataset.studioPanel!==id;
+    if(!workspacePanels.includes(id))return false;
+    if(id==="audio"){
+      if(this.step!=="live")this.open("live",{user,focus:false});
+      this.setDrawer(true);
+      this.active="audio";
+      this.onChange(id);
+      return true;
+    }
+    this.step=id;this.active=id;this.root.dataset.workspace=id;
+    this.setDrawer(false);
+    for(const panel of this.panels){
+      if(panel.dataset.studioPanel==="audio")continue;
+      panel.hidden=panel.dataset.studioPanel!==id;
+    }
     for(const tab of this.tabs){
       const selected=tab.dataset.studioTab===id;
       tab.classList.toggle("active",selected);tab.setAttribute("aria-selected",String(selected));tab.tabIndex=selected?0:-1;

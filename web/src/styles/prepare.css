@@ -29,14 +29,27 @@
   display: none;
 }
 
+#workspace-prepare {
+  max-width: 720px;
+  margin-inline: auto;
+}
+#setup {
+  padding-bottom: 12px;
+}
 .setup-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(320px, 1fr);
-  gap: 24px 48px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
   align-items: start;
 }
-.setup-script {
+.setup-script,
+.setup-options {
   min-width: 0;
+}
+.setup-script h2,
+.setup-options h2 {
+  margin-bottom: 12px;
+  font-size: 24px;
 }
 .sheet-head {
   display: flex;
@@ -81,7 +94,7 @@
   background: var(--seat);
 }
 #guide {
-  min-height: 320px;
+  min-height: 220px;
   padding: 20px 22px;
   border-radius: var(--r-m);
   background: var(--room);
@@ -96,12 +109,11 @@
   font-size: 15px;
 }
 .idea-workshop {
-  margin-top: 18px;
+  margin: 0 0 22px;
 }
 .setup-options {
   display: grid;
   gap: 10px;
-  min-width: 0;
 }
 .field select {
   margin-bottom: 8px;
@@ -112,30 +124,79 @@
 .setup-options > .field select {
   margin-bottom: 4px;
 }
+.engine-status {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 10px 0;
+  color: var(--text-2);
+  font-size: 14px;
+}
+.engine-status label {
+  color: var(--text-3);
+}
+.engine-status select {
+  min-height: 44px;
+  max-width: 220px;
+}
+.engine-status .mode-note {
+  grid-column: 1 / -1;
+}
 .mode-note {
-  margin: 6px 0 4px;
+  margin: 0;
   color: var(--good);
   font-size: 14px;
 }
 .mode-note.warning {
   color: var(--caution);
 }
+.setup-advanced-group {
+  display: grid;
+  gap: 10px;
+  padding: 16px 0;
+  border-top: 1px solid var(--rule);
+}
+.setup-advanced-group:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+.setup-advanced-group h3 {
+  font: 700 16px/1.2 var(--display);
+}
 .setup-actions {
   position: sticky;
   z-index: 5;
   bottom: calc(var(--player) + var(--dock) + 14px);
-  grid-column: 1 / -1;
-  justify-self: end;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: var(--r-m);
+  background: var(--room);
 }
 .setup-actions .button {
-  min-width: 250px;
+  min-width: 220px;
   min-height: 54px;
+  flex: none;
   box-shadow: 0 10px 30px rgb(4 4 16 / 0.6);
 }
 .setup-actions .button:disabled {
   opacity: 1;
   background: var(--raised);
   color: var(--text-2);
+}
+.setup-action-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  font-size: 14px;
+}
+.setup-action-copy span {
+  color: var(--text-3);
 }
 /* Once an episode exists the button cannot be used: give the room back. */
 .has-episode .setup-actions {
@@ -162,11 +223,6 @@
   background: var(--room);
 }
 
-@media (max-width: 1000px) {
-  .setup-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @media (max-width: 760px) {
   .sheet-head {
     flex-direction: column;
@@ -176,7 +232,7 @@
   }
   .sheet-cover {
     width: 100%;
-    height: 148px;
+    height: 72px;
   }
   .sheet-cover img {
     width: 150px;
@@ -188,15 +244,35 @@
     right: 6%;
   }
   #guide {
-    min-height: 240px;
+    min-height: 180px;
     padding: 16px;
     font-size: 17px;
   }
   .setup-actions {
-    justify-self: stretch;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 10px;
+  }
+  .setup-action-copy {
+    display: none;
   }
   .setup-actions .button {
     width: 100%;
+    min-width: 0;
+  }
+  #setup {
+    padding-bottom: calc(96px + var(--dock));
+  }
+  #workspace-prepare #guide {
+    min-height: 380px;
+    height: 380px;
+    scroll-margin-bottom: calc(96px + var(--player) + var(--dock));
+  }
+  #workspace-prepare .sheet-head {
+    margin-bottom: 12px;
+  }
+  #workspace-prepare .idea-workshop {
+    margin-bottom: 12px;
   }
   .plan-actions {
     position: static;
@@ -207,7 +283,7 @@
 @media (max-height: 500px) {
   .setup-actions,
   .plan-actions {
-    position: static;
+    position: sticky;
   }
   .sheet-cover {
     height: 110px;

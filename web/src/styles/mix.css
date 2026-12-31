@@ -93,8 +93,27 @@
   font-size: 14px;
 }
 
+#workspace-audio:not([hidden]) {
+  position: fixed;
+  z-index: 55;
+  top: 0;
+  right: 0;
+  bottom: calc(var(--player) + var(--dock));
+  width: min(760px, 100vw);
+  overflow: auto;
+  padding: 20px 20px 28px;
+  background: var(--night);
+  box-shadow: -16px 0 40px rgb(0 0 0 / 0.35);
+}
+.audio-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
 .mixer {
-  margin-top: 40px;
+  margin-top: 0;
 }
 .mixer-lanes {
   display: grid;
@@ -116,7 +135,7 @@
 }
 .mix-tools {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   margin-top: 36px;
 }

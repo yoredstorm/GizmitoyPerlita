@@ -3,18 +3,17 @@ import Live from "./Live.jsx";
 import Mix from "./Mix.jsx";
 import Review from "./Review.jsx";
 
-const AREAS = [
-  ["prepare", "Preparar"],
-  ["live", "Cabina"],
-  ["audio", "Mezcla"],
-  ["review", "Registro"],
+const STEPS = [
+  ["prepare", "1. Guion"],
+  ["live", "2. En vivo"],
+  ["review", "3. Publicar"],
 ];
 
 export default function Studio() {
   return (
-    <section id="view-studio" className="view">
-      <div className="page-head">
-        <h1>Estudio</h1>
+    <section id="view-studio" className="view" hidden>
+      <div className="page-head studio-head">
+        <h1 data-mirror="episode-title">Gizmito &amp; Perlita</h1>
         <div className="head-actions">
           <span id="status" className="status-indicator">
             <span className="online-dot" />
@@ -25,23 +24,26 @@ export default function Studio() {
           </button>
         </div>
       </div>
-      <div className="tabs" role="tablist" aria-label="Áreas del estudio" data-marker="[data-studio-tab]">
-        <span className="marker" aria-hidden="true" />
-        {AREAS.map(([id, label], i) => (
-          <button
-            key={id}
-            id={`tab-${id}`}
-            type="button"
-            role="tab"
-            aria-selected={i === 0}
-            aria-controls={`workspace-${id}`}
-            tabIndex={i ? -1 : undefined}
-            data-studio-tab={id}
-            className={`tab${i ? "" : " active"}`}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="studio-steps-row">
+        <div className="tabs studio-steps" role="tablist" aria-label="Pasos del estudio" data-marker="[data-studio-tab]">
+          <span className="marker" aria-hidden="true" />
+          {STEPS.map(([id, label], i) => (
+            <button
+              key={id}
+              id={`tab-${id}`}
+              type="button"
+              role="tab"
+              aria-selected={i === 0}
+              aria-controls={`workspace-${id}`}
+              tabIndex={i ? -1 : undefined}
+              data-studio-tab={id}
+              data-step-state={i ? "pending" : "active"}
+              className={`tab${i ? "" : " active"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
       </div>
       <Prepare />
       <Live />

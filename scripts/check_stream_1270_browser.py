@@ -65,7 +65,7 @@ uvicorn.run(app,host="127.0.0.1",port=8766,log_level="error")
                     page.add_init_script(f"sessionStorage.setItem('gp-episode','{ep['id']}');")
                     page.goto(URL,wait_until="domcontentloaded")
                     page.wait_for_function("!document.getElementById('server-listen').disabled",timeout=20000)
-                    page.locator("#tab-audio").click()
+                    page.locator("#live-tab-production").click()
                     page.locator("#server-listen").click()
                     try:page.wait_for_function("document.getElementById('server-player').currentTime>0.2",timeout=22000)
                     except Exception:

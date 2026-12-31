@@ -2,18 +2,28 @@ import { Skeleton } from "../components/Field.jsx";
 
 export default function Archive() {
   return (
-    <section id="view-archive" className="view" hidden>
+    <section id="view-archive" className="view">
       <div className="page-head">
         <h1>Episodios</h1>
         <button id="archive-new" type="button" className="button primary">
           Nuevo episodio
         </button>
       </div>
-      <p className="lede">Retoma una pauta en pausa o vuelve a un programa anterior.</p>
-      <div id="archive-list" className="archive-list">
-        <Skeleton rows={5} label="Cargando episodios…" />
+      <div className="archive-tabs" role="tablist" aria-label="Episodios">
+        <button type="button" id="archive-tab-library" className="archive-tab active" role="tab" aria-selected="true" aria-controls="archive-library" data-archive-tab="library">
+          Biblioteca
+        </button>
+        <button type="button" id="archive-tab-memory" className="archive-tab" role="tab" aria-selected="false" aria-controls="archive-memory" data-archive-tab="memory">
+          Memoria
+        </button>
       </div>
-      <section>
+      <div id="archive-library" role="tabpanel" aria-labelledby="archive-tab-library">
+        <p className="lede">Retoma una pauta en pausa o vuelve a un programa anterior.</p>
+        <div id="archive-list" className="archive-list">
+          <Skeleton rows={5} label="Cargando episodios…" />
+        </div>
+      </div>
+      <div id="archive-memory" role="tabpanel" aria-labelledby="archive-tab-memory" hidden>
         <div className="section-head">
           <h2>Memoria del podcast</h2>
           <span id="program-memory-count" className="count" />
@@ -38,7 +48,7 @@ export default function Archive() {
         <div id="program-memory-results" className="memory-results">
           <Skeleton rows={2} label="Buscando memoria guardada…" />
         </div>
-      </section>
+      </div>
     </section>
   );
 }
