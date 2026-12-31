@@ -307,6 +307,8 @@ class Comment(StrictModel):
     moderation_confidence: float | None = Field(default=None,ge=0,le=1)
     studio_attempts: int = Field(default=0,ge=0,le=2)
     received_at: str | None = None
+    classified_at: str | None = None
+    reviewed_at: str | None = None
 
 class Decision(StrictModel):
     provider: Literal["jev", "demo", "policy"]

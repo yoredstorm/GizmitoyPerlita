@@ -78,6 +78,27 @@ function ProductionCosts() {
   );
 }
 
+function OperationalQuality() {
+  return (
+    <section className="cost-panel quality-panel" aria-labelledby="quality-heading">
+      <div className="section-head">
+        <div><span className="studio-eyebrow">Salud de la emisión</span><h2 id="quality-heading">Calidad operativa</h2></div>
+        <button type="button" id="quality-refresh" className="button outline small-button">Actualizar</button>
+      </div>
+      <p id="quality-status" className="hint" role="status">Prepara o abre un episodio.</p>
+      <div id="quality-audience" className="cost-provider-totals" />
+      <div id="quality-transport" className="cost-providers" />
+      <Disclosure title="Latencia por proveedor" detail="p50 · p90 · p95 · errores">
+        <div id="quality-providers" className="cost-providers" />
+      </Disclosure>
+      <Disclosure title="Etapas de producción" detail="Medición de llamadas y preparación">
+        <div id="quality-phases" className="cost-provider-totals" />
+      </Disclosure>
+      <p id="quality-note" className="hint" />
+    </section>
+  );
+}
+
 export default function Review() {
   return (
     <Pane id="review">
@@ -92,6 +113,7 @@ export default function Review() {
       </section>
 
       <ProductionCosts />
+      <OperationalQuality />
       <div className="journal-layout">
         <section className="transcript-panel">
           <div className="section-head">

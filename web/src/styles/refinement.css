@@ -281,3 +281,8 @@ body[data-presentation="true"] .comments .comment[data-public="false"] { display
 .program-promo[open] { padding:8px; background:var(--seat); }
 .program-promo:not([open])>label { display:none; }
 .producer-decisions { max-height:130px; overflow:auto; margin-top:8px; }
+
+.quality-panel #quality-audience { margin:12px 0; }
+.quality-panel #quality-transport { grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr)); }
+.quality-panel #quality-providers:empty::after { content:"No hay llamadas registradas."; color:var(--text-3); font-size:13px; }
+.quality-panel #quality-phases:empty::after { content:"No hay muestras de etapas."; color:var(--text-3); font-size:13px; }

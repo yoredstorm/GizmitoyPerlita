@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 page.locator("#tab-review").click()
                 page.wait_for_function("document.getElementById('cost-total').textContent==='$2.0032'")
                 assert page.locator("#cost-projected").text_content()=="$40.064"
-                assert len(page.locator(".cost-provider").all())==3
+                assert len(page.locator("#cost-providers .cost-provider").all())==3
                 page.locator("#cost-minutes").fill("30")
                 assert page.locator("#cost-projected").text_content()=="$20.032"
                 assert "100" in page.locator("#cost-providers").text_content()

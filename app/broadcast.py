@@ -7,11 +7,14 @@ from time import monotonic
 
 from . import exporter, stream_audio, telemetry
 from .live_buffer import ProgramBuffer
+from .gateway import settings_int
 
 log=logging.getLogger(__name__)
 ACTIVE={"scheduled","warming","on_air","recovering"}
 END=None
 WAIT_DETAIL="Ronda de audiencia · esperando comentarios aprobados o siguiente tema."
+
+def listener_limit():return settings_int("PODCAST_MAX_LISTENERS",25,1,500)
 
 def recovery_window():
     try:return max(30,min(1800,int(os.getenv("PODCAST_BROADCAST_RECOVERY_SECONDS","300"))))
@@ -29,7 +32,7 @@ class Broadcast:
     def status(self):
         return {"state":self.state,"scheduled_at":self.scheduled_at.isoformat(),
                 "detail":self.detail,"current_turn":self.current_turn,
-                "listeners":len(self.subscribers),"started_at":self.started_at,
+                "listeners":len(self.subscribers),"listener_limit":listener_limit(),"started_at":self.started_at,
                 "reserve":self.ep.buffer_status(),"underruns":self.underruns,"max_lag_ms":round(self.max_lag*1000),
                 "stream_url":f"/api/episodes/{self.ep.id}/broadcast/stream",
                 "completed_turns":sum(bool(t.airing_completed_at) for t in self.ep.turns),
@@ -54,9 +57,15 @@ class Broadcast:
                 while not q.empty():q.get_nowait()
                 q.put_nowait(END)
 
-    async def stream(self):
-        q=asyncio.Queue(maxsize=30)
-        self.subscribers.add(q)
+    def subscribe(self):
+        if len(self.subscribers)>=listener_limit():return None
+        q=asyncio.Queue(maxsize=30);self.subscribers.add(q);return q
+
+    async def unsubscribe(self,q):self.subscribers.discard(q)
+
+    async def stream(self,q=None):
+        if q is None:q=self.subscribe()
+        if q is None:return
         try:
             while self.state in ACTIVE or not q.empty():
                 try:data=await asyncio.wait_for(q.get(),15)

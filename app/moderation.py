@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import re
+from datetime import datetime,timezone
 from . import providers, telemetry
 
 log = logging.getLogger(__name__)
@@ -49,6 +50,7 @@ def manual(ep,comment,approve):
         raise ValueError("Solo se pueden revisar comentarios de la cola de moderación; el odio y contenido inseguro no se reabren.")
     apply(comment,"approve" if approve else "reject", "other" if comment.category=="unknown" else comment.category,1.,"operator")
     comment.moderation_reason="Aprobado por el productor." if approve else "Rechazado por el productor."
+    comment.reviewed_at=datetime.now(timezone.utc).isoformat()
 
 # One bounded worker per episode, at most two classifications at once.
 # No episode generation lock held during inference. The receipt is saved before
@@ -83,6 +85,7 @@ async def classify(ep,c):
     if not current or current.status!="classifying" or ep.complete:return
     old=current.model_copy(deep=True)
     apply(current,verdict,category,confidence,provider)
+    current.classified_at=datetime.now(timezone.utc).isoformat()
     if hard_block:current.moderation_reason="Bloqueo local de abuso explícito tras clasificación."
     elif provider=="policy":current.moderation_reason=REASONS["unavailable"]
     try:

@@ -22,17 +22,20 @@ from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, CommentBatch, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest, SoundDirection, EditorialRating, ProducerPolicy, PromotionalSpot)
-from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry, gateway, audio_quality, costs
+from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry, gateway, audio_quality, costs, quality, access
 from . import audience as audience_engine
 from . import moderation, show
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.28.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.29.0")
 app.add_middleware(progress.ProgressMiddleware)
+app.add_middleware(access.StudioAccess)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
 broadcasts: dict[str,Broadcast]={}
+
+def active_station_limit():return gateway.settings_int("PODCAST_MAX_ACTIVE_BROADCASTS",2,1,8)
 
 class AudioMode(StrictModel):
     enabled: bool
@@ -54,6 +57,9 @@ def require_local_transport(episode_id):
 async def restore_broadcasts():
     await gateway.start()
     for row in get_store().pending_broadcasts():
+        if sum(j.state in ACTIVE for j in broadcasts.values())>=active_station_limit():
+            get_store().save_broadcast(row["episode_id"],row["scheduled_at"],"paused","Límite de estaciones activas. Reanuda manualmente.")
+            continue
         try:
             ep=get_episode(row["episode_id"])
             job=Broadcast(ep,datetime.fromisoformat(row["scheduled_at"]))
@@ -74,6 +80,7 @@ async def shutdown_broadcasts():
 async def start_broadcast(episode_id:str,req:BroadcastStart|None=None):
     ep=get_episode(episode_id)
     if station_owned(episode_id):return broadcasts[episode_id].status()
+    if sum(j.state in ACTIVE for j in broadcasts.values())>=active_station_limit():raise HTTPException(429,"Límite de estaciones activas; finaliza otra antes de iniciar.")
     if ep.lock.locked():raise HTTPException(409,"Espera la intervención en curso.")
     try:ep.require_plan()
     except ValueError as e:raise HTTPException(409,str(e)) from None
@@ -109,7 +116,10 @@ async def pause_broadcast(episode_id:str):
 async def broadcast_stream(episode_id:str):
     job=broadcasts.get(episode_id)
     if not job or job.state not in ACTIVE:raise HTTPException(409,"No hay una emisión activa.")
-    return StreamingResponse(job.stream(),media_type="audio/mpeg",headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
+    q=job.subscribe()
+    if q is None:raise HTTPException(503,"La emisión alcanzó el límite de oyentes. Intenta de nuevo.",headers={"Retry-After":"5"})
+    return StreamingResponse(job.stream(q),media_type="audio/mpeg",headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"},
+                             background=BackgroundTask(job.unsubscribe,q))
 
 class PlaybackReport(StrictModel):
     event: Literal["started","ended"]
@@ -204,6 +214,13 @@ def get_turn(ep, index):
     if not turn:
         raise HTTPException(404,"Intervención no encontrada.")
     return turn
+
+@app.get("/healthz",include_in_schema=False)
+async def healthz():
+    required,valid,_,_=access.settings()
+    if required and not valid:raise HTTPException(503,"Configuración de acceso no válida.")
+    with get_store().connect() as conn:conn.execute("SELECT 1").fetchone()
+    return {"status":"ok"}
 
 @app.get("/api/config")
 async def config():
@@ -445,6 +462,12 @@ async def engine_diagnostics(episode_id:str):
     result.update(cost_usd=None if cost["partial"] else cost["known_cost_usd"],known_cost_usd=cost["known_cost_usd"],cost_note=cost["note"])
     result["publication_journal"]=ep.store.publication_journal(ep.id)[-20:]
     return result
+
+@app.get("/api/episodes/{episode_id}/quality")
+async def episode_quality(episode_id:str):
+    ep=get_episode(episode_id)
+    job=broadcasts.get(ep.id)
+    return quality.report(ep,ep.store.engine_trace(ep.id),job.status() if job else None)
 
 @app.get("/api/episodes/{episode_id}/costs")
 async def episode_costs(episode_id:str):

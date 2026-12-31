@@ -1,0 +1,67 @@
+name: Podcast CI
+"on":
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: podcast-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NOVITA_API_KEY: ""
+      JEV_API_KEY: ""
+      ELEVENLABS_API_KEY: ""
+      PODCAST_DATA_DIR: ${{ runner.temp }}/podcast-tests
+      PODCAST_REQUIRE_AUTH: "0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: FFmpeg and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install -r requirements.txt
+      - name: Build React production studio
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+      - name: Python engine tests (offline)
+        run: python -m unittest discover -s tests -v
+      - name: JavaScript contracts
+        run: |
+          for f in tests/*.mjs; do node "$f" || exit 1; done
+      - name: Install Chromium for smoke tests
+        run: |
+          python -m pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+      - name: Browser smoke · cost, producer and transport (no API credits)
+        env:
+          PYTHONPATH: "."
+          PODCAST_TEST_WAIT_SECONDS: "12"
+        run: |
+          python -u scripts/check_costs_browser.py
+          python -u scripts/check_quality_1290_browser.py
+          python -u scripts/check_stream_1270_browser.py
+          PODCAST_DATA_DIR="$(mktemp -d)" python -m uvicorn app.main:app --host 127.0.0.1 --port 8765 --log-level error &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8765/healthz && break
+            sleep 1
+          done
+          python -u scripts/check_producer_1280_browser.py

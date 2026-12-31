@@ -1,12 +1,12 @@
-import {StationListener} from "./station-listener.js?v=1.28.0";
-import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.28.0";
-import {readEpisodeRequest} from "./setup-form.js?v=1.28.0";
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.28.0";
+import {StationListener} from "./station-listener.js?v=1.29.0";
+import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.29.0";
+import {readEpisodeRequest} from "./setup-form.js?v=1.29.0";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.29.0";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.28.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.28.0";
-import {OperationProgress} from "./operation-progress.js?v=1.28.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.28.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.29.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.29.0";
+import {OperationProgress} from "./operation-progress.js?v=1.29.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.29.0";
 const $ = id => document.getElementById(id);
 // The studio dialog resolves like window.confirm; audio keeps playing meanwhile.
 const confirmDialog=message=>globalThis.gpConfirm?globalThis.gpConfirm(message):Promise.resolve(confirm(message));
@@ -1977,6 +1977,57 @@ function pollCosts(){
 }
 setInterval(pollCosts,4000);
 $("tab-review").addEventListener("click",()=>{if(episode)refreshCosts();else resetCosts();});
+
+// Operational quality is descriptive: missing samples are not zeros.
+let qualityId=null,qualityLoading=false;
+const msLabel=x=>Number.isFinite(x)?(x>=1000?(x/1000).toFixed(2)+" s":Math.round(x)+" ms"):"—";
+function metricCard(label,value,extra){
+  const d=el("div",undefined,"cost-provider-total");d.append(el("span",label),el("strong",value));
+  if(extra)d.append(el("span",extra));return d;
+}
+function resetQuality(){
+  qualityId=null;
+  for(const id of ["quality-audience","quality-providers","quality-phases","quality-transport"])$(id).replaceChildren();
+  $("quality-status").textContent="Prepara o abre un episodio.";$("quality-note").textContent="";
+}
+function renderQuality(q){
+  const a=q.audience;
+  $("quality-status").textContent=(q.mode==="demo"?"Modo demo · conversación simulada":"Modo real · datos registrados")+" · "+a.received+" comentarios · "+(a.states.answered||0)+" atendidos";
+  $("quality-audience").replaceChildren(...[
+    ["Moderación desde recepción",a.moderation],["Revisión humana",a.operator_review],["Primera respuesta publicada",a.first_publication],
+    ["Primera voz iniciada",a.first_airing],["Última voz confirmada",a.last_airing]
+  ].map(([label,m])=>metricCard(label,msLabel(m.p90_ms),"p90 · "+m.samples+" muestras")));
+  const s=q.station||q.station_history.at(-1);
+  if(s){
+    $("quality-transport").replaceChildren(...[
+      ["Espera intencional · sin voz",duration(s.wait_seconds||0)],["Tiempo recuperando",duration(s.recovery_seconds||0)],
+      ["Reintentos / faltantes de reserva",(s.retries??"—")+" / "+(s.underruns??"—")],["Deriva máxima del reloj",msLabel(s.max_lag_ms)],
+      ["Oyentes lentos desconectados",String(s.disconnected_listeners??"—")],["Costo valorado / h",moneyUSD(q.projected_hour_usd)+(q.partial_cost?" *":"")]
+    ].map(([label,value])=>metricCard(label,value)));
+  }else $("quality-transport").replaceChildren(metricCard("Transporte de servidor","Sin sesión registrada"),metricCard("Costo valorado / h",moneyUSD(q.projected_hour_usd)+(q.partial_cost?" *":"")));
+  $("quality-providers").replaceChildren(...q.providers.map(g=>{
+    const card=el("article",undefined,"cost-provider");
+    card.append(el("strong",g.provider+" · "+(g.model||"Modelo no registrado")),el("p",g.calls+" llamadas · "+g.attempts+" intentos · "+g.errors+" errores · "+g.cancelled+" canceladas","hint"));
+    const dl=el("dl",undefined,"cost-metrics");
+    for(const [label,value] of [["p50",msLabel(g.latency.p50_ms)],["p90",msLabel(g.latency.p90_ms)],["p95",msLabel(g.latency.p95_ms)],["p90 exitosas",msLabel(g.successful_latency.p90_ms)],["Muestras",g.latency.samples]]){
+      const d=el("div");d.append(el("dt",label),el("dd",value));dl.append(d);
+    }
+    card.append(dl);return card;
+  }));
+  $("quality-phases").replaceChildren(...q.phases.map(m=>metricCard(m.phase,msLabel(m.p90_ms),"p90 · "+m.samples+" muestras")));
+  $("quality-note").textContent=q.note;
+}
+async function refreshQuality(){
+  if(!episode)return resetQuality();
+  if(qualityLoading)return;qualityLoading=true;
+  const id=episode.id;if(qualityId!==id)resetQuality();
+  try{const q=await api("/episodes/"+id+"/quality");if(episode?.id!==id)return;qualityId=id;renderQuality(q);}
+  catch(e){if(episode?.id===id)$("quality-status").textContent="No se pudieron obtener las métricas: "+e.message;}
+  finally{qualityLoading=false;}
+}
+$("quality-refresh").addEventListener("click",refreshQuality);
+$("tab-review").addEventListener("click",refreshQuality);
+setInterval(()=>{if(qualityId&&qualityId!==episode?.id)resetQuality();if(episode&&!$("workspace-review").hidden&&view==="studio")refreshQuality();},8000);
 
 $("refresh-diagnostics").addEventListener("click",async()=>{
   const panel=$("engine-diagnostics");if(!episode){panel.textContent="Prepara un episodio.";return;}
