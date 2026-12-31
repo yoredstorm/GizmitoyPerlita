@@ -94,7 +94,7 @@ class Engine100(unittest.IsolatedAsyncioTestCase):
         await job.stop();self.assertEqual(job.state,"paused")
         self.assertFalse(self.store.pending_broadcasts())
         async def synth(text,plan):return result(text,15)
-        with patch.object(speech,"synthesize",side_effect=synth),patch.object(exporter,"render_broadcast_segment",return_value=(b"test",.001)):
+        with patch.object(speech,"synthesize",side_effect=synth),patch.object(exporter,"render_broadcast_segment",return_value=(__import__("app.stream_audio",fromlist=["quiet_packet"]).quiet_packet()[0][:417],.001)):
             job=Broadcast(ep,datetime.now(timezone.utc));job.start()
             await until(lambda:job.state=="finished",timeout=10)
             self.assertTrue(ep.turns)

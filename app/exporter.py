@@ -217,5 +217,5 @@ def render_broadcast_segment(episode,turn):
             f.write(b"\0\0"*round(RATE*max(0,pause-getattr(turn,"sound_tail_ms",0))/1000))
         target=root/"stream.mp3"
         _ffmpeg(["-f","s16le","-ar",str(RATE),"-ac","1","-i",str(pcm),"-c:a","libmp3lame","-b:a","128k",
-                 "-write_xing","0","-id3v2_version","0",str(target)])
+                 "-reservoir","0","-write_xing","0","-id3v2_version","0",str(target)])
         return target.read_bytes(),pcm.stat().st_size/(2*RATE)

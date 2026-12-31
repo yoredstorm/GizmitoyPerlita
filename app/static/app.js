@@ -1,11 +1,12 @@
-import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.26.1";
-import {readEpisodeRequest} from "./setup-form.js?v=1.26.1";
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.26.1";
+import {StationListener} from "./station-listener.js?v=1.27.0";
+import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.27.0";
+import {readEpisodeRequest} from "./setup-form.js?v=1.27.0";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.27.0";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.26.1";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.26.1";
-import {OperationProgress} from "./operation-progress.js?v=1.26.1";
-import {AudioMonitor} from "./audio-monitor.js?v=1.26.1";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.27.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.27.0";
+import {OperationProgress} from "./operation-progress.js?v=1.27.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.27.0";
 const $ = id => document.getElementById(id);
 // The studio dialog resolves like window.confirm; audio keeps playing meanwhile.
 const confirmDialog=message=>globalThis.gpConfirm?globalThis.gpConfirm(message):Promise.resolve(confirm(message));
@@ -1728,24 +1729,30 @@ loadSoundCatalog();
 $("sound-level").addEventListener("input",()=>{$("sound-level-value").textContent=$("sound-level").value+"%";});
 $("sound-create").addEventListener("change",refreshControls);
 
+const listener=new StationListener($("server-player"),{station:()=>station?{id:station.episodeId,url:station.stream_url,active:stationActive()}:null,onState:(state,attempt)=>{
+  $("server-listener-status").textContent=({idle:"Sin escucha local.",connecting:"Conectando a la emisión…",listening:"Escuchando emisión en directo.",waiting:"Esperando audio del servidor…",reconnecting:"Reconectando al punto en vivo (intento "+(attempt+1)+")…",blocked:"El navegador requiere pulsar Escuchar de nuevo.",draining:"Finalizando el audio recibido…"}[state]||state);
+  $("server-listen").textContent=listener.wanted?"Detener escucha":"Escuchar emisión";
+}});
 const stationLabels={idle:"Sin emisión",scheduled:"Programada",warming:"Cargando reserva",on_air:"Al aire",recovering:"Recuperando reserva",paused:"En pausa",finished:"Finalizada",error:"Error"};
 async function pollStation(){
   if(stationPolling)return;
   const id=episode?.id;
-  if(!id){if(station){const audio=$("server-player");audio.pause();audio.removeAttribute("src");audio.load();audio.hidden=true;}station=null;$("server-state").textContent="Sin emisión";return;}
+  if(!id){if(station)listener.stop();station=null;$("server-state").textContent="Sin emisión";return;}
   stationPolling=true;
   try{
     const next=await api("/episodes/"+id+"/broadcast");
     if(episode?.id!==id)return;
-    if(station?.episodeId!==id){const audio=$("server-player");audio.pause();audio.removeAttribute("src");audio.load();audio.hidden=true;}
+    if(station?.episodeId!==id)listener.stop();
     const wasActive=stationActive();
     station={...next,episodeId:id};
     $("server-state").textContent=(stationLabels[next.state]||next.state)+(next.detail?" · "+next.detail:"")+(next.state==="scheduled"&&next.scheduled_at?" · "+dateLabel(next.scheduled_at):"");
+    if(stationActive()&&next.retries)$("server-state").textContent+=" · "+next.retries+" reintentos";
     if(stationActive()&&playing)stopAuto();
     if(stationActive()||wasActive){const snapshot=await api("/episodes/"+id);if(episode?.id===id)mergeSnapshot(snapshot,false);}
-    if(!stationActive()&&wasActive){const audio=$("server-player");audio.pause();audio.removeAttribute("src");audio.load();audio.hidden=true;}
+    if(!stationActive()&&wasActive){if(next.state==="finished")listener.finish();else listener.stop();}
+    listener.tick();
     refreshControls();
-  }catch{}finally{stationPolling=false;}
+  }catch{listener.tick();}finally{stationPolling=false;}
 }
 $("server-start").addEventListener("click",async()=>{
   if(!episode||stationActive())return;
@@ -1761,9 +1768,8 @@ $("server-pause").addEventListener("click",async()=>{
   try{await api("/episodes/"+episode.id+"/broadcast/pause","POST");await pollStation();}catch(error){showError(error);}
 });
 $("server-listen").addEventListener("click",async()=>{
-  if(!stationActive())return;
-  const audio=$("server-player");audio.hidden=false;audio.src=station.stream_url;
-  try{await audio.play();}catch(error){showError(error);}
+  if(listener.wanted){listener.stop();return;}
+  if(stationActive())await listener.start();
 });
 setInterval(pollStation,1500);
 setInterval(pollShow,1400);

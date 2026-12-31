@@ -140,7 +140,7 @@ class Continuous1260(unittest.IsolatedAsyncioTestCase):
             second=await planned(req("La mochila","La mochila azul estaba junto al árbol.",audio_enabled=True,track_playback=True))
             async def synth(text,plan):return result(text,0.02)
             job=Broadcast(ep,datetime.now(timezone.utc))
-            with patch.object(speech,"synthesize",side_effect=synth),patch.object(exporter,"render_broadcast_segment",return_value=(b"fixture",.001)):
+            with patch.object(speech,"synthesize",side_effect=synth),patch.object(exporter,"render_broadcast_segment",return_value=(__import__("app.stream_audio",fromlist=["quiet_packet"]).quiet_packet()[0][:417],.001)):
                 job.start()
                 try:
                     await until(lambda:ep.topic_done and show.waiting(ep) and job.state=="on_air",timeout=15)

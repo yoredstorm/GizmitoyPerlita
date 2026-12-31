@@ -119,6 +119,7 @@ export default function Mix() {
             </button>
           </div>
           <audio id="server-player" controls preload="none" hidden />
+          <p className="hint" id="server-listener-status" role="status">Sin escucha local.</p>
         </section>
       </div>
       <div className="stage-shortcuts">

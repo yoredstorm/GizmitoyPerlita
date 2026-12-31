@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.27.0 · Emisión resistente.** Tramas de audio neutro mientras espera la audiencia, recuperación acotada de la reserva, reconexión de oyentes y métricas de transporte. [Flujo y pruebas](docs/emision-resistente-1.27.0.md).
+
 **Versión 1.26.1 · Costos de producción y prioridad de moderación.** Registro muestra tarifas, tokens, caracteres, consumo estimado y proyección por duración; JEV tiene cupos exclusivos para clasificar chat. [Costos y límites](docs/costos-1.26.1.md).
 
 **Versión 1.26.0 · Emisión continua y moderación de audiencia.** JEV clasifica al recibir el comentario, separa aptos/revisión/rechazados, y solo los aptos pueden llegar al diálogo. Cierre del tema independiente del cierre de la emisión, ronda de audiencia, programación de material adicional y cierre explícito. [Flujo y pruebas](docs/emision-continua-1.26.0.md).
