@@ -168,7 +168,7 @@ class Episode:
         data["show_checkpoint"]={"topic_queue":self.topic_queue,"topic_history":self.topic_history,
             "topic_index":self.topic_index,"topic_start_turn":self.topic_start_turn,"topic_done":self.topic_done,
             "topic_end_turn":self.topic_end_turn,"finish_requested":self.finish_requested,"program_title":self.program_title,
-            "producer_policy":self.producer_policy.model_dump(),"intermission_until":self.intermission_until,"producer_decisions":self.producer_decisions}
+            "producer_policy":self.producer_policy.model_dump(),"policy_revision":1,"intermission_until":self.intermission_until,"producer_decisions":self.producer_decisions}
         return data
 
     @classmethod
@@ -196,7 +196,15 @@ class Episode:
         saved_show=data.get("show_checkpoint",{})
         for key,default in (("topic_queue",[]),("topic_history",[]),("topic_index",0),("topic_start_turn",0),("topic_done",False),("topic_end_turn",None),("finish_requested",False),("program_title",self.request.title),("intermission_until",None),("producer_decisions",[])):
             setattr(self,key,saved_show.get(key,default))
-        self.producer_policy=ProducerPolicy.model_validate(saved_show.get("producer_policy",{}))
+        saved_policy=saved_show.get("producer_policy",{})
+        self.producer_policy=ProducerPolicy.model_validate(saved_policy)
+        # Migrate only the old implicit defaults; retain deliberate producer
+        # choices and never rewrite an already closed programme.
+        old_default=ProducerPolicy(close_when_empty=False,close_grace_seconds=30).model_dump()
+        if (data["status"]!="finished" and saved_policy==old_default
+                and not any(d.get("kind")=="policy" for d in self.producer_decisions)
+                and saved_show.get("policy_revision",0)<1):
+            self.producer_policy=ProducerPolicy()
         if self.is_podcast:
             self.set_plan(EditorialPlan.model_validate(data["plan"]) if data.get("plan") else None)
         self.turns=[Turn.model_validate(t) for t in data["turns"]]
@@ -462,7 +470,7 @@ class Episode:
             if candidate:
                 return self.approved_chat(candidate),candidate
             if self.finish_requested and not show.pending(self):
-                return self.policy("outro","El productor solicitó cerrar la emisión tras la ronda de audiencia."),None
+                return self.policy("outro","Cierre de la emisión tras concluir los temas y atender la ronda de audiencia."),None
             raise ValueError("En espera de comentarios aprobados o del siguiente tema.")
         if self.resume_required and not (self.is_story or self.is_podcast):
             return self.policy("resume_guide", "Retomar el mismo apartado de la guía."), None
@@ -744,7 +752,7 @@ class Episode:
         context["action"]=action
         context["continuous_show"]=self.request.continuous_show
         context["topic_phase"]="audience" if self.topic_done else "topic"
-        if self.topic_done:context["return_to_topic"]="Ronda de audiencia; no hay puntos pendientes de la historia."
+        if self.topic_done:context["return_to_topic"]="Ronda de audiencia; no hay puntos pendientes de la historia. No prometas retomar el tema terminado."
         context["conversational_audio"]=self.is_organic and self.request.conversational_audio
         context["natural_turntaking"]=self.natural_turntaking
         context["floor_continues"]=floor_role=="hold"
@@ -1283,7 +1291,9 @@ def demo_dialogue(speaker: str, context: dict[str, Any]):
         emotion, gesture, tone = "happy", "wag_tail", "warm"
     elif action == "comment_followup":
         text = f"¡Gracias por participar, {comment['name']}! Me encanta que nos acompañen. Luego seguimos con el tema que teníamos preparado."
-        if context.get("buffered_chat"):
+        if context.get("topic_phase")=="audience":
+            text=f"¡Gracias por participar, {comment['name']}! Si alguien más tiene una pregunta, los escuchamos, patitas."
+        elif context.get("buffered_chat"):
             text=f"¡Gracias, {comment['name']}! Y, volviendo a {context['title']}, quiero escuchar cómo sigue esto."
         emotion, gesture, tone = "amused", "nod", "playful"
     elif action == "resume_guide":

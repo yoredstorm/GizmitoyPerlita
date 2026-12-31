@@ -207,7 +207,7 @@ function Settings() {
 
       <Disclosure title="Dirección avanzada" detail="Autonomía, memoria, turnos y exploración">
         <Switch id="autonomous-studio" checked title="Estudio autónomo · piloto" detail="Memoria compartida, rutas de intercambio y ramas moderadas del público. Aprueba automáticamente únicamente una pauta validada; si JEV no la valida, requiere revisión." />
-        <Switch id="continuous-show" checked title="Emisión continua" detail="Al terminar el tema, responde al público y espera material nuevo hasta que el productor solicite cerrar." />
+        <Switch id="continuous-show" checked title="Emisión continua" detail="Responde al público, continúa con los temas preparados y se despide automáticamente al terminar la última ronda." />
         <label htmlFor="audience-break-seconds">Ventana mínima de audiencia entre temas (segundos)</label>
         <input id="audience-break-seconds" type="number" min="0" max="120" defaultValue="15" />
         <Switch id="automatic-moderation" checked title="Moderación automática con JEV" detail="Clasifica al llegar: aptos, revisión humana y rechazados. Solo los aptos pueden llegar a las voces." />

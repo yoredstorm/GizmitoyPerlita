@@ -99,7 +99,12 @@ class Broadcast:
             status=b.status()
             if status["head_ready"] and (not warm or status["warmup_ready"]):return
             if status["status"]=="waiting_audience":
-                self.transition("on_air","Descanso del productor · audio neutro." if status.get("show",{}).get("phase")=="break" else WAIT_DETAIL)
+                state=status.get("show",{})
+                remaining=state.get("final_idle_remaining")
+                detail=("Descanso del productor · audio neutro." if state.get("phase")=="break"
+                        else f"Última ronda · despedida en {remaining}s si no llegan comentarios." if remaining is not None
+                        else WAIT_DETAIL)
+                self.transition("on_air",detail)
                 deadline=monotonic()+recovery_window();failure_count=0;next_retry=0.;starved=False
                 b.kick();await self._idle("audience");continue
             now=monotonic()

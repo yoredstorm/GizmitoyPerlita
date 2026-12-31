@@ -41,6 +41,7 @@ uvicorn.run(app,host="127.0.0.1",port=8766,log_level="error")
             ep=post("/api/episodes",{"title":"Primer tema","guide":"La gotera cayó en el colador.","mode":"demo","source_mode":"story_read",
                       "audio_enabled":True,"prefetch_enabled":True,"continuous_show":True,"audience_intelligence":True,"audience_break_seconds":0})
             path="/api/episodes/"+ep["id"]
+            api.patch(path+"/show/program",json={"policy":{"close_when_empty":False}}).raise_for_status()
             post(path+"/broadcast/start")
             def until(predicate,timeout=40):
                 end=time.monotonic()+timeout

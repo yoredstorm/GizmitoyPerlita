@@ -109,10 +109,10 @@ export default function Live() {
                   <label>Comentarios por ronda<input id="producer-round-limit" type="number" min="1" max="20" defaultValue="6" /></label>
                   <label>Máximo de ronda (s, opcional)<input id="producer-round-max" type="number" min="10" max="600" placeholder="Sin máximo adicional" /></label>
                   <label>Descanso entre temas (s)<input id="producer-break" type="number" min="0" max="120" defaultValue="0" /></label>
-                  <label className="switch-line"><input id="producer-auto-close" type="checkbox" /> Cerrar automáticamente cuando no queden temas</label>
-                  <label>Ventana final antes del cierre (s)<input id="producer-close-grace" type="number" min="5" max="600" defaultValue="30" /></label>
+                  <label className="switch-line"><input id="producer-auto-close" type="checkbox" defaultChecked /> Cerrar automáticamente cuando no queden temas</label>
+                  <label>Tiempo sin comentarios antes de despedirse (s)<input id="producer-close-grace" type="number" min="5" max="600" defaultValue="15" /></label>
                 </div>
-                <p className="hint">Sin cierre automático, la cabina queda disponible para la audiencia. Nunca se corta una respuesta en curso.</p>
+                <p className="hint">Por defecto, se despiden tras 15 segundos sin comentarios aptos (o la ventana mínima configurada, si es mayor). Cada respuesta reinicia la espera. Desactívalo solo para mantener la cabina abierta manualmente.</p>
                 <button type="button" id="producer-policy-save" className="button outline">Guardar directrices</button>
                 <div id="program-drafts" className="program-drafts" />
                 <div className="actions">

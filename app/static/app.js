@@ -1,12 +1,12 @@
-import {StationListener} from "./station-listener.js?v=1.29.0";
-import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.29.0";
-import {readEpisodeRequest} from "./setup-form.js?v=1.29.0";
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.29.0";
+import {StationListener} from "./station-listener.js?v=1.29.1";
+import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.29.1";
+import {readEpisodeRequest} from "./setup-form.js?v=1.29.1";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.29.1";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.29.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.29.0";
-import {OperationProgress} from "./operation-progress.js?v=1.29.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.29.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.29.1";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.29.1";
+import {OperationProgress} from "./operation-progress.js?v=1.29.1";
+import {AudioMonitor} from "./audio-monitor.js?v=1.29.1";
 const $ = id => document.getElementById(id);
 // The studio dialog resolves like window.confirm; audio keeps playing meanwhile.
 const confirmDialog=message=>globalThis.gpConfirm?globalThis.gpConfirm(message):Promise.resolve(confirm(message));
@@ -141,12 +141,20 @@ function refreshControls(){
   $("reopen-activity").disabled=!operationProgress.current;
   renderBuffer();updatePlanButtons();renderDelivery();
 }
+function audienceWaitLabel(show){
+  if(show?.phase==="break")return "Descanso programado";
+  if(show?.final_idle_remaining!=null)return "Última ronda · cierre en "+show.final_idle_remaining+" s sin comentarios";
+  if(show?.finish_requested)return "Preparando despedida";
+  if(show?.queued?.length)return "Ronda de audiencia · siguiente tema preparado";
+  if(show?.producer_policy?.close_when_empty===false)return "Cabina abierta · cierre manual";
+  return "Ronda de audiencia · esperando comentarios aprobados";
+}
 function renderBuffer(){
   const b=episode?.buffer||{status:"idle"};
   const enabled=episode?.config.prefetch_enabled??true;
   let text="En espera";
   if(episode?.status==="finished")text="Episodio finalizado";
-  else if(b.status==="waiting_audience")text="Tema terminado · esperando comentarios o siguiente tema";
+  else if(b.status==="waiting_audience")text=audienceWaitLabel(b.show||episode?.show);
   else if(b.status==="awaiting_approval")text="Aprueba el guion antes de emitir";
   else if(b.status==="preparing")text=episode?.config.audio_enabled?"Preparando diálogo y voz…":"Preparando diálogo…";
   else if(b.status==="ready")text=(b.speaker?hostName(b.speaker)+" · ":"")+"Listo";
@@ -165,7 +173,7 @@ function renderBuffer(){
     $("buffer-chat").textContent=chatLabels[b.chat_status]||"";
     if(episode?.status!=="finished"){
       const count=(b.ready_turns||0)+" listos · "+(b.ready_seconds||0).toFixed(1)+" s";
-      text=(b.status==="waiting_audience"?"En espera de audiencia":b.status==="failed"?"Reserva con error":playing&&queueSession&&!queueSession.warmed?"Preparando arranque":b.head_ready?"Reserva lista":b.status==="preparing"?"Preparando reserva":"Reserva en espera")+" · "+count+" / "+(b.text_turns||0)+" textos";
+      text=(b.status==="waiting_audience"?audienceWaitLabel(b.show||episode?.show):b.status==="failed"?"Reserva con error":playing&&queueSession&&!queueSession.warmed?"Preparando arranque":b.head_ready?"Reserva lista":b.status==="preparing"?"Preparando reserva":"Reserva en espera")+" · "+count+" / "+(b.text_turns||0)+" textos";
     }
   }
   $("buffer-state").textContent=text;
@@ -891,8 +899,8 @@ function renderShow(){
   $("show-controls").hidden=!show?.continuous;
   $("moderation-controls").hidden=!episode?.config.automatic_moderation;
   if(!show?.continuous)return;
-  const phases={topic:"Tema en curso",audience:"Ronda de comentarios",waiting:"Cabina abierta · esperando comentarios o tema",break:"Descanso programado · emisión abierta",closing:"Cierre solicitado · ronda pendiente",finished:"Emisión finalizada"};
-  $("show-phase").textContent=phases[show.phase]||show.phase;
+  const phases={topic:"Tema en curso",audience:"Ronda de comentarios",waiting:"Cabina abierta · esperando comentarios o tema",break:"Descanso programado · emisión abierta",closing:"Cerrando emisión · preparando despedida",finished:"Emisión finalizada"};
+  $("show-phase").textContent=show.phase==="waiting"?audienceWaitLabel(show):phases[show.phase]||show.phase;
   $("show-summary").textContent="Tema "+(show.topic_index+1)+" · "+show.topic_title+" · "+show.queued.length+" en cola · ventana "+show.audience_break_seconds+" s";
   $("next-topics").replaceChildren();
   for(const [index,t] of show.queued.entries()){
@@ -909,7 +917,7 @@ function renderShow(){
     producerLoadedId=episode.id;$("program-drafts").replaceChildren();
     const p=show.producer_policy||{};$("producer-order").value=p.topic_order||"ordered";$("producer-round-limit").value=p.round_limit??6;
     $("producer-round-max").value=p.max_round_seconds??"";$("producer-break").value=p.break_seconds??0;
-    $("producer-auto-close").checked=!!p.close_when_empty;$("producer-close-grace").value=p.close_grace_seconds??30;
+    $("producer-auto-close").checked=!!(p.close_when_empty??true);$("producer-close-grace").value=p.close_grace_seconds??15;
     $("producer-program-status").textContent="";
   }
   const dlabels={queued:"Temas preparados",policy:"Directrices guardadas",removed:"Tema retirado",reordered:"Orden actualizado",break:"Descanso",switch:"Siguiente tema",auto_close:"Cierre autónomo"};

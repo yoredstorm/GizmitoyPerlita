@@ -4,6 +4,7 @@ from .models import EpisodeRequest,EditorialPlan,ProducerPolicy
 from uuid import uuid4
 from copy import deepcopy
 from datetime import datetime,timezone,timedelta
+from math import ceil
 
 MAX_TOPICS=8
 ROUND_LIMIT=6
@@ -15,13 +16,26 @@ def pending(ep):return any(moderation.eligible(ep,c) or c.status=="classifying" 
 def round_count(ep):
     return len({t.comment_id for t in ep.turns[ep.topic_end_turn or len(ep.turns):] if t.action=="answer_comment"})
 
-def elapsed(ep):
-    if not ep.topic_end_turn:return 0
-    t=ep.turns[ep.topic_end_turn-1]
+def seconds_since(ep,t):
     stamp=t.airing_completed_at if ep.request.audio_enabled and ep.request.track_playback else t.created_at
     if not stamp:return 0
     try:return max(0,(now()-datetime.fromisoformat(stamp)).total_seconds())
     except (TypeError,ValueError):return 0
+
+def elapsed(ep):
+    if not ep.topic_end_turn:return 0
+    return seconds_since(ep,ep.turns[ep.topic_end_turn-1])
+
+def final_idle_remaining(ep):
+    """Final silence starts after the last aired reply, never while speaking.
+    None means a countdown is not applicable (including manual hold).
+    """
+    p=policy(ep)
+    if not boundary(ep) or ep.finish_requested or ep.topic_queue or not p.close_when_empty or pending(ep) or not ep.turns:
+        return None
+    # A received/approved comment near the deadline earns a fresh window.
+    # Rejected or review-only comments do not prolong the show.
+    return max(0,ceil(max(ep.request.audience_break_seconds,p.close_grace_seconds)-seconds_since(ep,ep.turns[-1])))
 
 def boundary(ep):
     return bool(ep.request.continuous_show and ep.topic_done and not ep.complete and not ep.active_comment_id
@@ -45,9 +59,12 @@ def can_switch(ep):
 def auto_close_due(ep):
     p=policy(ep)
     if not boundary(ep) or ep.finish_requested or ep.topic_queue or not p.close_when_empty:return False
+    # Explicit maximum still stops new intake at a boundary, draining approved
+    # and classifying comments that arrived before the cut-off.
     seconds=elapsed(ep)
-    return seconds>=max(ep.request.audience_break_seconds,p.close_grace_seconds) and (
-        not pending(ep) or p.max_round_seconds is not None and seconds>=p.max_round_seconds)
+    if p.max_round_seconds is not None and seconds>=max(ep.request.audience_break_seconds,p.close_grace_seconds,p.max_round_seconds):
+        return True
+    return final_idle_remaining(ep)==0
 
 def waiting(ep):
     if not ep.request.continuous_show or not ep.topic_done or ep.complete or ep.active_comment_id:return False
@@ -71,7 +88,7 @@ def state(ep):
                        "priority":x.get("priority",0),"promotions":len(x["config"].get("promotions",[]))} for x in ep.topic_queue],
             "history":[{k:x[k] for k in ("index","title","first_turn","last_turn")} for x in ep.topic_history],
             "round_answered":round_count(ep) if ep.topic_done else 0,"audience_break_seconds":ep.request.audience_break_seconds,
-            "producer_policy":policy(ep).model_dump(),"intermission_until":ep.intermission_until,
+            "producer_policy":policy(ep).model_dump(),"final_idle_remaining":final_idle_remaining(ep),"intermission_until":ep.intermission_until,
             "producer_decisions":ep.producer_decisions[-8:]}
 
 def require_open(ep):
@@ -142,7 +159,7 @@ def _save(ep,old):
 def activate(ep):
     if auto_close_due(ep):
         old=(ep.finish_requested,ep.intermission_until,list(ep.producer_decisions))
-        ep.finish_requested=True;ep.intermission_until=None;note(ep,"auto_close",reason="Programación agotada y ventana final concluida")
+        ep.finish_requested=True;ep.intermission_until=None;note(ep,"auto_close",reason="Programación agotada; terminó la ventana de audiencia")
         _save(ep,old);return False
     if round_closed(ep) and policy(ep).break_seconds and not ep.intermission_until:
         old=(ep.finish_requested,ep.intermission_until,list(ep.producer_decisions))

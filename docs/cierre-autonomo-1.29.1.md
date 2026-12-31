@@ -1,0 +1,9 @@
+# Despedida autónoma · 1.29.1
+
+El productor abre una última ronda cuando termina el último tema. Si no hay otro tema preparado ni comentarios aptos o en clasificación, espera 15 segundos desde el cierre del tema o la última respuesta emitida (respeta la ventana mínima de audiencia si es mayor). La cabina muestra el tiempo restante; la estación conserva el transporte de audio neutro durante esa breve pausa. No inventa público ni preguntas. Una vez agotada la ventana, bloquea nuevos ingresos y genera y emite una despedida final, no un nuevo tema. El estado pasa a finalizado después de concluir la emisión.
+
+Los comentarios aprobados que llegan a tiempo se contestan por completo y reinician la ventana. Las revisiones humanas pendientes y rechazos no bloquean la despedida ni salen al aire. Las clasificaciones en curso tienen oportunidad de terminar. Si el productor fijó un máximo de ronda, se respeta ese límite, sin cortar una respuesta activa y drenando los comentarios pendientes admitidos. Si existe otro tema preparado, conserva la transición habitual y la siguiente ronda. No se hace una nueva llamada a IA para cada segundo de espera.
+
+En Cabina → Programación del productor, el cierre autónomo viene activado. El tiempo es configurable a partir de cinco segundos; para mantener deliberadamente la cabina abierta hay que desactivar el cierre automático y guardar directrices. Las sesiones anteriores con los valores implícitos de 1.28/1.29 se migran al nuevo comportamiento al restaurarse; las directrices expresas se conservan. Las emisiones ya cerradas no se modifican.
+
+Se valida con reloj simulado, restauración, reserva, moderación y estación demo, más una prueba de interfaz que llega a FINALIZADO sin pulsar cierre ni guardar directrices. La naturalidad con proveedores reales sigue pendiente de la validación de 2.0.0.

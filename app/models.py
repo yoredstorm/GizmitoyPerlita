@@ -38,8 +38,8 @@ class ProducerPolicy(StrictModel):
     max_round_seconds: int | None = Field(default=None,ge=10,le=600)
     break_seconds: int = Field(default=0,ge=0,le=120)
     topic_order: Literal["ordered","audience"] = "ordered"
-    close_when_empty: bool = False
-    close_grace_seconds: int = Field(default=30,ge=5,le=600)
+    close_when_empty: bool = True
+    close_grace_seconds: int = Field(default=15,ge=5,le=600)
 
 class EpisodeRequest(StrictModel):
     title: clean(1, 140)

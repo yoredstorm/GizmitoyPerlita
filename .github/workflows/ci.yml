@@ -64,3 +64,4 @@ jobs:
             sleep 1
           done
           python -u scripts/check_producer_1280_browser.py
+          python -u scripts/check_final_audience_1291_browser.py
