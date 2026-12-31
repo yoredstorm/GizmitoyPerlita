@@ -1,7 +1,7 @@
 {
   "name": "gizmito-perlita-studio",
   "private": true,
-  "version": "1.26.0",
+  "version": "1.26.1",
   "type": "module",
   "scripts": {
     "sync-js": "node scripts/sync-js.mjs",

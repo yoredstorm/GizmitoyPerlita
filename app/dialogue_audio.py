@@ -118,6 +118,7 @@ async def synthesize(items,*,split=True):
             response=await client.post("https://api.elevenlabs.io/v1/text-to-dialogue/with-timestamps",
                 params={"output_format":"mp3_44100_128"},headers={"xi-api-key":key},
                 json={"model_id":model,"language_code":"es","inputs":[{"text":r[0],"voice_id":p.voice_id} for r,(_,p) in zip(rendered,items)]})
+        telemetry.voice_usage(model,sum(len(r[0]) for r in rendered),response)
         if response.status_code!=200:raise speech.safe_error(response)
         data=response.json()
         if not split:

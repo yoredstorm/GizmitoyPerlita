@@ -51,6 +51,33 @@ function Delivery() {
   );
 }
 
+function ProductionCosts() {
+  return (
+    <section className="cost-panel" aria-labelledby="cost-heading">
+      <div className="section-head">
+        <div><span className="studio-eyebrow">Economía del estudio</span><h2 id="cost-heading">Costos de producción</h2></div>
+        <button type="button" id="cost-refresh" className="button outline small-button">Actualizar</button>
+      </div>
+      <div className="cost-hero">
+        <div><span>Consumo valorado · USD</span><strong id="cost-total">—</strong><small id="cost-coverage">Prepara o abre un episodio.</small></div>
+        <div><span>Audio publicado</span><strong id="cost-duration">—</strong><small id="cost-aired">Duración de las escenas guardadas</small></div>
+        <div><span>Proyección · USD</span><strong id="cost-projected">—</strong>
+          <label className="cost-minutes">Para <input id="cost-minutes" type="number" min="1" max="1440" step="1" defaultValue="60" aria-label="Minutos para proyectar costo" /> min</label>
+        </div>
+      </div>
+      <p id="cost-status" className="hint" role="status">El cálculo no requiere llamadas a los proveedores.</p>
+      <div id="cost-provider-totals" className="cost-provider-totals" />
+      <div id="cost-providers" className="cost-providers" />
+      <Disclosure title="Tarifas de referencia" detail="Modelos activos y fuentes oficiales">
+        <div id="cost-rates" className="cost-rates" />
+        <p className="hint">Tarifas en USD sin impuestos. Las puedes ajustar para tu contrato en .env; el valor estimado de ElevenLabs no es el cargo adicional de tu plan Creator.</p>
+      </Disclosure>
+      <p id="cost-plan" className="hint" />
+      <p id="cost-note" className="hint" />
+    </section>
+  );
+}
+
 export default function Review() {
   return (
     <Pane id="review">
@@ -64,6 +91,7 @@ export default function Review() {
         ))}
       </section>
 
+      <ProductionCosts />
       <div className="journal-layout">
         <section className="transcript-panel">
           <div className="section-head">

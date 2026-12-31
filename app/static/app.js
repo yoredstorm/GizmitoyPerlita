@@ -1,11 +1,11 @@
-import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.26.0";
-import {readEpisodeRequest} from "./setup-form.js?v=1.26.0";
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.26.0";
+import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.26.1";
+import {readEpisodeRequest} from "./setup-form.js?v=1.26.1";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.26.1";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.26.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.26.0";
-import {OperationProgress} from "./operation-progress.js?v=1.26.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.26.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.26.1";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.26.1";
+import {OperationProgress} from "./operation-progress.js?v=1.26.1";
+import {AudioMonitor} from "./audio-monitor.js?v=1.26.1";
 const $ = id => document.getElementById(id);
 // The studio dialog resolves like window.confirm; audio keeps playing meanwhile.
 const confirmDialog=message=>globalThis.gpConfirm?globalThis.gpConfirm(message):Promise.resolve(confirm(message));
@@ -1790,6 +1790,89 @@ $("finish-show").addEventListener("click",async()=>{
   try{const next=await api("/episodes/"+id+"/show/finish","POST");if(episode?.id===id)mergeSnapshot(next,false);}
   catch(error){showError(error);}
 });
+
+// Production costs: read only; refreshing consumes no provider credits.
+let costReport=null,costEpisodeId=null,costLoading=false;
+const moneyUSD=n=>Number.isFinite(n)?new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:6}).format(n):"—";
+const costNumber=n=>Number.isFinite(n)?new Intl.NumberFormat("es-PE").format(n):"—";
+function rateText(r){
+  let bits=[];
+  if("per_1k_chars" in r)bits.push(moneyUSD(r.per_1k_chars)+" / 1.000 caracteres");
+  else{bits.push("Entrada "+moneyUSD(r.input_per_m)+" / 1M","Salida "+moneyUSD(r.output_per_m)+" / 1M");
+    if("cache_per_m" in r)bits.push("Caché "+moneyUSD(r.cache_per_m)+" / 1M");}
+  return bits.join(" · ")+(r.custom?" · Personalizada":"");
+}
+function costProjection(){
+  const mins=Number($("cost-minutes").value),estimate=costReport?.projected_hour_usd;
+  $("cost-projected").textContent=costEpisodeId===episode?.id&&Number.isFinite(estimate)&&Number.isFinite(mins)&&mins>=1&&mins<=1440?moneyUSD(estimate*mins/60):"—";
+}
+function resetCosts(){
+  costReport=null;costEpisodeId=null;
+  $("cost-total").textContent=$("cost-duration").textContent=$("cost-projected").textContent="—";
+  $("cost-coverage").textContent="Prepara o abre un episodio.";
+  $("cost-aired").textContent="Duración de las escenas guardadas";
+  $("cost-status").textContent="El cálculo no requiere llamadas a los proveedores.";
+  $("cost-provider-totals").replaceChildren();$("cost-providers").replaceChildren();$("cost-rates").replaceChildren();$("cost-note").textContent="";$("cost-plan").textContent="";
+}
+function renderCosts(d){
+  $("cost-total").textContent=moneyUSD(d.known_cost_usd);
+  $("cost-coverage").textContent=d.calls?(`${d.calls} llamadas registradas · ${d.unrated_calls} sin valoración completa`):"Sin consumo de API registrado";
+  $("cost-duration").textContent=duration(d.audio_seconds);
+  $("cost-aired").textContent=duration(d.confirmed_audio_seconds)+" reproducidos confirmados · "+d.audio_turns+"/"+d.published_turns+" con audio";
+  $("cost-status").textContent=d.partial?"Estimación parcial: faltan datos o tarifas; no representa todo lo pagado."
+    :d.mode==="demo"&&!d.calls?"Modo demo sin uso registrado. No es una muestra válida de gasto real."
+    :d.projected_hour_usd==null?"La proyección se habilita cuando hay consumo valorable y al menos un minuto de audio guardado."
+    :"Proyección lineal a partir del audio guardado y todo el consumo valorado del episodio; puede variar con audiencia, reintentos y pausas.";
+  if(d.partial&&d.projected_hour_usd!=null)$("cost-status").textContent+=" La proyección también es parcial.";
+  costProjection();
+  $("cost-provider-totals").replaceChildren(...d.provider_totals.map(p=>{
+    const node=el("div",undefined,"cost-provider-total");
+    const usage=p.provider==="ElevenLabs"?costNumber(p.characters)+" caracteres":costNumber(p.input_tokens+p.output_tokens)+" tokens registrados";
+    node.append(el("span",p.provider+" · "+usage),el("strong",moneyUSD(p.estimated_usd)+(p.unrated_calls?" *":"")));return node;
+  }));
+  const blocks=d.groups.map(g=>{
+    const card=el("article",undefined,"cost-provider");
+    const head=el("div",undefined,"cost-provider-head");
+    const title=el("div");title.append(el("strong",g.provider),el("small",g.model||"Modelo no registrado (histórico)"));head.append(title,el("strong",moneyUSD(g.estimated_usd),"cost-provider-money"));
+    card.append(head,el("p",rateText(g.rate),"hint"));
+    const observed=(n,samples)=>samples?costNumber(n)+(samples<g.calls?" · parcial":""):"No informado";
+    const rows=g.provider==="ElevenLabs"
+      ?[["Caracteres registrados",costNumber(g.characters)],["Medidor character-cost (API)",g.character_cost_samples?costNumber(g.character_cost):"No informado"]]
+      :[["Tokens entrada",observed(g.input_tokens,g.input_samples)],["Tokens salida",observed(g.output_tokens,g.output_samples)],["Tokens totales registrados",costNumber(g.input_tokens+g.output_tokens)],...(g.provider==="Novita"?[["Entrada en caché",costNumber(g.cached_tokens)+(g.cache_unknown?" · "+g.cache_unknown+" sin desglose":"")]]:[])];
+    rows.push(["Llamadas / intentos",g.calls+" / "+g.attempts],["Sin valoración completa",costNumber(g.unrated_calls)]);
+    const metrics=el("dl",undefined,"cost-metrics");for(const [k,v] of rows){const item=el("div");item.append(el("dt",k),el("dd",v));metrics.append(item);}card.append(metrics);return card;
+  });
+  $("cost-providers").replaceChildren(...blocks);
+  const rates=d.configured_rates.map(g=>{
+    const node=el("div",undefined,"cost-rate");
+    const line=el("strong",g.provider+" · "+g.model);node.append(line,el("span",rateText(g)));
+    if(g.source){const ref=el("a","Fuente oficial");ref.href=g.source;ref.target="_blank";ref.rel="noopener noreferrer";node.append(ref);}
+    return node;
+  });
+  $("cost-rates").replaceChildren(...rates);
+  const a=d.voice_plan_allocation;
+  $("cost-plan").textContent=a?"Tu plan ElevenLabs (prorrateo de unidades reportadas): "+moneyUSD(a.allocated_usd)+(a.partial?" · parcial":"")+"; equivalente por hora "+moneyUSD(a.projected_hour_usd)+". No se suma al total de lista y no representa un cobro adicional. Configura las unidades del plan según el panel del proveedor.":"Opcional: configura el precio y los créditos mensuales de ElevenLabs en .env para ver también un prorrateo independiente de tu plan.";
+  $("cost-note").textContent="Catálogo consultado "+d.catalog_date+". "+d.note+" Reutilizaciones de voz en caché: "+d.voice_cache_hits+" (sin sumar otra solicitud).";
+}
+async function refreshCosts(){
+  if(!episode){resetCosts();return;}
+  const id=episode.id;
+  if(costLoading)return;costLoading=true;
+  if(id!==costEpisodeId)resetCosts();
+  try{
+    const d=await api("/episodes/"+id+"/costs");if(episode?.id!==id)return;
+    costReport=d;costEpisodeId=id;renderCosts(d);
+  }catch(e){if(episode?.id===id)$("cost-status").textContent="No se pudo actualizar el costo: "+e.message;}
+  finally{costLoading=false;}
+}
+$("cost-refresh").addEventListener("click",refreshCosts);
+$("cost-minutes").addEventListener("input",costProjection);
+function pollCosts(){
+  if(costEpisodeId&&costEpisodeId!==episode?.id)resetCosts();
+  if(episode&&!$("workspace-review").hidden&&view==="studio")refreshCosts();
+}
+setInterval(pollCosts,4000);
+$("tab-review").addEventListener("click",()=>{if(episode)refreshCosts();else resetCosts();});
 
 $("refresh-diagnostics").addEventListener("click",async()=>{
   const panel=$("engine-diagnostics");if(!episode){panel.textContent="Prepara un episodio.";return;}

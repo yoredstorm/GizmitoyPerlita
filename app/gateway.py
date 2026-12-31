@@ -53,7 +53,9 @@ def llm_gate(error_type):
         @functools.wraps(fn)
         async def wrapped(label,*args,**kwargs):
             st=state()
-            gate=st["gates"].setdefault(label,asyncio.Semaphore(settings_int("PODCAST_LLM_CONCURRENCY",2,1,8)))
+            lane="JEV:moderation" if label=="JEV" and kwargs.get("lane")=="moderation" else label
+            capacity=settings_int("PODCAST_JEV_MODERATION_CONCURRENCY",2,1,8) if lane=="JEV:moderation" else settings_int("PODCAST_LLM_CONCURRENCY",2,1,8)
+            gate=st["gates"].setdefault(lane,asyncio.Semaphore(capacity))
             async with gate:
                 scope=telemetry._scope.get()
                 key=None

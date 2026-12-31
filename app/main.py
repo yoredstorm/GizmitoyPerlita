@@ -22,13 +22,13 @@ from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, CommentBatch, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
                      IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
-from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry, gateway, audio_quality
+from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry, gateway, audio_quality, costs
 from . import audience as audience_engine
 from . import moderation, show
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.26.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.26.1")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -439,9 +439,17 @@ async def episode_audio_quality(episode_id:str,start:int=1,limit:int=12):
 @app.get("/api/episodes/{episode_id}/diagnostics")
 async def engine_diagnostics(episode_id:str):
     ep=get_episode(episode_id)
-    result=telemetry.report(ep.store.engine_trace(ep.id),ep.turns)
+    rows=ep.store.engine_trace(ep.id)
+    result=telemetry.report(rows,ep.turns)
+    cost=costs.report(rows,ep.turns,mode=ep.request.mode)
+    result.update(cost_usd=None if cost["partial"] else cost["known_cost_usd"],known_cost_usd=cost["known_cost_usd"],cost_note=cost["note"])
     result["publication_journal"]=ep.store.publication_journal(ep.id)[-20:]
     return result
+
+@app.get("/api/episodes/{episode_id}/costs")
+async def episode_costs(episode_id:str):
+    ep=get_episode(episode_id)
+    return costs.report(ep.store.engine_trace(ep.id),ep.turns,mode=ep.request.mode)
 
 @app.get("/api/episodes/{episode_id}")
 async def read(episode_id: str):
@@ -472,7 +480,9 @@ async def edit_plan(episode_id:str,req:PlanUpdate):
     episode=get_episode(episode_id)
     async with episode.lock:
         editable_plan(episode,req.expected_revision)
-        try:updated=await planner.update_plan(episode.request,episode.plan,req.draft)
+        try:
+            with telemetry.episode_scope(episode,"editorial_review"):
+                updated=await planner.update_plan(episode.request,episode.plan,req.draft)
         except ValueError as e:raise HTTPException(422,str(e)) from None
         persist_plan(episode,updated)
     return episode.snapshot()
@@ -482,7 +492,9 @@ async def review_plan(episode_id:str,req:PlanApproval):
     episode=get_episode(episode_id)
     async with episode.lock:
         editable_plan(episode,req.expected_revision)
-        try:updated=await planner.recheck_plan(episode.request,episode.plan)
+        try:
+            with telemetry.episode_scope(episode,"editorial_review"):
+                updated=await planner.recheck_plan(episode.request,episode.plan)
         except ValueError as e:raise HTTPException(422,str(e)) from None
         persist_plan(episode,updated)
     return episode.snapshot()
@@ -820,7 +832,8 @@ async def generate_audio(episode_id: str,index: int):
         old=turn.model_copy(deep=True)
         turn.voice_plan=turn.voice_plan or voice_plan(episode.store.profiles()[turn.speaker],turn.dialogue.voice,turn.dialogue.performance,episode.request.genre,episode.request.voice_direction=="expressive")
         try:
-            scene=await dynamics.synthesize_scene(turn,episode.audio_slots)
+            with telemetry.episode_scope(episode,"audio_manual"):
+                scene=await dynamics.synthesize_scene(turn,episode.audio_slots)
             dynamics.attach_scene(episode.id,turn,scene,episode.turns[:index-1])
             episode.store.save_audio(episode,turn,scene.main.mp3,scene.main.alignment,scene.reaction)
         except Exception as e:

@@ -2,7 +2,7 @@
 import asyncio
 import logging
 import re
-from . import providers
+from . import providers, telemetry
 
 log = logging.getLogger(__name__)
 CATEGORIES = {"question","opinion","greeting","suggestion","critique","other","hate","spam","unsafe","unknown"}
@@ -65,7 +65,8 @@ async def classify(ep,c):
     try:
         if ep.request.mode=="demo":verdict,category,confidence=demo(c);provider="demo"
         else:
-            verdict,category,confidence=await asyncio.wait_for(providers.classify_audience(c),timeout=10)
+            with telemetry.episode_scope(ep,"moderation"):
+                verdict,category,confidence=await asyncio.wait_for(providers.classify_audience(c),timeout=10)
             provider="jev"
     except (providers.ProviderError,asyncio.TimeoutError,ValueError,TypeError,KeyError):
         verdict,category,confidence,provider="review","unknown",None,"policy"

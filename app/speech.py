@@ -119,6 +119,7 @@ async def synthesize(text: str, plan: VoicePlan) -> SpeechResult:
                                        headers={"xi-api-key":key},json=payload)
     except (httpx.HTTPError,ImportError) as exc:
         raise SpeechError(f"ElevenLabs: conexión no disponible ({type(exc).__name__}).") from None
+    telemetry.voice_usage(plan.model_id,len(rendered),response)
     if response.status_code!=200:
         raise safe_error(response)
     try:

@@ -6,10 +6,12 @@ import logging
 import math
 import os
 from time import perf_counter
+from contextlib import contextmanager
 
 log=logging.getLogger(__name__)
 _scope=contextvars.ContextVar("episode_trace",default=None)
 _attempts=contextvars.ContextVar("provider_attempts",default=None)
+_observed=contextvars.ContextVar("provider_observed_usage",default=None)
 
 def event(store,episode_id,kind,**fields):
     if not store or not episode_id:return
@@ -34,6 +36,25 @@ def episode_phase(name, *, buffer=False, planner=False):
         return wrapped
     return decorate
 
+@contextmanager
+def episode_scope(ep,phase):
+    """Attribute standalone moderation, editorial and audio work to the episode."""
+    token=_scope.set((ep.store,ep.id,phase))
+    try:yield
+    finally:_scope.reset(token)
+
+def voice_usage(model,characters,response):
+    """Keep only metering metadata, even if local alignment/splitting fails."""
+    data=_observed.get()
+    if data is None:return
+    headers=getattr(response,"headers",{})
+    try:
+        charged=int(headers.get("character-cost",""))
+        if charged<0:charged=None
+    except (TypeError,ValueError):charged=None
+    data.update(model=model,characters=characters,character_cost=charged,
+                character_basis="submitted_text",http_status=response.status_code)
+
 def attempt():
     count=_attempts.get()
     if count is not None:_attempts.set(count+1)
@@ -46,7 +67,7 @@ def provider_call(label=None):
             if not scope:return await fn(*args,**kwargs)
             store,eid,phase=scope
             name=label or (args[0] if args else kwargs["label"]);start=perf_counter();status="ok";result=None
-            tok=_attempts.set(0)
+            tok=_attempts.set(0);obs=_observed.set({})
             try:
                 result=await fn(*args,**kwargs)
                 return result
@@ -62,11 +83,20 @@ def provider_call(label=None):
                 chars=getattr(result,"characters",None)
                 if label=="ElevenLabsJoint" and result is not None:
                     chars=sum(getattr(x,"characters",0) for x in getattr(result,"clips",[]))
+                data=_observed.get() or {}
+                payload=(args[3] if len(args)>3 else kwargs.get("payload")) if name in {"Novita","JEV"} else None
+                model=(result.get("model") if isinstance(result,dict) else None) or (payload.get("model") if isinstance(payload,dict) else None)
+                details=usage.get("prompt_tokens_details") if isinstance(usage,dict) else None
+                cached=details.get("cached_tokens") if isinstance(details,dict) else None
+                if type(cached) is not int or cached<0:cached=None
                 event(store,eid,"provider",provider=name,phase=phase,status=status,
                       attempts=max(1,_attempts.get()),ms=round((perf_counter()-start)*1000),
                       input_tokens=num("prompt_tokens","input_tokens"),output_tokens=num("completion_tokens","output_tokens"),
-                      characters=chars if isinstance(chars,int) else None)
-                _attempts.reset(tok)
+                      cached_input_tokens=cached,model=data.get("model") or (model if isinstance(model,str) else None),
+                      characters=data.get("characters",chars if isinstance(chars,int) else None),
+                      character_cost=data.get("character_cost"),character_basis=data.get("character_basis"),
+                      http_status=data.get("http_status"),metering_version=2)
+                _observed.reset(obs);_attempts.reset(tok)
         return wrapped
     return decorate
 
