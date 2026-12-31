@@ -103,6 +103,25 @@ export default function Live() {
               <button type="button" id="queue-next-topic" className="button primary">Preparar y poner en cola</button>
               <p className="hint" id="queue-topic-status" role="status" />
               <div id="next-topics" className="next-topics" />
+              <Disclosure title="Productor autónomo · programación por lote" detail="Configura varias historias y deja preparado todo el programa">
+                <div className="producer-policy">
+                  <label>Orden de temas<select id="producer-order"><option value="ordered">Orden de la programación</option><option value="audience">Interés del público y prioridad</option></select></label>
+                  <label>Comentarios por ronda<input id="producer-round-limit" type="number" min="1" max="20" defaultValue="6" /></label>
+                  <label>Máximo de ronda (s, opcional)<input id="producer-round-max" type="number" min="10" max="600" placeholder="Sin máximo adicional" /></label>
+                  <label>Descanso entre temas (s)<input id="producer-break" type="number" min="0" max="120" defaultValue="0" /></label>
+                  <label className="switch-line"><input id="producer-auto-close" type="checkbox" /> Cerrar automáticamente cuando no queden temas</label>
+                  <label>Ventana final antes del cierre (s)<input id="producer-close-grace" type="number" min="5" max="600" defaultValue="30" /></label>
+                </div>
+                <p className="hint">Sin cierre automático, la cabina queda disponible para la audiencia. Nunca se corta una respuesta en curso.</p>
+                <button type="button" id="producer-policy-save" className="button outline">Guardar directrices</button>
+                <div id="program-drafts" className="program-drafts" />
+                <div className="actions">
+                  <button type="button" id="producer-add-topic" className="button outline">Añadir tema</button>
+                  <button type="button" id="producer-prepare-program" className="button primary">Validar y programar lote</button>
+                </div>
+                <p className="hint" id="producer-program-status" role="status" />
+                <div id="producer-decisions" className="producer-decisions" />
+              </Disclosure>
               <button type="button" id="finish-show" className="button outline">Cerrar al terminar la ronda</button>
             </Disclosure>
           </div>

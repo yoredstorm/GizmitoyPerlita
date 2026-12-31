@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.28.0 · Productor autónomo.** Programación de temas en lote, prioridades, rondas acotadas, descansos, comerciales autorizados y cierre automático opcional. [Directrices y pruebas](docs/productor-autonomo-1.28.0.md).
+
 **Versión 1.27.0 · Emisión resistente.** Tramas de audio neutro mientras espera la audiencia, recuperación acotada de la reserva, reconexión de oyentes y métricas de transporte. [Flujo y pruebas](docs/emision-resistente-1.27.0.md).
 
 **Versión 1.26.1 · Costos de producción y prioridad de moderación.** Registro muestra tarifas, tokens, caracteres, consumo estimado y proyección por duración; JEV tiene cupos exclusivos para clasificar chat. [Costos y límites](docs/costos-1.26.1.md).

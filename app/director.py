@@ -9,7 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio, telemetry, orchestrator, audience, moderation, show
-from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference
+from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference, ProducerPolicy
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
 
@@ -78,6 +78,9 @@ class Episode:
     program_title: str | None = None
     topic_queue: list[dict] = field(default_factory=list)
     topic_history: list[dict] = field(default_factory=list)
+    producer_policy: ProducerPolicy = field(default_factory=ProducerPolicy)
+    intermission_until: str | None = None
+    producer_decisions: list[dict] = field(default_factory=list)
     moderation_task: Any = field(default=None,repr=False)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     audio_locks: dict[int, asyncio.Lock] = field(default_factory=dict, repr=False)
@@ -164,7 +167,8 @@ class Episode:
         data["cooldown"] = self.cooldown
         data["show_checkpoint"]={"topic_queue":self.topic_queue,"topic_history":self.topic_history,
             "topic_index":self.topic_index,"topic_start_turn":self.topic_start_turn,"topic_done":self.topic_done,
-            "topic_end_turn":self.topic_end_turn,"finish_requested":self.finish_requested,"program_title":self.program_title}
+            "topic_end_turn":self.topic_end_turn,"finish_requested":self.finish_requested,"program_title":self.program_title,
+            "producer_policy":self.producer_policy.model_dump(),"intermission_until":self.intermission_until,"producer_decisions":self.producer_decisions}
         return data
 
     @classmethod
@@ -190,8 +194,9 @@ class Episode:
         self.plan=None
         self.__post_init__()
         saved_show=data.get("show_checkpoint",{})
-        for key,default in (("topic_queue",[]),("topic_history",[]),("topic_index",0),("topic_start_turn",0),("topic_done",False),("topic_end_turn",None),("finish_requested",False),("program_title",self.request.title)):
+        for key,default in (("topic_queue",[]),("topic_history",[]),("topic_index",0),("topic_start_turn",0),("topic_done",False),("topic_end_turn",None),("finish_requested",False),("program_title",self.request.title),("intermission_until",None),("producer_decisions",[])):
             setattr(self,key,saved_show.get(key,default))
+        self.producer_policy=ProducerPolicy.model_validate(saved_show.get("producer_policy",{}))
         if self.is_podcast:
             self.set_plan(EditorialPlan.model_validate(data["plan"]) if data.get("plan") else None)
         self.turns=[Turn.model_validate(t) for t in data["turns"]]

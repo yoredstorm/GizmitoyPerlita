@@ -33,6 +33,14 @@ class PromotionalSpot(StrictModel):
     call_to_action: clean(0,100) = ""
     placement: Literal["early","middle","late"] = "middle"
 
+class ProducerPolicy(StrictModel):
+    round_limit: int = Field(default=6,ge=1,le=20)
+    max_round_seconds: int | None = Field(default=None,ge=10,le=600)
+    break_seconds: int = Field(default=0,ge=0,le=120)
+    topic_order: Literal["ordered","audience"] = "ordered"
+    close_when_empty: bool = False
+    close_grace_seconds: int = Field(default=30,ge=5,le=600)
+
 class EpisodeRequest(StrictModel):
     title: clean(1, 140)
     guide: clean(0, 12000) = ""

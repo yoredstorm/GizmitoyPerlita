@@ -1,12 +1,12 @@
-import {StationListener} from "./station-listener.js?v=1.27.0";
-import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.27.0";
-import {readEpisodeRequest} from "./setup-form.js?v=1.27.0";
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.27.0";
+import {StationListener} from "./station-listener.js?v=1.28.0";
+import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.28.0";
+import {readEpisodeRequest} from "./setup-form.js?v=1.28.0";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.28.0";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.27.0";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.27.0";
-import {OperationProgress} from "./operation-progress.js?v=1.27.0";
-import {AudioMonitor} from "./audio-monitor.js?v=1.27.0";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.28.0";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.28.0";
+import {OperationProgress} from "./operation-progress.js?v=1.28.0";
+import {AudioMonitor} from "./audio-monitor.js?v=1.28.0";
 const $ = id => document.getElementById(id);
 // The studio dialog resolves like window.confirm; audio keeps playing meanwhile.
 const confirmDialog=message=>globalThis.gpConfirm?globalThis.gpConfirm(message):Promise.resolve(confirm(message));
@@ -885,16 +885,39 @@ function renderComment(c,parent,moderated=false){
   }
   parent.append(row);
 }
+let producerLoadedId=null,producerBusy=false;
 function renderShow(){
   const show=episode?.show;
   $("show-controls").hidden=!show?.continuous;
   $("moderation-controls").hidden=!episode?.config.automatic_moderation;
   if(!show?.continuous)return;
-  const phases={topic:"Tema en curso",audience:"Ronda de comentarios",waiting:"Cabina abierta · esperando comentarios o tema",closing:"Cierre solicitado · ronda pendiente",finished:"Emisión finalizada"};
+  const phases={topic:"Tema en curso",audience:"Ronda de comentarios",waiting:"Cabina abierta · esperando comentarios o tema",break:"Descanso programado · emisión abierta",closing:"Cierre solicitado · ronda pendiente",finished:"Emisión finalizada"};
   $("show-phase").textContent=phases[show.phase]||show.phase;
   $("show-summary").textContent="Tema "+(show.topic_index+1)+" · "+show.topic_title+" · "+show.queued.length+" en cola · ventana "+show.audience_break_seconds+" s";
   $("next-topics").replaceChildren();
-  for(const t of show.queued)$("next-topics").append(el("p","✓ "+t.title+" · preparado","hint"));
+  for(const [index,t] of show.queued.entries()){
+    const row=el("div",undefined,"producer-queue-row"),title=el("span","✓ "+t.title+" · preparado"+(t.promotions?" · "+t.promotions+" comercial(es)":"")+(t.priority?" · prioridad "+t.priority:""));
+    const controls=el("div",undefined,"producer-queue-buttons");
+    for(const [offset,label] of [[-1,"Subir"],[1,"Bajar"]]){
+      const button=el("button",label,"button outline small-button");button.type="button";button.disabled=producerBusy||topicPreparing||show.finish_requested||index+offset<0||index+offset>=show.queued.length;
+      button.addEventListener("click",()=>moveTopic(t.id,offset));controls.append(button);
+    }
+    const remove=el("button","Quitar","button outline small-button");remove.type="button";remove.disabled=producerBusy||show.finish_requested;remove.addEventListener("click",()=>dropTopic(t.id,t.title));
+    controls.append(remove);row.append(title,controls);$("next-topics").append(row);
+  }
+  if(producerLoadedId!==episode.id){
+    producerLoadedId=episode.id;$("program-drafts").replaceChildren();
+    const p=show.producer_policy||{};$("producer-order").value=p.topic_order||"ordered";$("producer-round-limit").value=p.round_limit??6;
+    $("producer-round-max").value=p.max_round_seconds??"";$("producer-break").value=p.break_seconds??0;
+    $("producer-auto-close").checked=!!p.close_when_empty;$("producer-close-grace").value=p.close_grace_seconds??30;
+    $("producer-program-status").textContent="";
+  }
+  const dlabels={queued:"Temas preparados",policy:"Directrices guardadas",removed:"Tema retirado",reordered:"Orden actualizado",break:"Descanso",switch:"Siguiente tema",auto_close:"Cierre autónomo"};
+  $("producer-decisions").replaceChildren(...(show.producer_decisions||[]).slice().reverse().map(d=>el("p",dlabels[d.kind]+(d.title?" · "+d.title:"")+(d.reason?" · "+d.reason:"")+(d.seconds?" · "+d.seconds+" s":""),"hint")));
+  $("producer-policy-save").disabled=producerBusy||show.finish_requested||episode.status==="finished";
+  $("producer-add-topic").disabled=producerBusy||show.finish_requested||show.topic_index+show.queued.length+$("program-drafts").children.length>=7;
+  $("producer-prepare-program").disabled=producerBusy||show.finish_requested||!$("program-drafts").children.length;
+
   $("finish-show").disabled=show.finish_requested||episode.status==="finished";
   $("queue-next-topic").disabled=show.finish_requested||episode.status==="finished"||topicPreparing;
 }
@@ -1788,6 +1811,81 @@ $("queue-next-topic").addEventListener("click",async()=>{
     $("next-topic-title").value="";$("next-topic-guide").value="";$("next-topic-archive").value="";
   }catch(error){$("queue-topic-status").textContent=error.message;showError(error);}
   finally{topicPreparing=false;renderShow();}
+});
+function readProducerPolicy(){
+  const max=$("producer-round-max").value;
+  const numberField=(id,min,max)=>{const raw=$(id).value,n=Number(raw);if(!raw||!Number.isInteger(n)||n<min||n>max)throw new Error("Revisa "+$(id).closest("label").textContent.trim());return n;};
+  return {topic_order:$("producer-order").value,round_limit:numberField("producer-round-limit",1,20),
+    max_round_seconds:max===""?null:numberField("producer-round-max",10,600),break_seconds:numberField("producer-break",0,120),
+    close_when_empty:$("producer-auto-close").checked,close_grace_seconds:numberField("producer-close-grace",5,600)};
+}
+function applyProgram(newShow,id){
+  if(episode?.id!==id)return;
+  if(newShow.topic_index===episode.show?.topic_index)episode.show=newShow;
+  renderShow();
+}
+async function programMutation(method,path,body){
+  if(!episode||producerBusy)return false;
+  const id=episode.id;producerBusy=true;renderShow();
+  try{const data=await api("/episodes/"+id+path,method,body);applyProgram(data.show,id);return episode?.id===id;}
+  catch(e){if(episode?.id===id)$("producer-program-status").textContent=e.message;return false;}
+  finally{producerBusy=false;renderShow();}
+}
+async function moveTopic(id,offset){
+  const order=episode.show.queued.map(x=>x.id),i=order.indexOf(id);
+  if(i<0||i+offset<0||i+offset>=order.length)return;
+  [order[i],order[i+offset]]=[order[i+offset],order[i]];
+  await programMutation("PATCH","/show/program",{order});
+}
+async function dropTopic(id,title){
+  if(await confirmDialog("Quitar de la programación: "+title+"? El trabajo ya generado puede haber consumido créditos."))await programMutation("DELETE","/show/topics/"+id);
+}
+$("producer-policy-save").addEventListener("click",async()=>{
+  try{if(await programMutation("PATCH","/show/program",{policy:readProducerPolicy()}))$("producer-program-status").textContent="Directrices del productor guardadas.";}
+  catch(e){$("producer-program-status").textContent=e.message;}
+});
+function addProgramDraft(){
+  const box=$("program-drafts");
+  if(!episode?.show||episode.show.topic_index+episode.show.queued.length+box.children.length>=7)return;
+  const row=el("section",undefined,"program-topic-draft");
+  const field=(tag,key,label,options=[])=>{
+    const l=el("label",label),n=el(tag);n.dataset.field=key;
+    if(tag==="textarea")n.rows=3;
+    if(tag==="select")for(const [value,text] of options){const o=el("option",text);o.value=value;n.append(o);}
+    l.append(n);row.append(l);return n;
+  };
+  const title=field("input","title","Título");title.maxLength=140;title.placeholder="Una historia más";
+  field("select","source_kind","Tipo",[["topic","Tema"],["story","Historia"],["factual","Factual"]]);
+  field("select","priority","Prioridad",[["0","Normal"],["1","Media"],["2","Alta"],["3","Muy alta"]]);
+  const guide=field("textarea","guide","Material preparado");guide.maxLength=12000;
+  const ad=el("details",undefined,"program-promo");ad.append(el("summary","Pauta comercial autorizada (opcional)"));
+  for(const [key,label,limit] of [["product","Producto",100],["phrase","Frase exacta",260],["benefits","Beneficios autorizados",260],["call_to_action","Llamada a la acción",100]]){
+    const l=el("label",label),input=el("input");input.dataset.field=key;input.maxLength=limit;l.append(input);ad.append(l);}
+  const l=el("label","Momento"),select=el("select");select.dataset.field="placement";
+  for(const [k,t] of [["early","Inicio"],["middle","Mitad"],["late","Antes del cierre"]]){const o=el("option",t);o.value=k;select.append(o);}select.value="middle";l.append(select);ad.append(l);row.append(ad);
+  if(episode.config.source_mode!=="podcast")ad.hidden=true;
+  const remove=el("button","Quitar borrador","button outline small-button");remove.type="button";remove.addEventListener("click",()=>{row.remove();renderShow();});row.append(remove);
+  box.append(row);renderShow();title.focus();
+}
+$("producer-add-topic").addEventListener("click",addProgramDraft);
+$("producer-prepare-program").addEventListener("click",async()=>{
+  try{
+    const rows=[...$("program-drafts").children],topics=rows.map((row,i)=>{
+      const read=k=>row.querySelector('[data-field="'+k+'"]').value.trim();
+      const title=read("title"),guide=read("guide");if(!title||guide.length<10)throw new Error("Completa el título y material del tema "+(i+1)+".");
+      const promotions=[];
+      if(episode.config.source_mode==="podcast"&&["product","phrase","benefits","call_to_action"].some(k=>read(k))){
+        if(!read("product")||!read("phrase")||!read("benefits"))throw new Error("Pauta comercial incompleta en tema "+(i+1)+".");
+        promotions.push(Object.fromEntries(["product","phrase","benefits","call_to_action","placement"].map(k=>[k,read(k)])));
+      }
+      return {title,guide,priority:Number(read("priority")),source_kind:read("source_kind"),promotions};
+    });
+    const policy=readProducerPolicy();
+    $("producer-program-status").textContent="Preparando y validando "+topics.length+" temas; esto puede tardar.";
+    if(await programMutation("POST","/show/program",{topics,policy})){
+      $("program-drafts").replaceChildren();$("producer-program-status").textContent="Programación validada e incorporada.";renderShow();
+    }
+  }catch(e){$("producer-program-status").textContent=e.message;}
 });
 $("finish-show").addEventListener("click",async()=>{
   if(!episode||episode.show?.finish_requested)return;

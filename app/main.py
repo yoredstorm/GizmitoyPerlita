@@ -21,14 +21,14 @@ from .live_buffer import ProgramBuffer
 from pydantic import Field
 from .models import (EpisodeRequest, CommentRequest, CommentBatch, Turn, Character, ProfileUpdate, ProfileSettings,
                      CharacterProfile, AudioMetadata, VoicePlan, Mode, StrictModel, PlanDraft, Genre, Tone, Voice, Acting,
-                     IdeaRequest, StoryRequest, SoundDirection, EditorialRating)
+                     IdeaRequest, StoryRequest, SoundDirection, EditorialRating, ProducerPolicy, PromotionalSpot)
 from . import dialogue_audio, providers, speech, dynamics, planner, exporter, story_idea, soundstage, media_identity, progress, persona, behavior, oral, studio, telemetry, gateway, audio_quality, costs
 from . import audience as audience_engine
 from . import moderation, show
 from .profiles import default_profiles, default_profile, voice_plan, ELEVENLABS_MODEL, ELEVENLABS_EXPRESSIVE_MODEL
 from .storage import get_store, ConflictError
 
-app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.27.0")
+app = FastAPI(title="Gizmito y Perlita · Estudio", version="1.28.0")
 app.add_middleware(progress.ProgressMiddleware)
 episodes: dict[str, Episode] = {}
 export_lock=asyncio.Semaphore(1)
@@ -727,6 +727,16 @@ class TopicQueueRequest(StrictModel):
     guide: str = Field(default="",max_length=12000)
     source_kind: Literal["topic","story","factual"]="topic"
     source_episode_id: str | None=None
+    priority: int=Field(default=0,ge=0,le=3)
+    promotions: list[PromotionalSpot]=Field(default_factory=list,max_length=2)
+
+class ProgramRequest(StrictModel):
+    topics: list[TopicQueueRequest]=Field(default_factory=list,max_length=7)
+    policy: ProducerPolicy | None=None
+
+class ProgramEdit(StrictModel):
+    order: list[str] | None=Field(default=None,max_length=7)
+    policy: ProducerPolicy | None=None
 
 @app.post("/api/episodes/{episode_id}/comments/{comment_id}/review")
 async def review_comment(episode_id:str,comment_id:str,req:ModerationReview):
@@ -750,41 +760,85 @@ async def show_status(episode_id:str):
     return {"show":show.state(ep),"comments":[c.model_dump() for c in ep.comments],
             "audience_queue":audience_engine.summary(ep),"turn_count":len(ep.turns)}
 
+async def prepare_topic(ep,req):
+    """Prepare approved editorial material without holding the live lock."""
+    if req.source_episode_id:
+        if req.source_episode_id==ep.id:raise ValueError("Elige un episodio diferente.")
+        source=get_episode(req.source_episode_id)
+        archived=source.topic_history[0] if source.topic_history else None
+        cfg=dict(archived["config"]) if archived else source.request.model_dump()
+        old_promos=cfg.get("promotions",[])
+        cfg.update(mode=ep.request.mode,audio_enabled=ep.request.audio_enabled,prefetch_enabled=ep.request.prefetch_enabled,
+                   track_playback=ep.request.track_playback,continuous_show=True,automatic_moderation=True,
+                   promotions=[x.model_dump() for x in req.promotions])
+        topic=EpisodeRequest.model_validate(cfg)
+        from .models import EditorialPlan
+        stored=EditorialPlan.model_validate(archived["plan"]) if archived and archived.get("plan") else source.plan if not archived else None
+        # Past commercial authorization is not permission to rerun a campaign.
+        plan=stored.model_copy(deep=True) if (old_promos==cfg["promotions"] and source.request.mode==topic.mode and stored
+              and stored.approved and stored.review in {"grounded","demo"} and source.request.continuous_show) else None
+    else:
+        if not req.title.strip():raise ValueError("Escribe el título del siguiente tema.")
+        if len(req.guide.strip())<10:raise ValueError("Añade el texto o pauta preparada (mínimo diez caracteres).")
+        cfg=ep.request.model_dump()
+        cfg.update(title=req.title,guide=req.guide,source_kind=req.source_kind,promotions=[x.model_dump() for x in req.promotions],extra_exchanges=0,target_minutes=None)
+        topic=EpisodeRequest.model_validate(cfg);plan=None
+    if topic.source_mode=="podcast" and plan is None:
+        plan=await planner.create_plan(topic,ep.store.profiles(),store=ep.store,episode_id=ep.id)
+        if plan.review not in {"grounded","demo"}:raise ValueError("JEV no validó el siguiente guion. No se incorporó; revisa el material.")
+        plan.approved=True;plan.approved_by_studio=True
+    return topic,plan,req.priority
+
 @app.post("/api/episodes/{episode_id}/show/topics",status_code=201)
 async def queue_topic(episode_id:str,req:TopicQueueRequest):
     ep=get_episode(episode_id)
-    if not ep.request.continuous_show or ep.complete or ep.finish_requested:raise HTTPException(409,"La emisión continua no está abierta.")
-    if ep.topic_index+len(ep.topic_queue)>=show.MAX_TOPICS-1:raise HTTPException(409,"Límite de ocho temas por emisión.")
     try:
-        if req.source_episode_id:
-            if req.source_episode_id==episode_id:raise ValueError("Elige un episodio diferente.")
-            source=get_episode(req.source_episode_id)
-            # Copy the material, not old audio, comments or mutable state.
-            archived_topic=source.topic_history[0] if source.topic_history else None
-            cfg=dict(archived_topic["config"]) if archived_topic else source.request.model_dump()
-            cfg.update(mode=ep.request.mode,audio_enabled=ep.request.audio_enabled,prefetch_enabled=ep.request.prefetch_enabled,
-                       track_playback=ep.request.track_playback,continuous_show=True,automatic_moderation=True)
-            topic=EpisodeRequest.model_validate(cfg)
-            from .models import EditorialPlan
-            stored_plan=EditorialPlan.model_validate(archived_topic["plan"]) if archived_topic and archived_topic.get("plan") else source.plan if not archived_topic else None
-            plan=stored_plan.model_copy(deep=True) if (cfg.get("continuous_show") and source.request.mode==topic.mode and stored_plan and stored_plan.approved and stored_plan.review in {"grounded","demo"} and source.request.continuous_show) else None
-        else:
-            if not req.title.strip():raise ValueError("Escribe el título del siguiente tema.")
-            if len(req.guide.strip())<10:raise ValueError("Añade el texto o pauta preparada (mínimo diez caracteres).")
-            cfg=ep.request.model_dump()
-            cfg.update(title=req.title,guide=req.guide,source_kind=req.source_kind,promotions=[],extra_exchanges=0,target_minutes=None)
-            topic=EpisodeRequest.model_validate(cfg);plan=None
-        if topic.source_mode=="podcast" and plan is None:
-            plan=await planner.create_plan(topic,ep.store.profiles(),store=ep.store,episode_id=ep.id)
-            if plan.review not in {"grounded","demo"}:raise ValueError("JEV no validó el siguiente guion. No se incorporó; revisa el material.")
-            plan.approved=True;plan.approved_by_studio=True
-        # The generation above does not hold the episode lock or stop audio.
+        show.require_open(ep)
+        if ep.topic_index+len(ep.topic_queue)>=show.MAX_TOPICS-1:raise ValueError("Límite de ocho temas por emisión.")
+        prepared=await prepare_topic(ep,req)
         if episodes.get(ep.id) is not ep:raise ValueError("La emisión ya no existe.")
-        async with ep.lock:
-            identifier=show.enqueue(ep,topic,plan)
+        async with ep.lock:identifier=show.enqueue(ep,*prepared)
         if ep.program_buffer:ep.program_buffer.kick()
         return {"id":identifier,"show":show.state(ep)}
     except providers.ProviderError as exc:raise HTTPException(502,str(exc)) from None
+    except ValueError as exc:raise HTTPException(409,str(exc)) from None
+
+@app.post("/api/episodes/{episode_id}/show/program",status_code=201)
+async def prepare_program(episode_id:str,req:ProgramRequest):
+    ep=get_episode(episode_id)
+    try:
+        show.require_open(ep)
+        if ep.topic_index+len(ep.topic_queue)+len(req.topics)>=show.MAX_TOPICS:raise ValueError("Límite de ocho temas por emisión.")
+        prepared=[]
+        # Sequential preparation bounds model concurrency and preserves order;
+        # the current programme keeps playing. Commit together only after all
+        # content is valid; failed model work remains visible in cost telemetry.
+        for i,topic in enumerate(req.topics,1):
+            progress.report("producer",f"Preparando tema {i} de {len(req.topics)}",topic.title or "Episodio archivado")
+            try:prepared.append(await prepare_topic(ep,topic))
+            except (ValueError,providers.ProviderError) as exc:raise ValueError(f"Tema {i}: {exc}") from None
+        if episodes.get(ep.id) is not ep:raise ValueError("La emisión ya no existe.")
+        async with ep.lock:ids=show.enqueue_many(ep,prepared,req.policy)
+        if ep.program_buffer:ep.program_buffer.kick()
+        return {"ids":ids,"show":show.state(ep)}
+    except ValueError as exc:raise HTTPException(409,str(exc)) from None
+
+@app.patch("/api/episodes/{episode_id}/show/program")
+async def edit_program(episode_id:str,req:ProgramEdit):
+    ep=get_episode(episode_id)
+    try:
+        async with ep.lock:show.edit_queue(ep,order=req.order,new_policy=req.policy)
+        if ep.program_buffer:ep.program_buffer.kick()
+        return {"show":show.state(ep)}
+    except ValueError as exc:raise HTTPException(409,str(exc)) from None
+
+@app.delete("/api/episodes/{episode_id}/show/topics/{topic_id}")
+async def drop_topic(episode_id:str,topic_id:str):
+    ep=get_episode(episode_id)
+    try:
+        async with ep.lock:show.edit_queue(ep,remove=topic_id)
+        if ep.program_buffer:ep.program_buffer.kick()
+        return {"show":show.state(ep)}
     except ValueError as exc:raise HTTPException(409,str(exc)) from None
 
 @app.post("/api/episodes/{episode_id}/show/finish")
@@ -792,9 +846,9 @@ async def finish_show(episode_id:str):
     ep=get_episode(episode_id)
     if not ep.request.continuous_show or ep.complete:raise HTTPException(409,"La emisión continua no está abierta.")
     async with ep.lock:
-        old=ep.finish_requested;ep.finish_requested=True
+        old=(ep.finish_requested,ep.intermission_until);ep.finish_requested=True;ep.intermission_until=None
         try:ep.store.save_episode(ep)
-        except Exception:ep.finish_requested=old;raise
+        except Exception:ep.finish_requested,ep.intermission_until=old;raise
     if ep.program_buffer:ep.program_buffer.kick()
     return ep.snapshot()
 

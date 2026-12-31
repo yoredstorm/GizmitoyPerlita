@@ -267,3 +267,17 @@ body[data-presentation="true"] .comments .comment[data-public="false"] { display
 .cost-provider-total { display:grid; gap:4px; padding:10px 12px; border-left:2px solid var(--rule); }
 .cost-provider-total span { color:var(--text-3); font-size:12px; }
 .cost-provider-total strong { font-size:18px; font-variant-numeric:tabular-nums; }
+
+/* Productor: escaleta compacta, botones de cola y controles adaptables. */
+.producer-policy,.program-topic-draft,.program-promo { display:grid; gap:10px; min-width:0; }
+.producer-policy label,.program-topic-draft label,.program-promo label { display:grid; gap:4px; min-width:0; }
+.producer-policy label.switch-line { display:flex; align-items:center; }
+.producer-queue-row { display:grid; gap:6px; padding:10px 0; border-bottom:1px solid var(--rule); overflow-wrap:anywhere; }
+.producer-queue-buttons { display:flex; flex-wrap:wrap; gap:5px; }
+.producer-queue-buttons button { flex:1; min-width:0; }
+.program-drafts { display:grid; gap:12px; margin:12px 0; }
+.program-topic-draft { padding:10px; border:1px solid var(--rule); border-radius:var(--r-m); }
+.program-promo { margin:4px 0; }
+.program-promo[open] { padding:8px; background:var(--seat); }
+.program-promo:not([open])>label { display:none; }
+.producer-decisions { max-height:130px; overflow:auto; margin-top:8px; }

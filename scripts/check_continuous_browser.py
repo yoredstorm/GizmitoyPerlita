@@ -34,7 +34,7 @@ with sync_playwright() as p:
     assert "Caro" in page.locator("#review-comments").inner_text()
     page.locator("#review-comments button",has_text="Aprobar").click()
     page.wait_for_function("document.getElementById('comments').textContent.includes('AnaAtendido') && document.getElementById('comments').textContent.includes('CaroAtendido')",timeout=35000)
-    page.locator("#show-controls details > summary").click()
+    page.locator("#show-controls details > summary").first.click()
     page.locator("#next-topic-title").fill("La mochila")
     page.locator("#next-topic-kind").select_option("story")
     page.locator("#next-topic-guide").fill("Una mochila azul estaba junto al árbol; los perros la miraron.")

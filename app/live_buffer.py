@@ -82,7 +82,7 @@ class ProgramBuffer:
     def chat_window(self):
         e=self.ep
         if not e.turns or e.complete:return False
-        if e.request.continuous_show and e.topic_done:return not e.cooldown
+        if e.request.continuous_show and e.topic_done:return not e.cooldown and not show.round_closed(e) and not show.in_break(e)
         if e.cooldown:return False
         if e.is_podcast:return 0<e.cursor<len(e.beats)-1 and e.plan.draft.segments[e.cursor].phase!="commercial"
         return len(self.keys_remaining())>1
@@ -132,6 +132,7 @@ class ProgramBuffer:
 
     def next_entry(self):
         e=self.ep
+        if show.in_break(e):return None
         if e.active_comment_id:
             return self.chat[0] if self.chat and self.chat[0][1].turn.comment_id==e.active_comment_id else None
         if self.chat_ready() and self.boundary():
@@ -149,6 +150,7 @@ class ProgramBuffer:
         elif e.is_podcast and (not e.plan or not e.plan.approved):status="awaiting_approval"
         elif head and self.ready(head):status="ready"
         elif error:status="failed"
+        elif show.in_break(e):status="waiting_audience"
         elif working or chat_work:status="preparing"
         elif show.waiting(e):status="waiting_audience"
         elif head:status="text_ready"
@@ -243,6 +245,7 @@ class ProgramBuffer:
         p.topic_index=e.topic_index;p.topic_start_turn=e.topic_start_turn;p.topic_done=e.topic_done;p.topic_end_turn=e.topic_end_turn
         p.finish_requested=e.finish_requested;p.program_title=e.program_title
         p.topic_queue=list(e.topic_queue);p.topic_history=list(e.topic_history)
+        p.producer_policy=e.producer_policy;p.intermission_until=e.intermission_until;p.producer_decisions=list(e.producer_decisions)
         if forecast:
             # No pending comments enter a forecast. This keeps moderation
             # independent and makes the editorial positions stable.
@@ -524,7 +527,7 @@ class ProgramBuffer:
                             if e.store:e.store.save_episode(e)
                         except Exception:c.status=previous;raise
                     return
-                if self.closed or e.complete or (e.is_podcast and e.cursor>=len(e.beats)-1 and not e.topic_done):return
+                if self.closed or e.complete or show.in_break(e) or (e.is_podcast and e.cursor>=len(e.beats)-1 and not e.topic_done):return
                 start=perf_counter()
                 first=legacy if legacy else await p._build(decision_pair=(decision,candidate),buffered_chat=True)
                 first.turn.prefetched=True
@@ -538,7 +541,7 @@ class ProgramBuffer:
                     second.turn.prefetched=True;second.turn.preparation_ms=round((perf_counter()-start)*1000)
                     entries.append((f"c:{candidate.id}:{position}",second))
                     self.project_publish(p,second)
-            if self.closed or e.complete or (e.is_podcast and not e.active_comment_id and e.cursor>=len(e.beats)-1 and not e.topic_done and e.turns_in_beat>0):return
+            if self.closed or e.complete or show.in_break(e) or (e.is_podcast and not e.active_comment_id and e.cursor>=len(e.beats)-1 and not e.topic_done and e.turns_in_beat>0):return
             if any(d.profile_versions!=self.versions() or d.turn.topic_index!=e.topic_index for _,d in entries) or self.chat:return
             self.save(entries);self.chat=entries
             if e.prepared and e.prepared is entries[0][1]:
