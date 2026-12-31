@@ -35,7 +35,7 @@ class Producer1280(unittest.IsolatedAsyncioTestCase):
             await end_topic(ep)
             x=await approved(ep,"Ana","¿Qué pasó con la gotera?")
             y=await approved(ep,"Luis","Cuéntenos sobre los planetas cometas estrellas.")
-            await ep.step();await ep.step()
+            t=await ep.step();self.assertEqual(t.decision.studio_chat_depth,1)
             self.assertEqual(show.round_count(ep),1)
             self.assertEqual(sum(c.status=="pending" for c in ep.comments),1)
             self.assertIsNone(await ep.step());self.assertEqual(show.phase(ep),"break")

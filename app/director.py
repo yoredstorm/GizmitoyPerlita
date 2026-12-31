@@ -8,7 +8,7 @@ from time import perf_counter
 from typing import Any
 from uuid import uuid4
 
-from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio, telemetry, orchestrator, audience, moderation, show
+from . import providers, speech, dynamics, story, planner, conversation, soundstage, sound_prompt, media_identity, program_memory, showrunner, narrative, oral, behavior, organic, spark, listening, studio, telemetry, orchestrator, audience, moderation, show, chat_director
 from .models import AudienceRecall, AudioMetadata, Comment, CommentRequest, Decision, Dialogue, EpisodeRequest, Turn, StoryReference, EditorialPlan, ScriptReference, ProducerPolicy
 from .profiles import default_profiles, voice_plan
 from .storage import viewer_key
@@ -448,12 +448,8 @@ class Episode:
     def policy(self, action, reason):
         return Decision(provider="policy", action=action, reason=reason)
 
-    def approved_chat(self,comment):
-        if not moderation.eligible(self,comment):raise ValueError("El comentario no está aprobado.")
-        return Decision(provider=comment.moderation_provider if comment.moderation_provider in {"jev","demo"} else "policy",
-            action="answer_comment",comment_verdict="respond",confidence=comment.moderation_confidence,
-            reason="Comentario previamente clasificado y aprobado: "+comment.category+".",
-            studio_chat_depth=4 if studio.enabled(self.request) and comment.category in {"question","opinion","critique"} and len(comment.text)>95 else 2)
+    async def approved_chat(self,comment,profiles):
+        return await chat_director.choose(self,comment,profiles)
 
     async def choose(self,profiles,speaker,other):
         if len(self.turns)==self.topic_start_turn:
@@ -463,12 +459,12 @@ class Episode:
         if self.active_comment_id:
             active = next(c for c in self.comments if c.id == self.active_comment_id)
             decision=self.policy("comment_followup", "El otro personaje aporta su perspectiva.")
-            if studio.enabled(self.request):decision.studio_chat_depth=studio.chat_depth(self.turns,active.id)
+            decision.studio_chat_depth=studio.chat_depth(self.turns,active.id)
             return decision, active
         if self.request.continuous_show and self.topic_done:
             candidate=audience.pick(self)
             if candidate:
-                return self.approved_chat(candidate),candidate
+                return await self.approved_chat(candidate,profiles),candidate
             if self.finish_requested and not show.pending(self):
                 return self.policy("outro","Cierre de la emisión tras concluir los temas y atender la ronda de audiencia."),None
             raise ValueError("En espera de comentarios aprobados o del siguiente tema.")
@@ -485,7 +481,7 @@ class Episode:
             if self.is_autonomous:decision.intent="conclude"
             return decision,None
         if candidate and self.request.automatic_moderation:
-            return self.approved_chat(candidate),candidate
+            return await self.approved_chat(candidate,profiles),candidate
         allowed=dynamics.options(self.request,self.turns,profiles[other])
         if self.is_story and self.cursor==len(self.beats)-1:
             # Preserve the final reveal without overlapping spoken reactions.
@@ -741,7 +737,10 @@ class Episode:
             decision.direction=conversation.scene_direction(self.request,self.turns,profiles[speaker],speaker,thread=self.context().get("narrative_state"))
             decision.intent=decision.direction["recommended_intent"];decision.intent_confidence=None;decision.intent_probabilities={}
             decision.reason+=" Intención ajustada a quien conserva la palabra."
-        if (self.is_story or self.is_podcast or buffered_chat) and action in {"answer_comment","comment_followup"}:
+        if action=="answer_comment" and decision.chat_speaker:
+            speaker=decision.chat_speaker
+            other="perlita" if speaker=="gizmito" else "gizmito"
+        elif (self.is_story or self.is_podcast or buffered_chat or self.request.automatic_moderation) and action in {"answer_comment","comment_followup"}:
             if action=="answer_comment":
                 speaker=self.request.narrator if buffered_chat and self.is_podcast else "gizmito" if buffered_chat and not self.is_story else other
             else:
@@ -767,7 +766,7 @@ class Episode:
             context["listener"]=other
         if buffered_chat and comment:
             context["buffered_chat"]=True
-            context["return_to_topic"]=self.request.title
+            context["return_to_topic"]=self.request.title if not self.topic_done else "Ronda final de audiencia; no anuncies que continúa el tema terminado."
             # A bridge uses what has already been heard, not future cached lines.
             if not self.is_story and not self.is_podcast:
                 context["guide"]="";context["current_section"]=""
@@ -899,8 +898,12 @@ class Episode:
                 context["studio_context"]=studio.snapshot(self,context,profiles)
                 if comment:
                     depth=decision.studio_chat_depth
-                    context["studio_chat"]={"position":studio.chat_count(self.turns,comment.id)+1,"total":depth,
-                         "instruction":"Explora la teoría con perspectivas distintas; en la última réplica enlaza con el hilo vigente." if depth==4 else "Responde directamente sin repetir el saludo."}
+                    position=studio.chat_count(self.turns,comment.id)+1
+                    context["studio_chat"]={"position":position,"total":depth,
+                         "instruction":("Resuelve tú solo el comentario de forma completa en esta intervención; no cedas la palabra ni pidas al otro responder." if depth==1 else
+                         "Explora la teoría con perspectivas distintas; en la última réplica enlaza con el hilo vigente." if depth==4 else
+                         "Aporta tu perspectiva sin repetir el saludo ni el argumento del otro.")}
+                    if position==depth and self.topic_done:context["studio_chat"]["instruction"]+=" El tema terminó: agradece sin anunciar que se retomará."
             try:
                 generated=(await providers.generate(speaker,context) if self.request.mode=="live"
                            else demo_dialogue(speaker,context))
@@ -1287,7 +1290,10 @@ def demo_dialogue(speaker: str, context: dict[str, Any]):
         greeting=f"¡Hola de nuevo, {comment['name']}!" if memory.get("returning") else f"¡Hola, {comment['name']}!"
         if memory.get("asks_to_recall") and memory.get("returning"):
             greeting+= " Sí, ya habíamos conversado."
-        text = f"{greeting} Sobre lo que me dices: «{comment['text'][:120]}». Ahora le doy el turno a mi {'hermana' if speaker=='gizmito' else 'hermano'}."
+        text = f"{greeting} Sobre lo que me dices: «{comment['text'][:120]}»."
+        if context.get("studio_chat",{}).get("total")==1:
+            text+=" Gracias por participar, patitas."
+        else:text+=f" Ahora le doy el turno a mi {'hermana' if speaker=='gizmito' else 'hermano'}."
         emotion, gesture, tone = "happy", "wag_tail", "warm"
     elif action == "comment_followup":
         text = f"¡Gracias por participar, {comment['name']}! Me encanta que nos acompañen. Luego seguimos con el tema que teníamos preparado."

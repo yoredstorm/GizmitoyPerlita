@@ -51,12 +51,19 @@ def reduce(episode,turn,candidate=None,comment=None):
         if cursor>=len(episode.beats):
             if episode.request.continuous_show:topic_done=True;topic_end_turn=turn.index;cooldown=0;resume=False
             else:complete=True
-    elif turn.action=="answer_comment":
-        active=comment.id
-    elif turn.action=="comment_followup":
-        if not studio.enabled(episode.request) or studio.chat_count(episode.turns,comment.id)+1>=studio.chat_depth(episode.turns,comment.id):
+    elif turn.action in {"answer_comment","comment_followup"}:
+        if turn.action=="answer_comment":
+            if turn.decision.chat_speaker and turn.speaker!=turn.decision.chat_speaker:
+                raise ValueError("La respuesta no corresponde al presentador seleccionado.")
+            depth=turn.decision.studio_chat_depth
+            count=1
+        else:
+            depth=studio.chat_depth(episode.turns,comment.id)
+            count=studio.chat_count(episode.turns,comment.id)+1
+        if count>=depth:
             updates[comment.id]="answered";active=None;resume=not topic_done
             cooldown=0 if topic_done else 1 if episode.request.genre=="audience" and episode.request.dynamic_enabled else 2
+        else:active=comment.id
     elif turn.action=="topic_close":
         topic_done=True;topic_end_turn=turn.index;resume=False;cooldown=0
     elif turn.action=="outro":

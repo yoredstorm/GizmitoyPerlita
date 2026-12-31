@@ -31,10 +31,11 @@ def enabled(request):
     return request.source_mode=="podcast" and request.podcast_execution=="organic" and request.autonomous_studio
 
 def epoch(turns):
-    # Only the completed two-host conversation can change the program route.
-    # Never treat a pending/rejected message as evidence.
-    return next((t.comment_id for t in reversed(turns) if t.action=="comment_followup" and t.comment_id and
-                 sum(x.comment_id==t.comment_id for x in turns)>=chat_depth(turns,t.comment_id)),None)
+    # A completed solo answer or multi-host branch can change the route.
+    counts=Counter(t.comment_id for t in turns if t.comment_id)
+    depths={t.comment_id:t.decision.studio_chat_depth for t in turns if t.comment_id and t.action=="answer_comment"}
+    return next((t.comment_id for t in reversed(turns) if t.comment_id and t.action in {"answer_comment","comment_followup"}
+                 and t.comment_id in depths and counts[t.comment_id]>=depths[t.comment_id]),None)
 
 def record(t, published, tracked):
     is_published=published.get(t.index)==(t.dialogue.text,t.media_id,t.speaker,t.comment_id)
@@ -64,7 +65,7 @@ def snapshot(ep,context,profiles):
     audience=[record(t,by_index,tracked) for t in published if latest and t.comment_id==latest][-4:]
     # Published pending playback may guide a forecast, not prove it was heard.
     audience=[r for r in audience if r["basis"]!="forecast"]
-    after_chat=next((i for i,t in reversed(list(enumerate(ep.turns))) if t.action=="comment_followup" and t.comment_id==latest),-1)
+    after_chat=next((i for i,t in reversed(list(enumerate(ep.turns))) if t.action in {"answer_comment","comment_followup"} and latest and t.comment_id==latest),-1)
     since=len(ep.turns)-1-after_chat if after_chat>=0 else -1
     pending=(context.get("narrative_state") or {}).get("pending_question")
     point=context.get("punto_aprobado") or context.get("current_section") or ""

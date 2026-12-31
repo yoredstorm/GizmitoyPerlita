@@ -605,7 +605,7 @@ class ProgramBuffer:
             except Exception:
                 queue.insert(0,entry);raise
             self.started=True
-            if studio.enabled(e.request) and turn.action=="comment_followup" and not e.active_comment_id:
+            if studio.enabled(e.request) and turn.action in {"answer_comment","comment_followup"} and not e.active_comment_id:
                 self.prune()  # discard obsolete suffix before scheduling more audio
             if e.complete:
                 self.active=False

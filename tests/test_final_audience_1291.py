@@ -48,7 +48,7 @@ class FinalAudience1291(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(show.auto_close_due(ep),"No close during classification")
         moderation.kick(ep);await ep.moderation_task
         self.assertFalse(show.auto_close_due(ep))
-        await ep.step();await ep.step()
+        t=await ep.step();self.assertEqual(t.decision.studio_chat_depth,1)
         self.assertEqual(c.status,"answered")
         self.assertGreaterEqual(show.final_idle_remaining(ep),14)
         self.assertIsNone(await ep.step())
@@ -108,7 +108,7 @@ class FinalAudience1291(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(ep.topic_done)
             c=await approved(ep,"Ana","¿Qué pasó?")
             age(ep.turns[-1],25)
-            await step();await step()
+            t=await step();self.assertEqual(t.decision.studio_chat_depth,1)
             self.assertEqual(c.status,"answered")
             self.assertFalse(show.auto_close_due(ep))
             age(ep.turns[-1],16)

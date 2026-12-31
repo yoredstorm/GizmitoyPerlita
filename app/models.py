@@ -322,7 +322,8 @@ class Decision(StrictModel):
     direction: dict = Field(default_factory=dict)
     intent_confidence: float | None = Field(default=None,ge=0,le=1)
     intent_probabilities: dict[str,float] = Field(default_factory=dict)
-    studio_chat_depth: Literal[2,4] = 2
+    studio_chat_depth: Literal[1,2,4] = 2
+    chat_speaker: Character | None = None  # only the first response owns the selected lead
     comment_verdict: Literal["respond", "skip", "reject", "review"] | None = None
     confidence: float | None = Field(default=None, ge=0, le=1)
     probabilities: dict[str, float] = Field(default_factory=dict)

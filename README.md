@@ -2,6 +2,8 @@
 
 Proyecto independiente de podcast autónomo en español. Configura una guía, deja que los hermanos conversen, simula comentarios de espectadores, escucha sus voces de ElevenLabs y revisa los datos que podrán controlar el futuro escenario 3D.
 
+**Versión 1.29.2 · Audiencia selectiva y escucha coherente.** JEV escoge quién responde y si vale la pena un intercambio de ambos; respuesta individual habitual y respeto del destinatario explícito. Rechazo de interrupciones sustantivas ignoradas. [Política y pruebas](docs/audiencia-selectiva-1.29.2.md).
+
 **Versión 1.29.1 · Despedida autónoma.** Si no quedan temas ni comentarios aptos, espera 15 segundos (o la ventana mínima configurada), muestra la cuenta regresiva y emite una despedida real. Si llega una pregunta a tiempo, la responde y reinicia la ventana al terminar. La espera indefinida requiere elegir cierre manual. [Cierre y pruebas](docs/cierre-autonomo-1.29.1.md).
 
 **Versión 1.29.0 · Calidad operativa y acceso privado.** Percentiles de proveedor y respuesta al chat, calidad de transporte, límites de estaciones/oyentes, autenticación opcional y CI de regresión sin consumo de IA. [Operación y seguridad](docs/calidad-operativa-1.29.0.md).

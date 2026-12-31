@@ -40,7 +40,7 @@ def live_state(turns,cursor,line_index,total,*,phase=None,line_total=None,scene=
         tail=[t for t in turns if showrunner.value(t,"index",0)>showrunner.value(last,"index",0)]
         if len(tail)>4 or any(not showrunner.value(t,"comment_id") and showrunner.value(t,"action") not in {"resume_guide","commercial"} for t in tail):
             open_question=None
-    after_chat=bool(after_chat or (last and turns[-1] is not last and showrunner.value(turns[-1],"action") in {"comment_followup","resume_guide"}))
+    after_chat=bool(after_chat or (last and turns[-1] is not last and showrunner.value(turns[-1],"action") in {"answer_comment","comment_followup","resume_guide"}))
     objective="develop"
     if phase=="opening":objective="hook"
     elif phase=="closing":objective="payoff"

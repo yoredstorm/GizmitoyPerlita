@@ -1,12 +1,12 @@
-import {StationListener} from "./station-listener.js?v=1.29.1";
-import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.29.1";
-import {readEpisodeRequest} from "./setup-form.js?v=1.29.1";
-import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.29.1";
+import {StationListener} from "./station-listener.js?v=1.29.2";
+import {StudioWorkspace,initialWorkspace,revealInvalid} from "./workspace.js?v=1.29.2";
+import {readEpisodeRequest} from "./setup-form.js?v=1.29.2";
+import {listeningAxes,readReviews,saveReview,compareRatings} from "./listening-review.js?v=1.29.2";
 import {describeTrait} from "./persona-controls.js?v=1.5.1";
-import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.29.1";
-import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.29.1";
-import {OperationProgress} from "./operation-progress.js?v=1.29.1";
-import {AudioMonitor} from "./audio-monitor.js?v=1.29.1";
+import {ScenePlayer,requiresScene,singleVoiceScene} from "./scene-player.js?v=1.29.2";
+import {turnPauseMs,handoffDeadline,remainingHandoffMs} from "./pauses.js?v=1.29.2";
+import {OperationProgress} from "./operation-progress.js?v=1.29.2";
+import {AudioMonitor} from "./audio-monitor.js?v=1.29.2";
 const $ = id => document.getElementById(id);
 // The studio dialog resolves like window.confirm; audio keeps playing meanwhile.
 const confirmDialog=message=>globalThis.gpConfirm?globalThis.gpConfirm(message):Promise.resolve(confirm(message));
@@ -883,6 +883,11 @@ function renderComment(c,parent,moderated=false){
   head.append(el("strong",c.name),el("span",commentStatuses[c.status]||c.status,"badge "+c.status));row.append(head);
   row.append(el("p",c.text));
   if(c.moderation&&c.moderation!=="legacy")row.append(el("small",(commentCategories[c.category]||c.category)+" · "+(c.moderation_provider==="jev"?"JEV":c.moderation_provider==="demo"?"Ensayo local":c.moderation_provider==="operator"?"Productor":"Política")+" · "+(c.moderation_reason||"")+(c.moderation_confidence!=null?" · "+Math.round(c.moderation_confidence*100)+"%":"") ,"hint"));
+  const replies=(episode?.turns||[]).filter(t=>t.comment_id===c.id&&["answer_comment","comment_followup"].includes(t.action));
+  if(replies.length){
+    const lead=replies[0],names=[...new Set(replies.map(t=>hostName(t.speaker)))].join(" y ");
+    row.append(el("small","Respondió: "+names+" · "+replies.length+" de "+(lead.decision?.studio_chat_depth||2)+" intervención(es)"+(lead.decision?.chat_speaker?" · "+(lead.decision.provider==="jev"?"Selección JEV":lead.decision.provider==="demo"?"Ensayo local":"Selección de respaldo"):""),"hint"));
+  }
   const priority=episode?.audience_queue?.top?.find(x=>x.id===c.id);
   if(priority)row.append(el("small","Pertinencia "+Math.round(priority.relevance*100)+"% · similares "+priority.similar_questions,"hint"));
   if(moderated&&c.status==="review"&&episode.status!=="finished"&&!["hate","spam","unsafe"].includes(c.category)){
